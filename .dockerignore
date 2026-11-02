@@ -1,0 +1,11 @@
+.venv
+.git
+.env
+.env.*
+__pycache__
+.pytest_cache
+*.sqlite
+*.dump
+backups
+preview.py
+package.json
