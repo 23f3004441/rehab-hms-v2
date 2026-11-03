@@ -1096,6 +1096,16 @@ function updateDirectoryTable() {
   if (countEl) {
     countEl.textContent = `Showing 1–${Math.min(filtered.length, 10)} of ${pts.length} patients`;
   }
+
+  // Synchronize stat cards
+  const elReg = document.getElementById('dir-stat-reg');
+  const elInpat = document.getElementById('dir-stat-inpat');
+  const elOp = document.getElementById('dir-stat-op');
+  const elToday = document.getElementById('dir-stat-today');
+  if (elReg) elReg.textContent = pts.length;
+  if (elInpat) elInpat.textContent = pts.filter(p => getCareSettingInfo(p).isIP).length;
+  if (elOp) elOp.textContent = pts.filter(p => getCareSettingInfo(p).isOP).length;
+  if (elToday) elToday.textContent = pts.filter(p => (p.created || p.registered || '').startsWith(C.today())).length;
 }
 
 // 4. Patient Directory Screen
@@ -1137,7 +1147,7 @@ function viewPatientDirectory() {
         </div>
         <div class="stat-content">
           <span>Registered Patients</span>
-          <strong>${regCount}</strong>
+          <strong id="dir-stat-reg">${regCount}</strong>
         </div>
       </div>
 
@@ -1147,7 +1157,7 @@ function viewPatientDirectory() {
         </div>
         <div class="stat-content">
           <span>Active Inpatients</span>
-          <strong>${activeInpatients}</strong>
+          <strong id="dir-stat-inpat">${activeInpatients}</strong>
         </div>
       </div>
 
@@ -1157,7 +1167,7 @@ function viewPatientDirectory() {
         </div>
         <div class="stat-content">
           <span>Active OP Episodes</span>
-          <strong>${opCount}</strong>
+          <strong id="dir-stat-op">${opCount}</strong>
         </div>
       </div>
 
@@ -1167,7 +1177,7 @@ function viewPatientDirectory() {
         </div>
         <div class="stat-content">
           <span>Registered Today</span>
-          <strong>${regToday}</strong>
+          <strong id="dir-stat-today">${regToday}</strong>
         </div>
       </div>
     </div>
@@ -2607,7 +2617,18 @@ function viewProgress() {
 
 // 8. Nursing Workspace
 function viewWardInpatients() {
-  const inpatients = (s?.admissions || []).filter(a => a.status === 'Active');
+  const pts = s?.patients || [];
+  const inpatList = pts.filter(p => getCareSettingInfo(p).isIP).map(p => {
+    const adm = (s?.admissions || []).find(a => a.patient === p.id && a.status === 'Active');
+    return {
+      id: p.id,
+      name: p.name,
+      bed: adm ? adm.bed : 'Awaiting Bed',
+      admitted: adm ? adm.start : (p.created || C.today()),
+      hasBed: !!adm
+    };
+  });
+
   return `
     <div class="dash-banner">
       <div class="dash-title-wrap">
@@ -2624,17 +2645,22 @@ function viewWardInpatients() {
       <table class="schedule-table">
         <thead><tr><th>Bed</th><th>Patient</th><th>Admitted</th><th>Action</th></tr></thead>
         <tbody>
-          ${inpatients.map(a => `
+          ${inpatList.map(item => `
             <tr>
-              <td><b>${esc(a.bed)}</b></td>
-              <td><b>${name(a.patient)}</b></td>
-              <td>${a.start}</td>
-              <td>${btn('+ Record vitals', 'nursing-obs', a.patient, 'small primary')}</td>
+              <td><b>${item.hasBed ? `<span class="badge-setting inpatient">${esc(item.bed)}</span>` : `<span class="badge amber">Awaiting Bed</span>`}</b></td>
+              <td><b>${esc(item.name)}</b></td>
+              <td>${esc(item.admitted)}</td>
+              <td>
+                <div style="display:flex;gap:6px;">
+                  ${!item.hasBed ? btn('Allocate Bed', 'admit', item.id, 'small light') : ''}
+                  ${btn('+ Record vitals', 'nursing-obs', item.id, 'small primary')}
+                </div>
+              </td>
             </tr>
           `).join('')}
         </tbody>
       </table>
-      ${!inpatients.length ? empty('No active inpatients.') : ''}
+      ${!inpatList.length ? empty('No active inpatients registered.') : ''}
     </div>
   `;
 }
@@ -2724,6 +2750,7 @@ function patientPicker() {
 function patientHeader() {
   const p = patient(selected);
   if (!p) return '';
+  const info = getCareSettingInfo(p);
   return `<div class="patient-banner">
     <div class="avatar">${esc((p.name || '').split(' ').map(x => x[0]).slice(0, 2).join(''))}</div>
     <div>
@@ -2731,7 +2758,7 @@ function patientHeader() {
       <p style="margin:0;color:#64748b;font-size:12px;">${p.id} • ${p.age} yrs · ${esc(p.sex)} • ${esc(p.phone)}</p>
     </div>
     <div class="push">
-      <span class="badge ${active(p.id) ? 'teal' : ''}">${active(p.id) ? 'Inpatient · ' + active(p.id).bed : 'Outpatient'}</span>
+      <span class="badge-setting ${info.setCls}">${esc(info.setting)}</span>
       <p style="margin:4px 0 0;font-size:12px;color:#64748b;">${esc(p.concern || '')}</p>
     </div>
   </div>`;

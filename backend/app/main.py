@@ -36,8 +36,10 @@ def create_app(engine=None):
         response.headers['Referrer-Policy'] = 'same-origin'
         response.headers['X-Frame-Options'] = 'DENY'
         response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-        if request.url.path.startswith('/api'):
-            response.headers['Cache-Control'] = 'no-store'
+        if request.url.path.startswith('/api') or request.url.path.endswith('.js') or request.url.path.endswith('.css') or request.url.path == '/':
+            response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate, max-age=0'
+            response.headers['Pragma'] = 'no-cache'
+            response.headers['Expires'] = '0'
         return response
 
     @app.exception_handler(IntegrityError)
