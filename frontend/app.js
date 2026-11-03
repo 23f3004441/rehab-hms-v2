@@ -77,6 +77,25 @@ const roleLabels = {
   accounts: 'Accounts & Billing'
 };
 
+const ALL_MODULES = [
+  { id: 'patient_management', name: 'Patient Management', hasSign: false, hasCreate: true, hasEdit: true, hasExport: true },
+  { id: 'clinical_assessment', name: 'Clinical Assessment', hasSign: true, hasCreate: true, hasEdit: true, hasExport: true },
+  { id: 'care_planning', name: 'Care Planning', hasSign: true, hasCreate: true, hasEdit: true, hasExport: true },
+  { id: 'scheduling', name: 'Scheduling', hasSign: false, hasCreate: true, hasEdit: true, hasExport: true },
+  { id: 'therapy_sessions', name: 'Therapy Sessions', hasSign: true, hasCreate: true, hasEdit: true, hasExport: true },
+  { id: 'progress_outcomes', name: 'Progress & Outcomes', hasSign: false, hasCreate: true, hasEdit: true, hasExport: true },
+  { id: 'nursing_ward_care', name: 'Nursing & Ward Care', hasSign: true, hasCreate: true, hasEdit: true, hasExport: true },
+  { id: 'billing_payments', name: 'Billing & Payments', hasSign: false, hasCreate: true, hasEdit: true, hasExport: true },
+  { id: 'reports', name: 'Reports', hasSign: false, hasCreate: false, hasEdit: false, hasExport: true },
+  { id: 'staff_security', name: 'Staff & Security', hasSign: false, hasCreate: true, hasEdit: true, hasExport: true },
+];
+
+function getRoleLabel(roleId) {
+  if (roleLabels[roleId]) return roleLabels[roleId];
+  const r = (s?.roles || []).find(x => x.id === roleId);
+  return r ? r.name : (roleId ? roleId.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) : 'Unknown');
+}
+
 async function api(path, options = {}) {
   const response = await fetch('/api' + path, {
     credentials: 'same-origin',
