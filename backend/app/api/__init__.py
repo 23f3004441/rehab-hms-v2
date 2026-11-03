@@ -1,0 +1,18 @@
+"""
+Central API Router Registry
+Assembles all domain routers under the /api prefix.
+"""
+from fastapi import APIRouter
+from .routes.health import router as health_router
+from .routes.auth import router as auth_router
+from .routes.state import router as state_router
+from .routes.actions import router as actions_router
+from .routes.audit import router as audit_router
+
+api_router = APIRouter(prefix="/api")
+api_router.include_router(health_router)
+api_router.include_router(auth_router)
+api_router.include_router(state_router)
+api_router.include_router(actions_router)
+api_router.include_router(audit_router)
+
