@@ -25,7 +25,8 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(30))
     password_hash: Mapped[str] = mapped_column(String(500))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
-    __table_args__ = (CheckConstraint("role IN ('admin','reception','therapist','accounts')"),)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    __table_args__ = (CheckConstraint("role IN ('admin','reception','clinical_lead','therapist','nurse','accounts')", name='valid_user_roles'),)
 
 
 class LoginSession(Base):
@@ -201,3 +202,66 @@ class CloseReopening(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     reason: Mapped[str] = mapped_column(String(5000))
     snapshot: Mapped[dict] = mapped_column(JSON)
+
+
+class PatientAssignment(Base):
+    __tablename__ = 'patient_assignments'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    patient: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
+    staff: Mapped[str] = mapped_column(ForeignKey('users.id'), index=True)
+    role: Mapped[str] = mapped_column(String(30))
+    start_date: Mapped[str] = mapped_column(String(10), index=True)
+    end_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    assigned_by: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class WardAssignment(Base):
+    __tablename__ = 'ward_assignments'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    staff: Mapped[str] = mapped_column(ForeignKey('users.id'), index=True)
+    ward: Mapped[str] = mapped_column(String(100), index=True)
+    start_date: Mapped[str] = mapped_column(String(10), index=True)
+    end_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    assigned_by: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class NursingObservation(Base):
+    __tablename__ = 'nursing_observations'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    patient: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
+    author: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class NursingTask(Base):
+    __tablename__ = 'nursing_tasks'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    patient: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
+    ward: Mapped[str] = mapped_column(String(100), index=True)
+    description: Mapped[str] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(String(20), default='Pending')
+    due_date: Mapped[str] = mapped_column(String(10), index=True)
+    shift: Mapped[str] = mapped_column(String(20), default='Morning')
+    assigned_to: Mapped[str | None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    created_by: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    completed_by: Mapped[str | None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notes: Mapped[str] = mapped_column(String(2000), default='')
+    __table_args__ = (CheckConstraint("status IN ('Pending','Completed','Cancelled')"),)
+
+
+class ShiftHandover(Base):
+    __tablename__ = 'shift_handovers'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    ward: Mapped[str] = mapped_column(String(100), index=True)
+    shift: Mapped[str] = mapped_column(String(20))
+    date: Mapped[str] = mapped_column(String(10), index=True)
+    author: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    summary: Mapped[str] = mapped_column(String(5000))
+    patient_highlights: Mapped[dict] = mapped_column(JSON)
+    acknowledged_by: Mapped[str | None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

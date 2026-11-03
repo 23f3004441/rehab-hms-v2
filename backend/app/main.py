@@ -15,109 +15,164 @@ from .services import apply, state, lock_writes
 
 
 def create_app(engine=None):
-    engine=engine or make_engine()
-    sessions=factory(engine)
-    app=FastAPI(title='Restore Rehabilitation API',version='0.3.0',docs_url='/api/docs' if os.getenv('APP_ENV')!='production' else None,redoc_url=None,openapi_url='/openapi.json' if os.getenv('APP_ENV')!='production' else None)
-    app.state.engine=engine
-    app.state.sessions=sessions
-    secure=os.getenv('APP_ENV','production')!='development' and os.getenv('APP_ENV')!='test'
-    dummy_hash=hasher.hash('not-a-valid-password-for-any-account')
+    engine = engine or make_engine()
+    sessions = factory(engine)
+    app = FastAPI(
+        title='Restore Rehabilitation API',
+        version='0.4.0',
+        docs_url='/api/docs' if os.getenv('APP_ENV') != 'production' else None,
+        redoc_url=None,
+        openapi_url='/openapi.json' if os.getenv('APP_ENV') != 'production' else None
+    )
+    app.state.engine = engine
+    app.state.sessions = sessions
+    secure = os.getenv('APP_ENV', 'production') != 'development' and os.getenv('APP_ENV') != 'test'
+    dummy_hash = hasher.hash('not-a-valid-password-for-any-account')
 
     @app.middleware('http')
-    async def headers(request,call_next):
-        response=await call_next(request)
-        response.headers['X-Content-Type-Options']='nosniff'
-        response.headers['Referrer-Policy']='same-origin'
-        response.headers['X-Frame-Options']='DENY'
-        response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-        if request.url.path.startswith('/api'):response.headers['Cache-Control']='no-store'
+    async def headers(request, call_next):
+        response = await call_next(request)
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers['Referrer-Policy'] = 'same-origin'
+        response.headers['X-Frame-Options'] = 'DENY'
+        response.headers['Content-Security-Policy'] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        if request.url.path.startswith('/api'):
+            response.headers['Cache-Control'] = 'no-store'
         return response
 
     @app.exception_handler(IntegrityError)
-    async def conflict(request,exc):
-        return JSONResponse({'detail':'This operation conflicts with an existing record. Refresh and retry.'},status_code=409)
+    async def conflict(request, exc):
+        return JSONResponse({'detail': 'This operation conflicts with an existing record. Refresh and retry.'}, status_code=409)
 
     @app.get('/api/health')
     def health():
-        with engine.connect() as conn:conn.execute(text('SELECT 1'))
-        return {'status':'ok'}
+        with engine.connect() as conn:
+            conn.execute(text('SELECT 1'))
+        return {'status': 'ok'}
 
     @app.post('/api/auth/login')
-    def login(body:LoginInput,request:Request,response:Response):
-        # DB-backed throttle, username+IP and IP-wide. Reverse proxy must also rate limit.
-        ip=request.client.host if request.client else 'unknown'
-        keys=[digest(ip),digest(ip+':'+body.username.lower())]
-        with sessions() as db,db.begin():
+    def login(body: LoginInput, request: Request, response: Response):
+        ip = request.client.host if request.client else 'unknown'
+        keys = [digest(ip), digest(ip + ':' + body.username.lower())]
+        with sessions() as db, db.begin():
             lock_writes(db)
-            cutoff=now()-timedelta(minutes=15)
-            for i,key in enumerate(keys):
-                count=db.scalar(select(func.count()).select_from(LoginAttempt).where(LoginAttempt.key==key,LoginAttempt.at>cutoff))
-                if count >= (50 if i==0 else 10):raise HTTPException(429,'Too many attempts. Try again later.')
-            user=db.scalar(select(User).where(User.username==body.username.lower()))
-            valid=verify(body.password,user.password_hash if user else dummy_hash)
+            cutoff = now() - timedelta(minutes=15)
+            for i, key in enumerate(keys):
+                count = db.scalar(select(func.count()).select_from(LoginAttempt).where(LoginAttempt.key == key, LoginAttempt.at > cutoff))
+                if count >= (50 if i == 0 else 10):
+                    raise HTTPException(429, 'Too many attempts. Try again later.')
+            user = db.scalar(select(User).where(User.username == body.username.lower()))
+            valid = verify(body.password, user.password_hash if user else dummy_hash)
             if not user or not user.active or not valid:
-                for key in keys:db.add(LoginAttempt(key=key))
-                # Commit failed attempts before returning the error.
-                invalid=True
+                for key in keys:
+                    db.add(LoginAttempt(key=key))
+                invalid = True
             else:
-                invalid=False
-                token,login_session=create_session(db,user)
-                db.add(Audit(actor=user.id,action='login',entity_id=user.id))
-        if invalid:raise HTTPException(401,'Invalid username or password.')
-        response.set_cookie('restore_session',token,httponly=True,secure=secure,samesite='strict',max_age=28800,path='/')
-        return {'user':{'id':user.id,'name':user.name,'role':user.role},'csrf':login_session.csrf}
+                invalid = False
+                token, login_session = create_session(db, user)
+                db.add(Audit(actor=user.id, action='login', entity_id=user.id))
+        if invalid:
+            raise HTTPException(401, 'Invalid username or password.')
+        response.set_cookie('restore_session', token, httponly=True, secure=secure, samesite='strict', max_age=28800, path='/')
+        return {
+            'user': {
+                'id': user.id,
+                'username': user.username,
+                'name': user.name,
+                'role': user.role,
+                'must_change_password': user.must_change_password
+            },
+            'csrf': login_session.csrf
+        }
 
     @app.get('/api/auth/me')
-    def me(request:Request):
+    def me(request: Request):
         with sessions() as db:
-            user,login_session=identity(db,request)
-            return {'user':{'id':user.id,'name':user.name,'role':user.role},'csrf':login_session.csrf}
+            user, login_session = identity(db, request, allow_must_change_password=True)
+            return {
+                'user': {
+                    'id': user.id,
+                    'username': user.username,
+                    'name': user.name,
+                    'role': user.role,
+                    'must_change_password': user.must_change_password
+                },
+                'csrf': login_session.csrf
+            }
 
     @app.post('/api/auth/logout')
-    def logout(request:Request,response:Response):
-        with sessions() as db,db.begin():
-            _,login_session=identity(db,request,True);db.delete(login_session)
-        response.delete_cookie('restore_session',path='/')
-        return {'ok':True}
+    def logout(request: Request, response: Response):
+        with sessions() as db, db.begin():
+            _, login_session = identity(db, request, True, allow_must_change_password=True)
+            db.delete(login_session)
+        response.delete_cookie('restore_session', path='/')
+        return {'ok': True}
 
     @app.get('/api/state')
-    def get_state(request:Request):
-        with sessions() as db,db.begin():
-            user,_=identity(db,request);lock_writes(db)
-            return state(db,user)
+    def get_state(request: Request):
+        with sessions() as db, db.begin():
+            user, _ = identity(db, request)
+            lock_writes(db)
+            return state(db, user)
 
     @app.post('/api/actions/{action}')
-    def command(action:str,body:dict,request:Request):
-        if action not in SCHEMAS:raise HTTPException(404,'Unknown action.')
-        try:payload=SCHEMAS[action].model_validate(body)
+    def command(action: str, body: dict, request: Request):
+        if action not in SCHEMAS:
+            raise HTTPException(404, 'Unknown action.')
+        try:
+            payload = SCHEMAS[action].model_validate(body)
         except ValidationError as exc:
-            raise HTTPException(422,'; '.join('.'.join(map(str,e['loc']))+': '+e['msg'] for e in exc.errors()))
-        key=request.headers.get('Idempotency-Key','')
-        if not 16<=len(key)<=100:raise HTTPException(422,'A valid Idempotency-Key is required.')
-        fingerprint=hashlib.sha256((action+json.dumps(payload.model_dump(mode='json'),sort_keys=True)).encode()).hexdigest()
-        with sessions() as db,db.begin():
-            user,_=identity(db,request,True)
-            if action not in ROLES[user.role]:raise HTTPException(403,'Your role cannot perform this action.')
+            raise HTTPException(422, '; '.join('.'.join(map(str, e['loc'])) + ': ' + e['msg'] for e in exc.errors()))
+        key = request.headers.get('Idempotency-Key', '')
+        if not 16 <= len(key) <= 100:
+            raise HTTPException(422, 'A valid Idempotency-Key is required.')
+
+        # Strip password from idempotency digest for safety
+        safe_dump = payload.model_dump(mode='json')
+        for pw_field in ('password', 'new_password', 'current_password'):
+            if pw_field in safe_dump:
+                safe_dump[pw_field] = '***'
+        fingerprint = hashlib.sha256((action + json.dumps(safe_dump, sort_keys=True)).encode()).hexdigest()
+
+        with sessions() as db:
+            allow_pw_only = action in {'firstLoginPassword', 'changePassword'}
+            user, _ = identity(db, request, True, allow_must_change_password=allow_pw_only)
+            if action not in ROLES.get(user.role, set()):
+                with sessions() as audit_db, audit_db.begin():
+                    audit_db.add(Audit(actor=user.id, action='access_denied', entity_id=action))
+                raise HTTPException(403, 'Your role cannot perform this action.')
+
+        with sessions() as db, db.begin():
+            allow_pw_only = action in {'firstLoginPassword', 'changePassword'}
+            user, _ = identity(db, request, True, allow_must_change_password=allow_pw_only)
             lock_writes(db)
-            prior=db.get(Command,key)
+            prior = db.get(Command, key)
             if prior:
-                if prior.actor!=user.id or prior.digest!=fingerprint:raise HTTPException(409,'Request key already used for another operation.')
+                if prior.actor != user.id or prior.digest != fingerprint:
+                    raise HTTPException(409, 'Request key already used for another operation.')
                 return prior.result
-            result=apply(db,action,payload,user)
-            db.add(Command(key=key,actor=user.id,digest=fingerprint,result=result))
+            result = apply(db, action, payload, user)
+            db.add(Command(key=key, actor=user.id, digest=fingerprint, result=result))
         return result
 
     @app.get('/api/audit')
-    def audit(request:Request):
+    def audit(request: Request):
         with sessions() as db:
-            user,_=identity(db,request)
-            if user.role!='admin':raise HTTPException(403,'Administrator access required.')
-            return [{'id':a.id,'actor':a.actor,'action':a.action,'entity':a.entity_id,'at':a.at.isoformat()} for a in db.scalars(select(Audit).order_by(Audit.at.desc()).limit(500))]
+            user, _ = identity(db, request)
+            if user.role != 'admin':
+                raise HTTPException(403, 'Administrator access required.')
+            return [
+                {'id': a.id, 'actor': a.actor, 'action': a.action, 'entity': a.entity_id, 'at': a.at.isoformat()}
+                for a in db.scalars(select(Audit).order_by(Audit.at.desc()).limit(500))
+            ]
 
-    frontend=Path(__file__).resolve().parents[2]/'frontend'
-    # Local source checkout: backend/app -> project root.
-    if not frontend.exists():frontend=Path(__file__).resolve().parents[2].parent/'frontend'
-    app.mount('/assets',StaticFiles(directory=frontend),name='assets')
+    frontend = Path(__file__).resolve().parents[2] / 'frontend'
+    if not frontend.exists():
+        frontend = Path(__file__).resolve().parents[2].parent / 'frontend'
+    app.mount('/assets', StaticFiles(directory=frontend), name='assets')
+
     @app.get('/')
-    def index(): return FileResponse(frontend/'index.html')
+    def index():
+        return FileResponse(frontend / 'index.html')
+
     return app
