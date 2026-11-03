@@ -14,7 +14,18 @@ let s = null, user = null, csrf = '', page = 'Dashboard', selected = '', search 
     assessmentTab = 'worklist', astSelectedId = null, astSelectedPatient = null,
     astSearchQuery = '', astEpisodeFilter = 'All', astStatusFilter = 'All', astClinicianFilter = 'All',
     astSelectedTemplate = 'Musculoskeletal', astReviewComments = '', astIsSigned = false,
-    openNavGroups = { 'Patient Management': true };
+    openNavGroups = { 'Patient Management': true, 'Staff & Security': true },
+    usersRolesTab = 'roles', selectedRoleConfigId = 'therapist', userSearch = '', localRoleDraft = null;
+
+function getLandingPageForRole(role) {
+  if (role === 'admin') return 'Dashboard';
+  if (role === 'clinical_lead') return 'Clinical Assessment';
+  if (role === 'therapist') return 'Therapy Sessions';
+  if (role === 'nurse') return 'Nursing & Ward Care';
+  if (role === 'reception') return 'Patient Directory';
+  if (role === 'accounts') return 'Billing & Payments';
+  return 'Dashboard';
+}
 
 function requestKey() {
   return Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
@@ -44,7 +55,16 @@ const allNavItems = [
   { id: 'Billing & Payments', label: 'Billing & Payments', icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>`, roles: ['admin', 'accounts'], hasSub: true },
   { id: 'Home Programme', label: 'Home Programme', icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`, roles: ['admin', 'clinical_lead', 'therapist'] },
   { id: 'Equipment & Inventory', label: 'Equipment & Inventory', icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>`, roles: ['admin'] },
-  { id: 'Staff & Security', label: 'Staff & Security', icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`, roles: ['admin'] },
+  {
+    id: 'Staff & Security',
+    label: 'Staff & Security',
+    icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
+    roles: ['admin'],
+    subItems: [
+      { id: 'Users & Roles', label: 'Users & Roles', icon: `<span style="font-size:16px;line-height:1;margin-right:2px;">•</span>` },
+      { id: 'Audit History', label: 'Audit History', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 12h6m-6 4h6m-6-8h6"/></svg>` }
+    ]
+  },
   { id: 'Reports & Administration', label: 'Reports', icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15l2 2 4-4"/></svg>`, roles: ['admin', 'accounts'], hasSub: true },
 ];
 
@@ -333,7 +353,13 @@ function pageView() {
   if (page === 'Billing & Payments') return viewBills();
   if (page === 'Home Programme') return viewProgress();
   if (page === 'Equipment & Inventory') return viewSettings();
-  if (page === 'Staff & Security') return viewStaffAccounts();
+  if (page === 'Staff & Security' || page === 'Users & Roles' || page === 'Audit History') {
+    if (page === 'Audit History') usersRolesTab = 'audit';
+    else if (page === 'Staff & Security' || page === 'Users & Roles') {
+      if (usersRolesTab === 'audit') usersRolesTab = 'roles';
+    }
+    return viewUsersAndRoles();
+  }
   if (page === 'Reports & Administration' || page === 'Reports') return viewReports();
   return renderDashboard();
 }
@@ -691,56 +717,290 @@ function renderDashboard() {
   `;
 }
 
-// 2. Staff Accounts Screen
-function viewStaffAccounts() {
+// 2. Users & Roles Screen matching user requirement and design preview
+function viewUsersAndRoles() {
   const staff = s?.staff || [];
-  return `
-    <div class="dash-banner">
-      <div class="dash-title-wrap">
-        <h1>Staff & Security</h1>
-        <p>Manage employee credentials, assigned roles, and revoke active sessions.</p>
-      </div>
-      <div>
-        ${btn('+ Create Staff Account', 'create-user', '', 'primary')}
-      </div>
+  const roles = s?.roles || [];
+  const activeRole = roles.find(r => r.id === selectedRoleConfigId) || roles[0] || {
+    id: 'therapist', name: 'Therapist', description: 'Deliver therapy and document assigned patient care',
+    patient_scope: 'assigned', permissions: {}
+  };
+
+  if (!localRoleDraft || localRoleDraft.id !== activeRole.id) {
+    localRoleDraft = JSON.parse(JSON.stringify(activeRole));
+  }
+  const curRole = localRoleDraft || activeRole;
+  const curPerms = curRole.permissions || {};
+
+  // Tab 1: Users table
+  const filteredStaff = staff.filter(u => {
+    const term = (userSearch || '').toLowerCase();
+    return (u.name + ' ' + u.username + ' ' + (getRoleLabel(u.role))).toLowerCase().includes(term);
+  });
+
+  const usersTabHtml = `
+    <div class="toolbar" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;">
+      <input id="search-users" placeholder="Filter by name, username or role..." value="${esc(userSearch)}" style="width:340px;">
+      <span class="badge teal">${filteredStaff.length} staff accounts</span>
     </div>
-    <div class="toolbar">
-      <input id="search-staff" placeholder="Filter staff name, username or role..." value="${esc(search)}">
-      <span class="badge teal">${staff.length} staff accounts</span>
-    </div>
-    <div class="card">
+    <div class="card" style="padding:0;overflow:hidden;border-radius:10px;">
       <table class="schedule-table">
         <thead>
           <tr>
-            <th>Employee</th>
+            <th>Name</th>
             <th>Username</th>
             <th>Role</th>
             <th>Status</th>
-            <th>Credentials</th>
             <th>Actions</th>
           </tr>
         </thead>
         <tbody>
-          ${staff.filter(u => (u.name + u.username + u.role).toLowerCase().includes(search.toLowerCase())).map(u => `
+          ${filteredStaff.map(u => `
             <tr>
               <td><b>${esc(u.name)}</b></td>
               <td><code>@${esc(u.username)}</code></td>
-              <td><span class="badge role-${u.role}">${esc(roleLabels[u.role] || u.role)}</span></td>
+              <td><span class="badge role-${u.role}">${esc(getRoleLabel(u.role))}</span></td>
               <td><span class="badge ${u.active !== false ? 'teal' : 'inactive'}">${u.active !== false ? 'Active' : 'Inactive'}</span></td>
-              <td><span class="badge ${u.must_change_password ? 'amber' : ''}">${u.must_change_password ? 'Must change on login' : 'Active'}</span></td>
               <td>
-                <div class="actions">
-                  ${btn('Change role', 'user-role', u.id, 'small')}
-                  ${btn('Reset password', 'user-reset', u.id, 'small')}
-                  ${u.active !== false ? btn('Deactivate', 'user-toggle', u.id, 'small danger') : btn('Activate', 'user-toggle', u.id, 'small primary')}
-                  ${btn('Revoke sessions', 'user-revoke', u.id, 'small')}
+                <div class="actions" style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button type="button" class="small light" data-action="edit-user" data-value="${u.id}">Edit</button>
+                  ${u.active !== false
+                    ? `<button type="button" class="small danger" data-action="user-toggle" data-value="${u.id}">Deactivate</button>`
+                    : `<button type="button" class="small primary" data-action="user-toggle" data-value="${u.id}">Activate</button>`}
+                  <button type="button" class="small" data-action="user-reset" data-value="${u.id}">Reset password</button>
+                  <button type="button" class="small" data-action="user-revoke" data-value="${u.id}">Revoke sessions</button>
                 </div>
               </td>
             </tr>
           `).join('')}
+          ${filteredStaff.length === 0 ? `<tr><td colspan="5" style="text-align:center;padding:32px;color:#64748b;">No staff accounts found.</td></tr>` : ''}
         </tbody>
       </table>
     </div>
+  `;
+
+  // Tab 2: Roles & Permissions grid
+  const rolesTabHtml = `
+    <div class="users-roles-grid">
+      <!-- Left Column: Staff Accounts list & inline Create User -->
+      <div>
+        <div class="profile-section-card" style="margin-bottom:20px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h3 style="margin:0;font-size:16px;font-weight:700;color:#0f172a;">Staff Accounts</h3>
+            <button type="button" class="primary small" data-action="open-create-user-modal" style="font-size:12px;padding:5px 12px;">+ Add</button>
+          </div>
+          <table class="schedule-table" style="font-size:12px;">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${staff.slice(0, 10).map(u => `
+                <tr>
+                  <td><b>${esc(u.name)}</b></td>
+                  <td><span class="badge role-${u.role}" style="font-size:10px;padding:2px 6px;">${esc(getRoleLabel(u.role))}</span></td>
+                  <td><span class="badge ${u.active !== false ? 'teal' : 'inactive'}" style="font-size:10px;padding:2px 6px;">${u.active !== false ? 'Active' : 'Inactive'}</span></td>
+                  <td>
+                    <button type="button" class="small light" data-action="edit-user" data-value="${u.id}" style="font-size:11px;padding:2px 8px;">Edit</button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="profile-section-card">
+          <h3 style="margin:0 0 14px;font-size:16px;font-weight:700;color:#0f172a;">Create User</h3>
+          <form id="inline-create-user-form" style="display:flex;flex-direction:column;gap:12px;">
+            <label style="font-size:12px;color:#475569;font-weight:600;">
+              Full Name *
+              <input name="name" required placeholder="e.g. Kavya N." style="margin-top:4px;width:100%;">
+            </label>
+            <label style="font-size:12px;color:#475569;font-weight:600;">
+              Username *
+              <input name="username" required placeholder="e.g. kavya.n" pattern="^[a-z0-9_.-]{3,80}$" style="margin-top:4px;width:100%;">
+            </label>
+            <label style="font-size:12px;color:#475569;font-weight:600;">
+              Role *
+              <select name="role" style="margin-top:4px;width:100%;">
+                ${roles.map(r => `<option value="${r.id}" ${r.id === 'therapist' ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}
+              </select>
+            </label>
+            <label style="font-size:12px;color:#475569;font-weight:600;">
+              Initial Password *
+              <div class="pw-toggle-wrap" style="margin-top:4px;">
+                <input type="password" id="inline-user-pw" name="password" required minlength="12" placeholder="••••••••">
+                <button type="button" class="pw-toggle-btn" data-action="toggle-pw-visibility" data-target="inline-user-pw" title="Show/Hide Password">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+            </label>
+            <label class="check" style="font-size:12px;color:#334155;margin-top:2px;">
+              <input type="checkbox" name="must_change_password" checked> Require password change at first login
+            </label>
+            <button type="submit" class="primary" style="margin-top:6px;width:100%;font-size:13px;padding:9px;">Create Account</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Right Column: Role Configuration -->
+      <div class="profile-section-card">
+        <div class="role-config-head">
+          <h3 style="margin:0;font-size:17px;font-weight:700;color:#0f172a;">Role Configuration</h3>
+          <button type="button" class="light small" data-action="duplicate-role" data-value="${curRole.id}" style="display:flex;align-items:center;gap:6px;font-size:12px;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            Duplicate Role
+          </button>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:14px;">
+          <label style="font-size:12px;color:#475569;font-weight:600;">
+            Role *
+            <select id="role-select-switch" data-action="select-role-config" style="margin-top:4px;width:100%;">
+              ${roles.map(r => `<option value="${r.id}" ${r.id === curRole.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}
+            </select>
+          </label>
+          <label style="font-size:12px;color:#475569;font-weight:600;">
+            Role Name *
+            <input id="role-cfg-name" value="${esc(curRole.name)}" style="margin-top:4px;width:100%;" ${curRole.id === 'admin' ? 'readonly' : ''}>
+          </label>
+        </div>
+
+        <label style="font-size:12px;color:#475569;font-weight:600;display:block;margin-bottom:14px;">
+          Description
+          <input id="role-cfg-desc" value="${esc(curRole.description || '')}" placeholder="Role description..." style="margin-top:4px;width:100%;">
+        </label>
+
+        <div style="margin-bottom:16px;">
+          <span style="font-size:12px;color:#475569;font-weight:600;">Patient Access *</span>
+          <div class="radio-scope-group">
+            <label class="radio-scope-item">
+              <input type="radio" name="patient_scope" value="assigned" ${curRole.patient_scope === 'assigned' ? 'checked' : ''} data-action="set-role-scope" data-value="assigned">
+              Assigned patients / care team
+            </label>
+            <label class="radio-scope-item">
+              <input type="radio" name="patient_scope" value="ward" ${curRole.patient_scope === 'ward' ? 'checked' : ''} data-action="set-role-scope" data-value="ward">
+              Assigned ward where applicable
+            </label>
+            <label class="radio-scope-item">
+              <input type="radio" name="patient_scope" value="all" ${curRole.patient_scope === 'all' ? 'checked' : ''} data-action="set-role-scope" data-value="all">
+              All centre patients
+            </label>
+          </div>
+        </div>
+
+        <h4 style="margin:16px 0 6px;font-size:14px;color:#0f172a;font-weight:700;">Module Permissions</h4>
+        <div style="overflow-x:auto;">
+          <table class="perm-table">
+            <thead>
+              <tr>
+                <th>Module</th>
+                <th>View</th>
+                <th>Create</th>
+                <th>Edit Draft</th>
+                <th>Sign / Approve</th>
+                <th>Export</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${ALL_MODULES.map(m => {
+                const mp = curPerms[m.id] || { view: false, create: false, edit: false, sign: false, export: false };
+                const isView = !!mp.view;
+                return `
+                  <tr>
+                    <td>${esc(m.name)}</td>
+                    <td>
+                      <input type="checkbox" ${isView ? 'checked' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="view">
+                    </td>
+                    <td>
+                      ${m.hasCreate ? `<input type="checkbox" ${mp.create ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="create">` : '<span style="color:#94a3b8;">-</span>'}
+                    </td>
+                    <td>
+                      ${m.hasEdit ? `<input type="checkbox" ${mp.edit ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="edit">` : '<span style="color:#94a3b8;">-</span>'}
+                    </td>
+                    <td>
+                      ${m.hasSign ? (curRole.id === 'admin' ? '<span style="color:#94a3b8;" title="Admins cannot sign clinical records">-</span>' : `<input type="checkbox" ${mp.sign ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="sign">`) : '<span style="color:#94a3b8;">-</span>'}
+                    </td>
+                    <td>
+                      ${m.hasExport ? `<input type="checkbox" ${mp.export ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="export">` : '<span style="color:#94a3b8;">-</span>'}
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <p style="font-size:11px;color:#64748b;margin:14px 0 6px;font-style:italic;">Signing is limited to authorised clinical actions and the original author where required.</p>
+        <div style="display:flex;align-items:center;gap:6px;font-size:12px;color:#0284c7;background:#f0f9ff;border:1px solid #bae6fd;padding:8px 12px;border-radius:6px;margin-top:8px;">
+          <span>ⓘ Administrative access does not automatically grant clinical authority.</span>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:12px;margin-top:22px;">
+          <button type="button" class="light" data-action="discard-role-changes" style="font-size:13px;padding:8px 16px;">Discard Changes</button>
+          <button type="button" class="primary" data-action="save-role-permissions" data-value="${curRole.id}" style="font-size:13px;padding:8px 18px;">Save Permissions</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Tab 3: Audit history
+  const audits = s?.audit || [];
+  const auditTabHtml = `
+    <div class="toolbar" style="margin-bottom:16px;">
+      <span class="badge teal">${audits.length} recorded audit events</span>
+    </div>
+    <div class="card" style="padding:0;overflow:hidden;border-radius:10px;">
+      <table class="schedule-table">
+        <thead>
+          <tr>
+            <th>Timestamp</th>
+            <th>Staff / Actor</th>
+            <th>Action</th>
+            <th>Entity ID</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${audits.slice(0, 50).map(a => `
+            <tr>
+              <td><code>${esc(a.at || '')}</code></td>
+              <td><b>${esc(staffName(a.actor) || a.actor || 'System')}</b></td>
+              <td><span class="badge" style="background:#f1f5f9;color:#334155;font-weight:600;">${esc(a.action)}</span></td>
+              <td><code>${esc(a.entity || '')}</code></td>
+            </tr>
+          `).join('')}
+          ${audits.length === 0 ? `<tr><td colspan="4" style="text-align:center;padding:32px;color:#64748b;">No audit events recorded yet.</td></tr>` : ''}
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  return `
+    <div class="dash-banner" style="margin-bottom:20px;">
+      <div class="dash-title-wrap">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <h1 style="margin:0;font-size:24px;color:#0f172a;font-weight:700;">Users & Roles</h1>
+          <span class="badge" style="background:#e0f2fe;color:#0284c7;font-size:11px;font-weight:600;padding:2px 8px;border-radius:12px;">Design preview</span>
+        </div>
+        <p style="margin:4px 0 0;color:#64748b;font-size:13px;">Create staff accounts and control access to modules and patient records.</p>
+      </div>
+      <div style="display:flex;gap:10px;">
+        <button type="button" class="primary" data-action="open-create-user-modal" style="display:flex;align-items:center;gap:6px;padding:9px 16px;font-size:13px;font-weight:600;border-radius:6px;background:#0d9488;color:#fff;border:none;cursor:pointer;">+ Create User</button>
+        <button type="button" class="light" data-action="open-create-role-modal" style="display:flex;align-items:center;gap:6px;padding:9px 16px;font-size:13px;font-weight:600;border-radius:6px;background:#fff;color:#0d9488;border:1px solid #0d9488;cursor:pointer;">+ Create Role</button>
+      </div>
+    </div>
+
+    <div class="profile-nav-tabs" style="margin-bottom:20px;">
+      <button type="button" class="profile-tab-btn ${usersRolesTab === 'users' ? 'active' : ''}" data-action="set-users-roles-tab" data-value="users">Users</button>
+      <button type="button" class="profile-tab-btn ${usersRolesTab === 'roles' ? 'active' : ''}" data-action="set-users-roles-tab" data-value="roles">Roles & Permissions</button>
+      <button type="button" class="profile-tab-btn ${usersRolesTab === 'audit' ? 'active' : ''}" data-action="set-users-roles-tab" data-value="audit">Audit History</button>
+    </div>
+
+    ${usersRolesTab === 'users' ? usersTabHtml : (usersRolesTab === 'audit' ? auditTabHtml : rolesTabHtml)}
   `;
 }
 
@@ -3514,30 +3774,45 @@ document.addEventListener('click', async e => {
       await transact('bedReady', { bed: v });
       toast('Bed ' + v + ' released and marked Ready');
     }
-    else if (a === 'create-user') {
+    else if (a === 'open-create-user-modal' || a === 'create-user') {
+      const rolesList = (s?.roles || []).map(r => [r.id, r.name]);
       modal('Create Staff Account', `
-        ${input('Username (lowercase)', 'username')}
-        ${input('Full name', 'name')}
-        ${select('Role', 'role', [
+        ${input('Full name *', 'name')}
+        ${input('Username (lowercase) *', 'username', 'text', '', true, 'pattern="^[a-z0-9_.-]{3,80}$"')}
+        ${select('Role *', 'role', rolesList.length ? rolesList : [
           ['admin', 'Administrator'],
           ['reception', 'Reception Staff'],
           ['clinical_lead', 'Clinical Lead'],
           ['therapist', 'Physiotherapist'],
           ['nurse', 'Nursing Staff'],
           ['accounts', 'Accounts & Billing']
-        ])}
-        ${input('Initial password (12+ characters)', 'password', 'password')}
-        <label class="wide check">
-          <input type="checkbox" name="must_change_password" checked> Force password change on first login
+        ], 'therapist')}
+        <label class="wide" style="font-size:12px;font-weight:600;color:#475569;">
+          Initial Password (12+ characters) *
+          <div class="pw-toggle-wrap" style="margin-top:4px;">
+            <input type="password" id="modal-user-pw" name="password" required minlength="12" placeholder="••••••••">
+            <button type="button" class="pw-toggle-btn" data-action="toggle-pw-visibility" data-target="modal-user-pw" title="Show/Hide Password">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
         </label>
+        <label class="wide check" style="margin-top:8px;">
+          <input type="checkbox" name="must_change_password" checked> Require password change at first login
+        </label>
+        ${select('Status', 'active', [['true', 'Active'], ['false', 'Inactive']], 'true')}
       `, 'user');
     }
-    else if (a === 'user-role') {
+    else if (a === 'edit-user' || a === 'user-role') {
       const u = (s?.staff || []).find(x => x.id === v);
       if (u) {
-        modal('Change Staff Role · ' + esc(u.name), `
-          <p class="wide">Current role: <b>${esc(roleLabels[u.role] || u.role)}</b></p>
-          ${select('New role', 'role', [
+        const rolesList = (s?.roles || []).map(r => [r.id, r.name]);
+        modal('Edit User · ' + esc(u.name), `
+          ${input('Full name *', 'name', 'text', u.name, true)}
+          <label class="wide">
+            Username (read-only)
+            <input value="@${esc(u.username)}" disabled style="background:#f1f5f9;color:#64748b;margin-top:4px;width:100%;">
+          </label>
+          ${select('Role *', 'role', rolesList.length ? rolesList : [
             ['admin', 'Administrator'],
             ['reception', 'Reception Staff'],
             ['clinical_lead', 'Clinical Lead'],
@@ -3545,6 +3820,7 @@ document.addEventListener('click', async e => {
             ['nurse', 'Nursing Staff'],
             ['accounts', 'Accounts & Billing']
           ], u.role)}
+          ${select('Status', 'active', [['true', 'Active'], ['false', 'Inactive']], u.active !== false ? 'true' : 'false')}
         `, 'userUpdate', { user_id: u.id });
       }
     }
@@ -3552,9 +3828,17 @@ document.addEventListener('click', async e => {
       const u = (s?.staff || []).find(x => x.id === v);
       if (u) {
         modal('Reset Password · ' + esc(u.name), `
-          <p class="wide">Set temporary credentials for <code>@${esc(u.username)}</code>.</p>
-          ${input('New password (12+ characters)', 'new_password', 'password')}
-          <label class="wide check">
+          <p class="wide" style="color:#64748b;font-size:13px;margin:0 0 10px;">Set temporary credentials for <code>@${esc(u.username)}</code>.</p>
+          <label class="wide" style="font-size:12px;font-weight:600;color:#475569;">
+            New Password (12+ characters) *
+            <div class="pw-toggle-wrap" style="margin-top:4px;">
+              <input type="password" id="modal-reset-pw" name="new_password" required minlength="12" placeholder="••••••••">
+              <button type="button" class="pw-toggle-btn" data-action="toggle-pw-visibility" data-target="modal-reset-pw" title="Show/Hide Password">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </label>
+          <label class="wide check" style="margin-top:10px;">
             <input type="checkbox" name="must_change_password" checked> Force password change on next login
           </label>
         `, 'userResetPassword', { user_id: u.id });
@@ -3564,15 +3848,117 @@ document.addEventListener('click', async e => {
       const u = (s?.staff || []).find(x => x.id === v);
       if (u) {
         const newActive = u.active === false;
-        await transact('userUpdate', { user_id: u.id, active: newActive });
-        toast(`User @${u.username} ${newActive ? 'activated' : 'deactivated'}`);
+        try {
+          await transact('userUpdate', { user_id: u.id, active: newActive });
+          toast(`User @${u.username} ${newActive ? 'activated' : 'deactivated'}`);
+        } catch (err) {
+          toast(err.message, 'error');
+        }
       }
     }
     else if (a === 'user-revoke') {
       const u = (s?.staff || []).find(x => x.id === v);
       if (u) {
-        await transact('revokeSessions', { user_id: u.id });
-        toast(`Active sessions revoked for @${u.username}`);
+        try {
+          await transact('revokeSessions', { user_id: u.id });
+          toast(`Active sessions revoked for @${u.username}`);
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      }
+    }
+    else if (a === 'set-users-roles-tab') {
+      usersRolesTab = v;
+      render();
+    }
+    else if (a === 'select-role-config') {
+      selectedRoleConfigId = e.target.value || v;
+      localRoleDraft = null;
+      render();
+    }
+    else if (a === 'toggle-perm') {
+      const mod = target.dataset.module;
+      const permType = target.dataset.perm;
+      if (!localRoleDraft) {
+        const activeR = (s?.roles || []).find(r => r.id === selectedRoleConfigId) || (s?.roles || [])[0];
+        localRoleDraft = JSON.parse(JSON.stringify(activeR));
+      }
+      if (!localRoleDraft.permissions) localRoleDraft.permissions = {};
+      if (!localRoleDraft.permissions[mod]) {
+        localRoleDraft.permissions[mod] = { view: false, create: false, edit: false, sign: false, export: false };
+      }
+      const isChecked = target.checked;
+      localRoleDraft.permissions[mod][permType] = isChecked;
+
+      // Dependency: Create, Edit, Sign, Export require View
+      if (permType === 'view' && !isChecked) {
+        localRoleDraft.permissions[mod].create = false;
+        localRoleDraft.permissions[mod].edit = false;
+        localRoleDraft.permissions[mod].sign = false;
+        localRoleDraft.permissions[mod].export = false;
+      } else if (permType !== 'view' && isChecked) {
+        localRoleDraft.permissions[mod].view = true;
+      }
+      render();
+    }
+    else if (a === 'set-role-scope') {
+      if (!localRoleDraft) {
+        const activeR = (s?.roles || []).find(r => r.id === selectedRoleConfigId) || (s?.roles || [])[0];
+        localRoleDraft = JSON.parse(JSON.stringify(activeR));
+      }
+      localRoleDraft.patient_scope = v;
+      render();
+    }
+    else if (a === 'discard-role-changes') {
+      localRoleDraft = null;
+      render();
+      toast('Changes discarded.');
+    }
+    else if (a === 'save-role-permissions') {
+      const rId = v || selectedRoleConfigId;
+      if (!localRoleDraft) {
+        const activeR = (s?.roles || []).find(r => r.id === rId) || (s?.roles || [])[0];
+        localRoleDraft = JSON.parse(JSON.stringify(activeR));
+      }
+      const nameInput = document.getElementById('role-cfg-name');
+      const descInput = document.getElementById('role-cfg-desc');
+      const nameVal = nameInput ? nameInput.value.trim() : localRoleDraft.name;
+      const descVal = descInput ? descInput.value.trim() : localRoleDraft.description;
+
+      try {
+        await transact('roleUpdate', {
+          role_id: rId,
+          name: nameVal || localRoleDraft.name,
+          description: descVal,
+          patient_scope: localRoleDraft.patient_scope || 'assigned',
+          permissions: localRoleDraft.permissions
+        });
+        localRoleDraft = null;
+        toast(`Permissions updated for role ${nameVal}. Affected sessions revoked.`);
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    }
+    else if (a === 'open-create-role-modal' || a === 'duplicate-role') {
+      const baseR = v ? (s?.roles || []).find(r => r.id === v) : null;
+      const rolesList = (s?.roles || []).map(r => [r.id, r.name]);
+      modal(baseR ? `Duplicate Role · ${esc(baseR.name)}` : 'Create Role', `
+        ${input('Role Identifier (lowercase slug) *', 'id', 'text', baseR ? baseR.id + '_copy' : '', true, 'pattern="^[a-z0-9_]{2,50}$"')}
+        ${input('Role Name *', 'name', 'text', baseR ? baseR.name + ' (Copy)' : '', true)}
+        ${input('Description', 'description', 'text', baseR ? baseR.description : '', false)}
+        ${select('Patient Access Scope *', 'patient_scope', [
+          ['assigned', 'Assigned patients / care team'],
+          ['ward', 'Assigned ward where applicable'],
+          ['all', 'All centre patients']
+        ], baseR ? baseR.patient_scope : 'assigned')}
+        ${select('Copy Initial Permissions From', 'base_role', rolesList, baseR ? baseR.id : 'therapist')}
+      `, 'roleCreateCustom');
+    }
+    else if (a === 'toggle-pw-visibility') {
+      const targetId = target.dataset.target || target.closest('[data-target]')?.dataset.target || v;
+      const el = document.getElementById(targetId);
+      if (el) {
+        el.type = el.type === 'password' ? 'text' : 'password';
       }
     }
     else if (a === 'nursing-obs') {
@@ -3632,6 +4018,7 @@ document.addEventListener('submit', async e => {
       });
       user = auth.user;
       csrf = auth.csrf;
+      page = getLandingPageForRole(user.role);
       await refresh();
     } catch (err) {
       const el = $('#login-error');
@@ -3660,6 +4047,26 @@ document.addEventListener('submit', async e => {
     return;
   }
 
+  if (e.target.id === 'inline-create-user-form') {
+    e.preventDefault();
+    const f = e.target;
+    const btn = f.querySelector('button[type=submit]');
+    btn.disabled = true;
+    try {
+      const fd = Object.fromEntries(new FormData(f));
+      fd.must_change_password = !!fd.must_change_password;
+      fd.active = true;
+      await transact('user', fd);
+      f.reset();
+      toast(`User @${fd.username} created successfully.`);
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+    return;
+  }
+
   if (e.target.id !== 'form') return;
   e.preventDefault();
   const form = e.target, button = form.querySelector('button[type=submit]');
@@ -3671,8 +4078,36 @@ document.addEventListener('submit', async e => {
   if (data.consent) data.consent = true;
   if (data.attest) data.attest = true;
   if (form.dataset.form === 'settings') data.bedPolicyConfirmed = !!data.bedPolicyConfirmed;
-  if (form.dataset.form === 'user') data.must_change_password = !!data.must_change_password;
+  if (form.dataset.form === 'user') {
+    data.must_change_password = !!data.must_change_password;
+    if ('active' in data) data.active = data.active === 'true' || data.active === true;
+  }
+  if (form.dataset.form === 'userUpdate') {
+    if ('active' in data) data.active = data.active === 'true' || data.active === true;
+  }
   if (form.dataset.form === 'userResetPassword') data.must_change_password = !!data.must_change_password;
+  if (form.dataset.form === 'roleCreateCustom') {
+    const baseR = (s?.roles || []).find(r => r.id === data.base_role);
+    const perms = baseR ? JSON.parse(JSON.stringify(baseR.permissions)) : {};
+    try {
+      await transact('roleCreate', {
+        id: data.id.toLowerCase().trim(),
+        name: data.name.trim(),
+        description: data.description || '',
+        patient_scope: data.patient_scope || 'assigned',
+        permissions: perms
+      });
+      selectedRoleConfigId = data.id.toLowerCase().trim();
+      localRoleDraft = null;
+      $('#dialog').close();
+      toast(`Role ${data.name} created successfully.`);
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
 
   if (form.dataset.form === 'patientUpdate') {
     if ('age' in data && data.age !== '') data.age = parseInt(data.age, 10);
@@ -3821,6 +4256,18 @@ document.addEventListener('change', e => {
 document.addEventListener('input', e => {
   if (e.target.id === 'search' || e.target.id === 'search-staff') {
     search = e.target.value;
+  }
+  if (e.target.id === 'search-users') {
+    userSearch = e.target.value;
+    const tbody = document.querySelector('#app .card table tbody');
+    if (tbody && usersRolesTab === 'users') {
+      render();
+      const inp = document.getElementById('search-users');
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+      }
+    }
   }
   if (e.target.id === 'dir-search-input') {
     dirSearch = e.target.value;

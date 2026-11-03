@@ -39,13 +39,155 @@ def get_nurse_wards(db, actor: User) -> set[str]:
     )
     return set(db.scalars(stmt))
 
+
+DEFAULT_ROLES = [
+    {
+        'id': 'admin',
+        'name': 'Administrator',
+        'description': 'Full centre administration, user management and system configuration',
+        'patient_scope': 'all',
+        'is_system': True,
+        'permissions': {
+            'patient_management': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': True},
+            'clinical_assessment': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'care_planning': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'scheduling': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': True},
+            'therapy_sessions': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'progress_outcomes': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'nursing_ward_care': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'billing_payments': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': True},
+            'reports': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': True},
+            'staff_security': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': True},
+        }
+    },
+    {
+        'id': 'reception',
+        'name': 'Reception',
+        'description': 'Patient registration, demographic updates, appointments and admissions',
+        'patient_scope': 'all',
+        'is_system': True,
+        'permissions': {
+            'patient_management': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': True},
+            'clinical_assessment': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'care_planning': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'scheduling': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': True},
+            'therapy_sessions': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'progress_outcomes': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'nursing_ward_care': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': False},
+            'billing_payments': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'reports': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'staff_security': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+        }
+    },
+    {
+        'id': 'clinical_lead',
+        'name': 'Clinical Lead',
+        'description': 'Clinical leadership, initial physical assessments, treatment plans, reviews and therapist assignments',
+        'patient_scope': 'all',
+        'is_system': True,
+        'permissions': {
+            'patient_management': {'view': True, 'create': False, 'edit': True, 'sign': False, 'export': True},
+            'clinical_assessment': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
+            'care_planning': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
+            'scheduling': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': True},
+            'therapy_sessions': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
+            'progress_outcomes': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': True},
+            'nursing_ward_care': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': True},
+            'billing_payments': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'reports': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': True},
+            'staff_security': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+        }
+    },
+    {
+        'id': 'therapist',
+        'name': 'Therapist',
+        'description': 'Deliver therapy and document assigned patient care',
+        'patient_scope': 'assigned',
+        'is_system': True,
+        'permissions': {
+            'patient_management': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'clinical_assessment': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': False},
+            'care_planning': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'scheduling': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': False},
+            'therapy_sessions': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': False},
+            'progress_outcomes': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': False},
+            'nursing_ward_care': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'billing_payments': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'reports': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'staff_security': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+        }
+    },
+    {
+        'id': 'nurse',
+        'name': 'Nurse',
+        'description': 'Inpatient ward observations, recording vitals, shift tasks and nursing handovers',
+        'patient_scope': 'ward',
+        'is_system': True,
+        'permissions': {
+            'patient_management': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'clinical_assessment': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'care_planning': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'scheduling': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'therapy_sessions': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'progress_outcomes': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'nursing_ward_care': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
+            'billing_payments': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'reports': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'staff_security': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+        }
+    },
+    {
+        'id': 'accounts',
+        'name': 'Accounts',
+        'description': 'Billing receipts, patient payments ledger and day close reconciliation',
+        'patient_scope': 'all',
+        'is_system': True,
+        'permissions': {
+            'patient_management': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': True},
+            'clinical_assessment': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'care_planning': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'scheduling': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'therapy_sessions': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'progress_outcomes': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'nursing_ward_care': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'billing_payments': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': True},
+            'reports': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': True},
+            'staff_security': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+        }
+    }
+]
+
+def ensure_default_roles(db):
+    try:
+        existing = {r.id for r in db.scalars(select(RoleDefinition))}
+        for r in DEFAULT_ROLES:
+            if r['id'] not in existing:
+                db.add(RoleDefinition(
+                    id=r['id'],
+                    name=r['name'],
+                    description=r['description'],
+                    patient_scope=r['patient_scope'],
+                    permissions=r['permissions'],
+                    is_system=r['is_system']
+                ))
+        db.flush()
+    except Exception:
+        pass
+
+def revoke_role_sessions(db, role_id: str):
+    user_ids = list(db.scalars(select(User.id).where(User.role == role_id)))
+    for uid in user_ids:
+        revoke_user_sessions(db, uid)
+
 def get_authorized_patient_ids(db, actor: User) -> set[str] | None:
     """Returns None for centre-wide patient visibility, or a set of patient IDs for scoped staff."""
-    if actor.role in {'admin', 'reception', 'clinical_lead', 'accounts'}:
+    role_def = db.get(RoleDefinition, actor.role)
+    scope = role_def.patient_scope if role_def else None
+
+    if scope == 'all' or actor.role in {'admin', 'reception', 'clinical_lead', 'accounts'}:
         return None
     curr = date.fromisoformat(today())
-    if actor.role == 'therapist':
-        # Assigned patients via PatientAssignment
+    if scope == 'assigned' or actor.role == 'therapist':
         assigned = set(db.scalars(
             select(PatientAssignment.patient).where(
                 PatientAssignment.staff == actor.id,
@@ -53,16 +195,14 @@ def get_authorized_patient_ids(db, actor: User) -> set[str] | None:
                 or_(PatientAssignment.end_date == None, PatientAssignment.end_date >= curr)
             )
         ))
-        # Patients with scheduled/arrived/completed appointments with this therapist
         appts = set(db.scalars(
             select(Appointment.patient).where(Appointment.therapist == actor.id)
         ))
         return assigned | appts
-    if actor.role == 'nurse':
+    if scope == 'ward' or actor.role == 'nurse':
         wards = get_nurse_wards(db, actor)
         if not wards:
             return set()
-        # Patients with active admission in assigned ward beds
         active_admissions = db.scalars(
             select(Admission).where(Admission.status == 'Active')
         )
@@ -256,7 +396,14 @@ def apply(db, action: str, x, actor: User):
 
     elif action == 'user':
         require(not db.scalar(select(User.id).where(User.username == x.username.lower())), 'Username already exists.')
-        entity = User(username=x.username.lower(), name=x.name, role=x.role, password_hash=hasher.hash(x.password), must_change_password=x.must_change_password)
+        entity = User(
+            username=x.username.lower(),
+            name=x.name,
+            role=x.role,
+            password_hash=hasher.hash(x.password),
+            must_change_password=x.must_change_password,
+            active=getattr(x, 'active', True)
+        )
 
     elif action == 'userUpdate':
         target = db.get(User, x.user_id)
@@ -267,12 +414,48 @@ def apply(db, action: str, x, actor: User):
                 select(func.count(User.id)).where(User.role == 'admin', User.active == True, User.id != target.id)
             )
             require(other_active_admins > 0, 'Cannot deactivate or demote the last active administrator.', 409)
+        if getattr(x, 'name', None):
+            target.name = x.name
         if x.role:
             target.role = x.role
         if x.active is not None:
             target.active = x.active
         revoke_user_sessions(db, target.id)
         entity = target
+
+    elif action == 'roleCreate':
+        require(not db.get(RoleDefinition, x.id.lower()), 'Role ID already exists.')
+        entity = RoleDefinition(
+            id=x.id.lower(),
+            name=x.name,
+            description=x.description,
+            patient_scope=x.patient_scope,
+            permissions=x.permissions,
+            is_system=False,
+            created_at=now(),
+            updated_at=now()
+        )
+
+    elif action == 'roleUpdate':
+        role_def = db.get(RoleDefinition, x.role_id)
+        require(role_def is not None, 'Role not found.', 404)
+        if x.name:
+            role_def.name = x.name
+        if x.description is not None:
+            role_def.description = x.description
+        if x.patient_scope is not None:
+            if role_def.id == 'admin' and x.patient_scope != 'all':
+                raise HTTPException(400, 'Admin patient scope must remain centre-wide.')
+            role_def.patient_scope = x.patient_scope
+        if x.permissions is not None:
+            if role_def.id == 'admin':
+                for k in ['clinical_assessment', 'care_planning', 'therapy_sessions']:
+                    if k in x.permissions:
+                        x.permissions[k]['sign'] = False
+            role_def.permissions = x.permissions
+        role_def.updated_at = now()
+        revoke_role_sessions(db, role_def.id)
+        entity = role_def
 
     elif action == 'userResetPassword':
         target = db.get(User, x.user_id)
@@ -407,6 +590,7 @@ TABLES = {
     'nursingObservations': NursingObservation,
     'nursingTasks': NursingTask,
     'shiftHandovers': ShiftHandover,
+    'roleDefinitions': RoleDefinition,
 }
 
 def serialize(obj):
@@ -442,11 +626,17 @@ def state(db, actor: User):
     scoped_patient_ids = get_authorized_patient_ids(db, actor)
     nurse_wards = get_nurse_wards(db, actor) if actor.role == 'nurse' else None
 
+    ensure_default_roles(db)
+    role_rows = rows(db, RoleDefinition)
+    role_map = {r.id: serialize(r) for r in role_rows}
+
     output = {
         'version': 4,
         'settings': setting.data if setting else {},
         'audit': [],
         'staff': staff_list,
+        'roles': list(role_map.values()),
+        'currentUserRole': role_map.get(actor.role),
         'assignedWards': list(nurse_wards) if nurse_wards is not None else [],
     }
 

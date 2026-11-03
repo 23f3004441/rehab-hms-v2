@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 Text = Annotated[str, Field(min_length=1, max_length=5000)]
 Short = Annotated[str, Field(min_length=1, max_length=200)]
 Money = Annotated[int, Field(strict=True, ge=0, le=1_000_000_000)]
-RoleType = Literal['admin', 'reception', 'clinical_lead', 'therapist', 'nurse', 'accounts']
+RoleType = Annotated[str, Field(min_length=2, max_length=50)]
 
 class Input(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
@@ -182,11 +182,27 @@ class UserInput(Input):
     role: RoleType
     password: str = Field(min_length=12, max_length=128)
     must_change_password: bool = False
+    active: bool = True
 
 class UserUpdateInput(Input):
     user_id: Short
+    name: Short | None = None
     role: RoleType | None = None
     active: bool | None = None
+
+class RoleCreateInput(Input):
+    id: str = Field(pattern=r'^[a-z0-9_]{2,50}$')
+    name: Short
+    description: str = Field(default='', max_length=500)
+    patient_scope: Literal['all', 'assigned', 'ward'] = 'assigned'
+    permissions: dict[str, dict[str, bool]]
+
+class RoleUpdateInput(Input):
+    role_id: str = Field(pattern=r'^[a-z0-9_]{2,50}$')
+    name: Short | None = None
+    description: str | None = Field(default=None, max_length=500)
+    patient_scope: Literal['all', 'assigned', 'ward'] | None = None
+    permissions: dict[str, dict[str, bool]] | None = None
 
 class UserResetPasswordInput(Input):
     user_id: Short
@@ -292,6 +308,8 @@ SCHEMAS = dict(
     userUpdate=UserUpdateInput,
     userResetPassword=UserResetPasswordInput,
     revokeSessions=RevokeSessionsInput,
+    roleCreate=RoleCreateInput,
+    roleUpdate=RoleUpdateInput,
     changePassword=ChangePasswordInput,
     firstLoginPassword=FirstLoginPasswordInput,
     assignPatient=AssignPatientInput,
@@ -311,6 +329,7 @@ ROLES = {
     'admin': {
         'patient', 'patientUpdate', 'settings', 'closeDay', 'reopenDay',
         'user', 'userUpdate', 'userResetPassword', 'revokeSessions',
+        'roleCreate', 'roleUpdate',
         'assignWard', 'unassignWard', 'bedReady',
         'changePassword', 'firstLoginPassword'
     },

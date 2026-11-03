@@ -8,11 +8,47 @@ from pydantic import ValidationError
 from sqlalchemy import select, func, text
 from sqlalchemy.exc import IntegrityError
 from .database import make_engine, factory
-from .models import User, LoginAttempt, LoginSession, Command, Audit, now
+from .models import User, LoginAttempt, LoginSession, Command, Audit, RoleDefinition, now
 from .schemas import LoginInput, SCHEMAS, ROLES
 from .security import identity, create_session, verify, digest, hasher
 from .services import apply, state, lock_writes
 
+
+
+ACTION_PERMISSIONS = {
+    'patient': ('patient_management', 'create'),
+    'patientUpdate': ('patient_management', 'edit'),
+    'assessment': ('clinical_assessment', 'create'),
+    'plan': ('care_planning', 'create'),
+    'discharge': ('care_planning', 'sign'),
+    'assignPatient': ('care_planning', 'create'),
+    'unassignPatient': ('care_planning', 'create'),
+    'book': ('scheduling', 'create'),
+    'status': ('scheduling', 'edit'),
+    'complete': ('therapy_sessions', 'create'),
+    'signNote': ('therapy_sessions', 'sign'),
+    'amendNote': ('therapy_sessions', 'sign'),
+    'review': ('progress_outcomes', 'create'),
+    'admit': ('nursing_ward_care', 'create'),
+    'bedReady': ('nursing_ward_care', 'edit'),
+    'assignWard': ('staff_security', 'edit'),
+    'unassignWard': ('staff_security', 'edit'),
+    'nursingObservation': ('nursing_ward_care', 'create'),
+    'nursingTaskCreate': ('nursing_ward_care', 'create'),
+    'nursingTaskComplete': ('nursing_ward_care', 'edit'),
+    'shiftHandoverCreate': ('nursing_ward_care', 'create'),
+    'shiftHandoverAck': ('nursing_ward_care', 'sign'),
+    'pay': ('billing_payments', 'create'),
+    'closeDay': ('billing_payments', 'create'),
+    'settings': ('staff_security', 'edit'),
+    'reopenDay': ('staff_security', 'edit'),
+    'user': ('staff_security', 'create'),
+    'userUpdate': ('staff_security', 'edit'),
+    'userResetPassword': ('staff_security', 'edit'),
+    'revokeSessions': ('staff_security', 'edit'),
+    'roleCreate': ('staff_security', 'create'),
+    'roleUpdate': ('staff_security', 'edit'),
+}
 
 def create_app(engine=None):
     engine = engine or make_engine()
@@ -139,7 +175,26 @@ def create_app(engine=None):
         with sessions() as db:
             allow_pw_only = action in {'firstLoginPassword', 'changePassword'}
             user, _ = identity(db, request, True, allow_must_change_password=allow_pw_only)
-            if action not in ROLES.get(user.role, set()):
+            has_perm = False
+            if allow_pw_only:
+                has_perm = True
+            elif action in ROLES.get(user.role, set()):
+                has_perm = True
+            else:
+                role_def = db.get(RoleDefinition, user.role)
+                if role_def and role_def.permissions:
+                    req = ACTION_PERMISSIONS.get(action)
+                    if req:
+                        mod, ptype = req
+                        mperms = role_def.permissions.get(mod, {})
+                        if mperms.get(ptype, False) and mperms.get('view', False):
+                            has_perm = True
+
+            # Clinical isolation: Admin alone NEVER has clinical signing authority
+            if user.role == 'admin' and action in {'assessment', 'plan', 'complete', 'review', 'signNote', 'amendNote'}:
+                has_perm = False
+
+            if not has_perm:
                 with sessions() as audit_db, audit_db.begin():
                     audit_db.add(Audit(actor=user.id, action='access_denied', entity_id=action))
                 raise HTTPException(403, 'Your role cannot perform this action.')

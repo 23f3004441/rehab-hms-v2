@@ -17,16 +17,27 @@ class Base(DeclarativeBase):
     pass
 
 
+class RoleDefinition(Base):
+    __tablename__ = 'role_definitions'
+    id: Mapped[str] = mapped_column(String(50), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(String(500), default='', server_default='')
+    patient_scope: Mapped[str] = mapped_column(String(50), default='assigned', server_default='assigned')
+    permissions: Mapped[dict] = mapped_column(JSON)
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class User(Base):
     __tablename__ = 'users'
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     username: Mapped[str] = mapped_column(String(100), unique=True)
     name: Mapped[str] = mapped_column(String(200))
-    role: Mapped[str] = mapped_column(String(30))
+    role: Mapped[str] = mapped_column(String(50))
     password_hash: Mapped[str] = mapped_column(String(500))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
-    __table_args__ = (CheckConstraint("role IN ('admin','reception','clinical_lead','therapist','nurse','accounts')", name='valid_user_roles'),)
 
 
 class LoginSession(Base):
