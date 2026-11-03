@@ -1777,7 +1777,7 @@ dialog::backdrop { background: #10243390; backdrop-filter: blur(3px); }
   gap: 20px;
   align-items: start;
 }
-@media (max-width: 1024px) {
+@media (max-width: 1100px) {
   .users-roles-grid {
     grid-template-columns: 1fr;
   }
@@ -1788,6 +1788,71 @@ dialog::backdrop { background: #10243390; backdrop-filter: blur(3px); }
   align-items: center;
   margin-bottom: 16px;
 }
+
+.ur-form-group {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 6px !important;
+  margin-bottom: 14px !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.ur-label {
+  display: block !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: #334155 !important;
+  margin: 0 !important;
+}
+
+.ur-input,
+.ur-select {
+  display: block !important;
+  width: 100% !important;
+  height: 38px !important;
+  padding: 8px 12px !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 6px !important;
+  box-sizing: border-box !important;
+  background: #ffffff !important;
+  font-size: 13px !important;
+  color: #0f172a !important;
+  outline: none !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.ur-select {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 10px center !important;
+  background-size: 14px !important;
+  padding-right: 32px !important;
+  cursor: pointer !important;
+}
+
+.ur-input:focus,
+.ur-select:focus {
+  border-color: #0d9488 !important;
+  box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.15) !important;
+}
+
+.ur-grid-2 {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 16px !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+@media (max-width: 600px) {
+  .ur-grid-2 {
+    grid-template-columns: 1fr !important;
+  }
+}
+
 .perm-table {
   width: 100%;
   border-collapse: collapse;
@@ -1835,10 +1900,12 @@ dialog::backdrop { background: #10243390; backdrop-filter: blur(3px); }
   display: flex;
   align-items: center;
   width: 100%;
+  box-sizing: border-box;
 }
 .pw-toggle-wrap input {
   padding-right: 36px !important;
   width: 100%;
+  box-sizing: border-box;
 }
 .pw-toggle-btn {
   position: absolute;

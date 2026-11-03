@@ -741,7 +741,7 @@ function viewUsersAndRoles() {
   const staff = s?.staff || [];
   const roles = s?.roles || [];
   const activeRole = roles.find(r => r.id === selectedRoleConfigId) || roles[0] || {
-    id: 'therapist', name: 'Therapist', description: 'Deliver therapy and document assigned patient care',
+    id: 'therapist', name: 'Therapist', description: '',
     patient_scope: 'assigned', permissions: {}
   };
 
@@ -833,35 +833,35 @@ function viewUsersAndRoles() {
         </div>
 
         <div class="profile-section-card">
-          <h3 style="margin:0 0 14px;font-size:16px;font-weight:700;color:#0f172a;">Create User</h3>
-          <form id="inline-create-user-form" style="display:flex;flex-direction:column;gap:12px;">
-            <label style="font-size:12px;color:#475569;font-weight:600;">
-              Full Name *
-              <input name="name" required placeholder="e.g. Kavya N." style="margin-top:4px;width:100%;">
-            </label>
-            <label style="font-size:12px;color:#475569;font-weight:600;">
-              Username *
-              <input name="username" required placeholder="e.g. kavya.n" pattern="^[a-z0-9_.-]{3,80}$" style="margin-top:4px;width:100%;">
-            </label>
-            <label style="font-size:12px;color:#475569;font-weight:600;">
-              Role *
-              <select name="role" style="margin-top:4px;width:100%;">
+          <h3 style="margin:0 0 16px;font-size:16px;font-weight:700;color:#0f172a;">Create User</h3>
+          <form id="inline-create-user-form">
+            <div class="ur-form-group">
+              <label class="ur-label">Full Name *</label>
+              <input name="name" class="ur-input" required placeholder="Full name">
+            </div>
+            <div class="ur-form-group">
+              <label class="ur-label">Username *</label>
+              <input name="username" class="ur-input" required placeholder="Username" pattern="^[a-z0-9_.-]{3,80}$">
+            </div>
+            <div class="ur-form-group">
+              <label class="ur-label">Role *</label>
+              <select name="role" class="ur-select">
                 ${roles.map(r => `<option value="${r.id}" ${r.id === 'therapist' ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}
               </select>
-            </label>
-            <label style="font-size:12px;color:#475569;font-weight:600;">
-              Initial Password *
-              <div class="pw-toggle-wrap" style="margin-top:4px;">
-                <input type="password" id="inline-user-pw" name="password" required minlength="12" placeholder="••••••••">
+            </div>
+            <div class="ur-form-group">
+              <label class="ur-label">Initial Password *</label>
+              <div class="pw-toggle-wrap">
+                <input type="password" id="inline-user-pw" name="password" class="ur-input" required minlength="12" placeholder="Initial password">
                 <button type="button" class="pw-toggle-btn" data-action="toggle-pw-visibility" data-target="inline-user-pw" title="Show/Hide Password">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                 </button>
               </div>
-            </label>
-            <label class="check" style="font-size:12px;color:#334155;margin-top:2px;">
+            </div>
+            <label class="check" style="font-size:12px;color:#334155;display:flex;align-items:center;gap:8px;margin:8px 0 14px;">
               <input type="checkbox" name="must_change_password" checked> Require password change at first login
             </label>
-            <button type="submit" class="primary" style="margin-top:6px;width:100%;font-size:13px;padding:9px;">Create Account</button>
+            <button type="submit" class="primary" style="width:100%;font-size:13px;padding:10px;font-weight:600;">Create Account</button>
           </form>
         </div>
       </div>
@@ -876,43 +876,43 @@ function viewUsersAndRoles() {
           </button>
         </div>
 
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:14px;">
-          <label style="font-size:12px;color:#475569;font-weight:600;">
-            Role *
-            <select id="role-select-switch" data-action="select-role-config" style="margin-top:4px;width:100%;">
+        <div class="ur-grid-2">
+          <div class="ur-form-group">
+            <label class="ur-label" for="role-select-switch">Role *</label>
+            <select id="role-select-switch" class="ur-select">
               ${roles.map(r => `<option value="${r.id}" ${r.id === curRole.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}
             </select>
-          </label>
-          <label style="font-size:12px;color:#475569;font-weight:600;">
-            Role Name *
-            <input id="role-cfg-name" value="${esc(curRole.name)}" style="margin-top:4px;width:100%;" ${curRole.id === 'admin' ? 'readonly' : ''}>
-          </label>
+          </div>
+          <div class="ur-form-group">
+            <label class="ur-label" for="role-cfg-name">Role Name *</label>
+            <input id="role-cfg-name" class="ur-input" value="${esc(curRole.name)}" ${curRole.id === 'admin' ? 'readonly' : ''}>
+          </div>
         </div>
 
-        <label style="font-size:12px;color:#475569;font-weight:600;display:block;margin-bottom:14px;">
-          Description
-          <input id="role-cfg-desc" value="${esc(curRole.description || '')}" placeholder="Role description..." style="margin-top:4px;width:100%;">
-        </label>
+        <div class="ur-form-group">
+          <label class="ur-label" for="role-cfg-desc">Description</label>
+          <input id="role-cfg-desc" class="ur-input" value="${esc(curRole.description || '')}" placeholder="Role description">
+        </div>
 
-        <div style="margin-bottom:16px;">
-          <span style="font-size:12px;color:#475569;font-weight:600;">Patient Access *</span>
+        <div class="ur-form-group" style="margin-top:4px;">
+          <label class="ur-label">Patient Access *</label>
           <div class="radio-scope-group">
             <label class="radio-scope-item">
               <input type="radio" name="patient_scope" value="assigned" ${curRole.patient_scope === 'assigned' ? 'checked' : ''} data-action="set-role-scope" data-value="assigned">
-              Assigned patients / care team
+              <span>Assigned patients / care team</span>
             </label>
             <label class="radio-scope-item">
               <input type="radio" name="patient_scope" value="ward" ${curRole.patient_scope === 'ward' ? 'checked' : ''} data-action="set-role-scope" data-value="ward">
-              Assigned ward where applicable
+              <span>Assigned ward where applicable</span>
             </label>
             <label class="radio-scope-item">
               <input type="radio" name="patient_scope" value="all" ${curRole.patient_scope === 'all' ? 'checked' : ''} data-action="set-role-scope" data-value="all">
-              All centre patients
+              <span>All centre patients</span>
             </label>
           </div>
         </div>
 
-        <h4 style="margin:16px 0 6px;font-size:14px;color:#0f172a;font-weight:700;">Module Permissions</h4>
+        <h4 style="margin:20px 0 10px;font-size:14px;color:#0f172a;font-weight:700;">Module Permissions</h4>
         <div style="overflow-x:auto;">
           <table class="perm-table">
             <thead>
@@ -954,14 +954,9 @@ function viewUsersAndRoles() {
           </table>
         </div>
 
-        <p style="font-size:11px;color:#64748b;margin:14px 0 6px;font-style:italic;">Signing is limited to authorised clinical actions and the original author where required.</p>
-        <div style="display:flex;align-items:center;gap:6px;font-size:12px;color:#0284c7;background:#f0f9ff;border:1px solid #bae6fd;padding:8px 12px;border-radius:6px;margin-top:8px;">
-          <span>ⓘ Administrative access does not automatically grant clinical authority.</span>
-        </div>
-
-        <div style="display:flex;justify-content:flex-end;gap:12px;margin-top:22px;">
-          <button type="button" class="light" data-action="discard-role-changes" style="font-size:13px;padding:8px 16px;">Discard Changes</button>
-          <button type="button" class="primary" data-action="save-role-permissions" data-value="${curRole.id}" style="font-size:13px;padding:8px 18px;">Save Permissions</button>
+        <div style="display:flex;justify-content:flex-end;gap:12px;margin-top:24px;">
+          <button type="button" class="light" data-action="discard-role-changes" style="font-size:13px;padding:9px 18px;border-radius:6px;">Discard Changes</button>
+          <button type="button" class="primary" data-action="save-role-permissions" data-value="${curRole.id}" style="font-size:13px;padding:9px 20px;border-radius:6px;font-weight:600;">Save Permissions</button>
         </div>
       </div>
     </div>
@@ -1001,10 +996,7 @@ function viewUsersAndRoles() {
   return `
     <div class="dash-banner" style="margin-bottom:20px;">
       <div class="dash-title-wrap">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <h1 style="margin:0;font-size:24px;color:#0f172a;font-weight:700;">Users & Roles</h1>
-          <span class="badge" style="background:#e0f2fe;color:#0284c7;font-size:11px;font-weight:600;padding:2px 8px;border-radius:12px;">Design preview</span>
-        </div>
+        <h1 style="margin:0;font-size:24px;color:#0f172a;font-weight:700;">Users & Roles</h1>
         <p style="margin:4px 0 0;color:#64748b;font-size:13px;">Create staff accounts and control access to modules and patient records.</p>
       </div>
       <div style="display:flex;gap:10px;">
@@ -3890,11 +3882,7 @@ document.addEventListener('click', async e => {
       usersRolesTab = v;
       render();
     }
-    else if (a === 'select-role-config') {
-      selectedRoleConfigId = e.target.value || v;
-      localRoleDraft = null;
-      render();
-    }
+
     else if (a === 'toggle-perm') {
       const mod = target.dataset.module;
       const permType = target.dataset.perm;
@@ -4233,6 +4221,11 @@ document.addEventListener('submit', async e => {
 
 // Dynamic form change listeners
 document.addEventListener('change', e => {
+  if (e.target.id === 'role-select-switch') {
+    selectedRoleConfigId = e.target.value;
+    localRoleDraft = null;
+    render();
+  }
   if (e.target.id === 'patient-picker') {
     selected = e.target.value;
     render();
@@ -4275,6 +4268,20 @@ document.addEventListener('change', e => {
 document.addEventListener('input', e => {
   if (e.target.id === 'search' || e.target.id === 'search-staff') {
     search = e.target.value;
+  }
+  if (e.target.id === 'role-cfg-name') {
+    if (!localRoleDraft) {
+      const activeR = (s?.roles || []).find(r => r.id === selectedRoleConfigId) || (s?.roles || [])[0];
+      localRoleDraft = JSON.parse(JSON.stringify(activeR));
+    }
+    localRoleDraft.name = e.target.value;
+  }
+  if (e.target.id === 'role-cfg-desc') {
+    if (!localRoleDraft) {
+      const activeR = (s?.roles || []).find(r => r.id === selectedRoleConfigId) || (s?.roles || [])[0];
+      localRoleDraft = JSON.parse(JSON.stringify(activeR));
+    }
+    localRoleDraft.description = e.target.value;
   }
   if (e.target.id === 'search-users') {
     userSearch = e.target.value;

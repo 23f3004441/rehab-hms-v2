@@ -147,3 +147,4 @@ def test_configurable_roles_and_permissions(env):
     assert role_entry is not None
     assert role_entry['description'] == 'Updated description'
     assert role_entry['permissions']['scheduling']['create'] is False
+
