@@ -148,10 +148,11 @@ def upgrade():
     # 2. Relax check constraint on users.role if postgresql
     bind = op.get_bind()
     if bind.dialect.name == 'postgresql':
-        try:
-            op.drop_constraint('valid_user_roles', 'users', type_='check')
-        except Exception:
-            pass
+        # The initial migration created an unnamed CHECK, which PostgreSQL names
+        # 'users_role_check'. A failed DROP aborts the whole transaction on
+        # PostgreSQL (try/except cannot recover it), so use IF EXISTS for both names.
+        op.execute('ALTER TABLE users DROP CONSTRAINT IF EXISTS valid_user_roles')
+        op.execute('ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check')
 
     # 3. Seed default roles into role_definitions
     now_ts = datetime.now(timezone.utc)

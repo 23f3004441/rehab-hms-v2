@@ -10,6 +10,7 @@ __pycache__/
 *.dump
 backups/
 package.json
+!frontend/package.json
 preview.py
 .openai/
 *.db
