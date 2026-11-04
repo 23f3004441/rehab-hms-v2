@@ -4,8 +4,7 @@ Global Centre State Sync API Route
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
-from ...core.security import identity, verify_jwt
-from ...models import User
+from ...core.security import identity
 from ...services import lock_writes, state as get_centre_state
 from ..deps import get_db
 
@@ -13,32 +12,12 @@ router = APIRouter(tags=["State Synchronization"])
 
 @router.get("/state")
 def get_state(request: Request, db: Session = Depends(get_db)):
-    """
-    Returns the complete aggregated centre state scoped to the authenticated user's role.
-    Accepts either Bearer JWT Authorization header or cookie session.
-    """
-    auth_header = request.headers.get("Authorization", "")
-    current_user = None
+    """Returns the complete aggregated centre state scoped to the signed-in user's role."""
+    current_user, _ = identity(db, request)
 
-    if auth_header.startswith("Bearer "):
-        claims = verify_jwt(auth_header[7:])
-        if claims and "user" in claims:
-            user_data = claims["user"]
-            current_user = db.get(User, user_data.get("id"))
-            if not current_user:
-                # Fallback for dummy developer accounts
-                current_user = User(
-                    id=user_data.get("id", "dummy"),
-                    username=user_data.get("username", "dummy"),
-                    name=user_data.get("name", "User"),
-                    role=user_data.get("role", "admin"),
-                    active=True
-                )
-
-    if current_user is None:
-        current_user, _ = identity(db, request)
-
-    with db.begin():
-        lock_writes(db)
-        return get_centre_state(db, current_user)
+    # The identity lookup above already auto-began a transaction (SQLAlchemy 2.x),
+    # so a second db.begin() would raise. This read runs in that transaction;
+    # get_db rolls it back on close, which also releases the advisory lock.
+    lock_writes(db)
+    return get_centre_state(db, current_user)
 

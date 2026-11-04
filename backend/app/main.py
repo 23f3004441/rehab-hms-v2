@@ -1,12 +1,11 @@
 """
 Main FastAPI Application Entrypoint
-Configures application lifecycle, CORS, security headers, exception handlers, and API routers.
+Configures application lifecycle, security headers, exception handlers, API routers and the web UI.
 """
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError
@@ -41,17 +40,6 @@ def create_app(engine=None):
 
     app.state.engine = engine
     app.state.sessions = sessions
-
-    # -------------------------------------------------------------------------
-    # CORS Middleware (permits Vite+React frontend communication)
-    # -------------------------------------------------------------------------
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.CORS_ORIGINS if not settings.is_production else ["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
 
     # -------------------------------------------------------------------------
     # Security Headers Middleware
@@ -89,19 +77,13 @@ def create_app(engine=None):
     app.include_router(api_router)
 
     # -------------------------------------------------------------------------
-    # Frontend Static Distribution Mount
+    # Web UI (plain HTML/JS/CSS served from /frontend)
     # -------------------------------------------------------------------------
     frontend_dir = Path(__file__).resolve().parents[2] / "frontend"
     if not frontend_dir.exists():
         frontend_dir = Path(__file__).resolve().parents[2].parent / "frontend"
 
-    dist_dir = frontend_dir / "dist"
-    if dist_dir.exists() and (dist_dir / "assets").exists():
-        app.mount("/assets", StaticFiles(directory=dist_dir / "assets"), name="assets")
-        @app.get("/", include_in_schema=False)
-        def index():
-            return FileResponse(dist_dir / "index.html")
-    elif frontend_dir.exists():
+    if frontend_dir.exists():
         app.mount("/assets", StaticFiles(directory=frontend_dir), name="assets")
         @app.get("/", include_in_schema=False)
         def index():
