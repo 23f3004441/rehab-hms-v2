@@ -63,7 +63,10 @@ def execute_command(action: str, body: dict, request: Request, db: Session = Dep
     try:
         payload = SCHEMAS[action].model_validate(body)
     except ValidationError as exc:
-        raise HTTPException(422, "; ".join(".".join(map(str, e["loc"])) + ": " + e["msg"] for e in exc.errors()))
+        raise HTTPException(422, "; ".join(
+            (".".join(map(str, e["loc"])) + ": " if e["loc"] else "") + e["msg"].removeprefix("Value error, ")
+            for e in exc.errors()
+        ))
 
     key = request.headers.get("Idempotency-Key", "")
     if not (16 <= len(key) <= 100):

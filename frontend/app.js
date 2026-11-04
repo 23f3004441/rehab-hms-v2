@@ -9,7 +9,7 @@ const C = {
 let s = null, user = null, csrf = '', page = 'Dashboard', selected = '', search = '',
     scheduleFilter = 'All', scheduleDate = C.today(), from = C.today(), to = C.today(),
     dirSearch = '', dirCareSettingFilter = 'All', dirStatusFilter = 'All',
-    regCareSetting = 'Outpatient', regConcernLen = 0, regAttachedDoc = null, dupCheckResults = null,
+    regCareSetting = 'Outpatient', regConcernLen = 0, dupCheckResults = null,
     profileTab = 'Overview', timelineFilter = 'All',
     assessmentTab = 'worklist', astSelectedId = null, astSelectedPatient = null,
     astSearchQuery = '', astEpisodeFilter = 'All', astStatusFilter = 'All', astClinicianFilter = 'All',
@@ -1062,15 +1062,15 @@ function viewNewRegistration() {
             <div class="form-row-4">
               <div class="input-field-group">
                 <label>Full Name <span class="req">*</span></label>
-                <input name="name" id="reg-name" placeholder="Enter full name" required>
+                <input name="name" id="reg-name" placeholder="Enter full name" required minlength="2" maxlength="200" title="Letters, spaces and . ' - only">
               </div>
               <div class="input-field-group">
                 <label>Date of Birth</label>
-                <input type="date" name="dob" id="reg-dob" placeholder="DD / MM / YYYY">
+                <input type="date" name="dob" id="reg-dob" max="${localToday()}">
               </div>
               <div class="input-field-group">
-                <label>Age</label>
-                <input type="number" name="age" id="reg-age" placeholder="If DOB is unknown" min="0" max="120" required>
+                <label>Age <span class="req">*</span></label>
+                <input type="number" name="age" id="reg-age" placeholder="If DOB is unknown" min="0" max="120" step="1" required title="Filled automatically when Date of Birth is entered">
               </div>
               <div class="input-field-group">
                 <label>Sex <span class="req">*</span></label>
@@ -1089,12 +1089,12 @@ function viewNewRegistration() {
                 <label>Mobile Number <span class="req">*</span></label>
                 <div class="input-prefix-wrap">
                   <span class="prefix">+91</span>
-                  <input type="tel" name="phone" id="reg-phone" placeholder="Enter mobile number" pattern="[0-9]{10}" maxlength="10" required>
+                  <input type="tel" name="phone" id="reg-phone" placeholder="Enter mobile number" pattern="[6-9][0-9]{9}" maxlength="10" inputmode="numeric" required title="10-digit mobile number starting with 6, 7, 8 or 9">
                 </div>
               </div>
               <div class="input-field-group">
                 <label>Alternate Number (optional)</label>
-                <input type="tel" name="alternate_phone" id="reg-alt-phone" placeholder="Enter alternate number">
+                <input type="tel" name="alternate_phone" id="reg-alt-phone" placeholder="Enter alternate number" pattern="[6-9][0-9]{9}" maxlength="10" inputmode="numeric" title="10-digit mobile number starting with 6, 7, 8 or 9">
               </div>
               <div class="input-field-group">
                 <label>Email (optional)</label>
@@ -1113,7 +1113,7 @@ function viewNewRegistration() {
               </div>
               <div class="input-field-group">
                 <label>PIN Code</label>
-                <input name="pincode" id="reg-pincode" placeholder="6 digits" maxlength="6">
+                <input name="pincode" id="reg-pincode" placeholder="6 digits" maxlength="6" pattern="[1-9][0-9]{5}" inputmode="numeric" title="6-digit PIN code">
               </div>
             </div>
           </div>
@@ -1143,28 +1143,33 @@ function viewNewRegistration() {
                 <label>Contact Number</label>
                 <div class="input-prefix-wrap">
                   <span class="prefix">+91</span>
-                  <input type="tel" name="caregiver_phone" id="reg-caregiver-phone" placeholder="Enter contact number">
+                  <input type="tel" name="caregiver_phone" id="reg-caregiver-phone" placeholder="Enter contact number" pattern="[6-9][0-9]{9}" maxlength="10" inputmode="numeric" title="10-digit mobile number starting with 6, 7, 8 or 9">
                 </div>
               </div>
             </div>
 
             <div class="form-row-3" style="align-items:start;">
               <div class="input-field-group">
-                <label>Referral Source</label>
-                <select name="referral_source" id="reg-referral-source">
+                <label>Referral Source <span class="req">*</span></label>
+                <select name="referral_source" id="reg-referral-source" required>
                   <option value="">Select source</option>
-                  <option value="Self / Walk-in">Self / Walk-in</option>
-                  <option value="Orthopaedic Surgeon">Orthopaedic Surgeon</option>
-                  <option value="Neurologist">Neurologist</option>
-                  <option value="General Practitioner">General Practitioner</option>
-                  <option value="Hospital Discharge">Hospital Discharge</option>
-                  <option value="Physiotherapist">Physiotherapist</option>
-                  <option value="Other">Other</option>
+                  ${REFERRAL_SOURCES.map(src => `<option value="${esc(src)}">${esc(src)}</option>`).join('')}
                 </select>
               </div>
-              <div class="input-field-group">
-                <label>Referring Doctor / Centre (optional)</label>
-                <input name="referring_doctor" id="reg-referring-doctor" placeholder="Enter referring doctor or centre name">
+              <div class="input-field-group reg-referrer-field">
+                <label>Referring Doctor (optional)</label>
+                <input name="referring_doctor" id="reg-referring-doctor" placeholder="e.g. Dr. Sharma" maxlength="200">
+              </div>
+              <div class="input-field-group reg-referrer-field">
+                <label>Referring Centre / Hospital (optional)</label>
+                <input name="referral_center" id="reg-referral-center" placeholder="e.g. KIMS Hospital" maxlength="200">
+              </div>
+            </div>
+
+            <div class="form-row-3" style="align-items:start;">
+              <div class="input-field-group reg-referrer-field">
+                <label>Referral Date (optional)</label>
+                <input type="date" name="referral_date" id="reg-referral-date" max="${localToday()}">
               </div>
               <div class="input-field-group">
                 <label>Care Setting</label>
@@ -1191,13 +1196,8 @@ function viewNewRegistration() {
             </div>
 
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:center;">
-              <div class="attach-file-box" data-action="trigger-file-upload">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                <div>
-                  <strong style="display:block;font-size:12px;color:#0f766e;">${regAttachedDoc ? esc(regAttachedDoc) : 'Attach referral or consent document'}</strong>
-                  <span style="font-size:11px;color:#94a3b8;">PDF, JPG or PNG</span>
-                </div>
-                <input type="file" id="reg-file-input" style="display:none;" accept=".pdf,.jpg,.jpeg,.png">
+              <div class="info-notice-bar" style="font-size:12px;">
+                ℹ Document upload is not available yet. Keep the paper referral letter and signed consent form in the patient's physical file.
               </div>
 
               <div style="display:flex;flex-direction:column;gap:10px;">
@@ -1206,7 +1206,7 @@ function viewNewRegistration() {
                   <span>Staff confirms registration consent was obtained <span class="req">*</span></span>
                 </label>
                 <label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;color:#334155;cursor:pointer;">
-                  <input type="checkbox" name="reminders_opt_in" id="reg-reminders" checked style="margin-top:2px;">
+                  <input type="checkbox" name="reminders_opt_in" id="reg-reminders" style="margin-top:2px;">
                   <span>Patient opts in to appointment reminders (optional)</span>
                 </label>
               </div>
@@ -1236,7 +1236,7 @@ function viewNewRegistration() {
             </div>
             <div class="summary-list-item">
               <span class="lbl">Assessment:</span>
-              <strong class="val" style="color:#64748b;">Not yet booked</strong>
+              <strong class="val" style="color:#64748b;">Pending</strong>
             </div>
           </div>
 
@@ -1254,8 +1254,8 @@ function viewNewRegistration() {
               <div class="step-item">
                 <div class="step-num">2</div>
                 <div class="step-content">
-                  <strong>Book initial assessment</strong>
-                  <p>Choose a suitable date and time.</p>
+                  <strong>Initial assessment</strong>
+                  <p>The Clinical Lead opens the patient from the Patient Directory and records the initial assessment.</p>
                 </div>
               </div>
               <div class="step-item">
@@ -1280,7 +1280,7 @@ function viewNewRegistration() {
         <button type="button" class="light" data-action="nav" data-value="Patient Directory" style="padding:10px 24px;font-size:13px;border-color:#cbd5e1;">Cancel</button>
         <div style="display:flex;align-items:center;gap:12px;">
           <button type="button" class="light" data-action="submit-new-patient" data-value="save-only" style="padding:10px 24px;font-size:13px;border-color:#0d9488;color:#0f766e;font-weight:600;">Save Patient</button>
-          <button type="button" class="primary" data-action="submit-new-patient" data-value="save-and-book" style="padding:10px 24px;font-size:13px;">Save & Book Assessment</button>
+          <button type="button" class="primary" data-action="submit-new-patient" data-value="save-and-open" style="padding:10px 24px;font-size:13px;">Save & Open Profile</button>
         </div>
       </div>
     </form>
@@ -1550,21 +1550,22 @@ function viewPatientProfile() {
   const careSetting = info.setting;
   const setCls = info.setCls;
   const inits = (p.name || 'AR').split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase();
-  const regDate = p.created || '02 Nov 2026';
+  const regDate = p.created || '—';
 
   let guardianName = p.guardian_name || '';
   let rel = p.relationship || '';
   let cPhone = p.caregiver_phone || '';
-  if (!guardianName && p.guardian) {
-    guardianName = p.guardian.split('(')[0].trim();
-    if (p.guardian.includes('(') && p.guardian.includes(')')) {
-      rel = p.guardian.substring(p.guardian.indexOf('(') + 1, p.guardian.indexOf(')'));
+  const savedGuardian = realGuardian(p);
+  if (!guardianName && savedGuardian) {
+    guardianName = savedGuardian.split('(')[0].trim();
+    if (savedGuardian.includes('(') && savedGuardian.includes(')')) {
+      rel = savedGuardian.substring(savedGuardian.indexOf('(') + 1, savedGuardian.indexOf(')'));
     }
-    if (p.guardian.includes('·')) {
-      cPhone = p.guardian.split('·')[1].trim();
+    if (savedGuardian.includes('·')) {
+      cPhone = savedGuardian.split('·')[1].trim();
     }
   }
-  if (!guardianName) guardianName = 'None on file';
+  if (!guardianName) guardianName = 'Not recorded';
   if (!rel) rel = '—';
   if (!cPhone) cPhone = '—';
 
@@ -1705,11 +1706,11 @@ function viewPatientProfile() {
 
               <div class="profile-field-item">
                 <span class="profile-field-label">Preferred Language</span>
-                <span class="profile-field-value">${esc(p.preferred_language || 'English')}</span>
+                <span class="profile-field-value">${esc(p.preferred_language || '—')}</span>
               </div>
               <div class="profile-field-item">
                 <span class="profile-field-label">Preferred Contact Method</span>
-                <span class="profile-field-value">${esc(p.contact_method || 'Phone call')}</span>
+                <span class="profile-field-value">${esc(p.contact_method || '—')}</span>
               </div>
               <div class="profile-field-item">
                 <span class="profile-field-label">Patient ID</span>
@@ -1738,15 +1739,15 @@ function viewPatientProfile() {
             <div class="profile-detail-grid-3">
               <div class="profile-field-item">
                 <span class="profile-field-label">Referral Source</span>
-                <span class="profile-field-value">${esc(p.referral_source || 'Self / Walk-in')}</span>
+                <span class="profile-field-value">${esc(p.referral_source || 'Not recorded')}</span>
               </div>
               <div class="profile-field-item">
-                <span class="profile-field-label">Referring Centre</span>
-                <span class="profile-field-value">${esc(p.referring_doctor || '—')}</span>
+                <span class="profile-field-label">Referred By</span>
+                <span class="profile-field-value">${esc([p.referring_doctor, p.referral_center].filter(Boolean).join(', ') || '—')}</span>
               </div>
               <div class="profile-field-item">
                 <span class="profile-field-label">Registration Reason</span>
-                <span class="profile-field-value">${esc(p.concern || 'General rehabilitation & physiotherapy evaluation')}</span>
+                <span class="profile-field-value">${esc(p.concern || 'Not recorded')}</span>
               </div>
             </div>
           </div>
@@ -1835,27 +1836,26 @@ function viewPatientProfile() {
         </div>
         <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:18px;margin-bottom:18px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-            <strong style="font-size:15px;color:#0f172a;">${esc(p.referring_doctor || 'Self-referral / Direct')}</strong>
-            <span class="badge teal">✓ Verified Referral</span>
+            <strong style="font-size:15px;color:#0f172a;">${esc(p.referral_source === 'Self / Walk-in' ? 'Self / Walk-in (no referrer)' : (p.referring_doctor || 'Referring doctor not recorded'))}</strong>
           </div>
           <div class="profile-detail-grid-3">
             <div class="profile-field-item">
               <span class="profile-field-label">Referring Medical Centre</span>
-              <span class="profile-field-value">${esc(p.referral_center || p.referring_doctor || 'Direct Consultation')}</span>
+              <span class="profile-field-value">${esc(p.referral_center || '—')}</span>
             </div>
             <div class="profile-field-item">
-              <span class="profile-field-label">Referral Channel</span>
-              <span class="profile-field-value">${esc(p.referral_source || 'Doctor referral')}</span>
+              <span class="profile-field-label">Referral Source</span>
+              <span class="profile-field-value">${esc(p.referral_source || 'Not recorded')}</span>
             </div>
             <div class="profile-field-item">
               <span class="profile-field-label">Date of Referral</span>
-              <span class="profile-field-value">${esc(p.referral_date || p.created || '02 Nov 2026')}</span>
+              <span class="profile-field-value">${esc(p.referral_date || '—')}</span>
             </div>
           </div>
           <div style="margin-top:14px;padding-top:12px;border-top:1px solid #e2e8f0;">
-            <span class="profile-field-label">Clinical Indication / Diagnosis</span>
+            <span class="profile-field-label">Presenting Concern / Referral Reason</span>
             <p style="font-size:13px;color:#1e293b;margin:4px 0 0;font-weight:500;">
-              ${esc(p.concern || 'Post-surgical rehabilitation & functional re-education following knee surgery.')}
+              ${esc(p.concern || 'Not recorded')}
             </p>
           </div>
         </div>
@@ -2066,7 +2066,7 @@ function viewPatientProfile() {
             <span class="badge-setting ${setCls}">${esc(careSetting)}</span>
             <span class="badge-ep active">Active Episode</span>
           </div>
-          <div class="profile-sub-line">${esc(p.id)} &nbsp;·&nbsp; ${p.age || 36} years &nbsp;·&nbsp; ${esc(p.sex || 'Female')}</div>
+          <div class="profile-sub-line">${esc(p.id)} &nbsp;·&nbsp; ${p.age ?? '—'} years &nbsp;·&nbsp; ${esc(p.sex || '—')}</div>
         </div>
       </div>
       <div class="profile-registered-date">
@@ -3041,8 +3041,15 @@ function input(label, key, type = 'text', value = '', required = true) {
 function area(label, key, value = '', required = true) {
   return `<label class="wide">${label}<textarea name="${key}" ${required ? 'required' : ''}>${esc(value)}</textarea></label>`;
 }
-function select(label, key, opts, value = '') {
-  return `<label>${label}<select name="${key}" required>${opts.map(o => {
+// Single source of truth for referral sources (must match backend REFERRAL_SOURCES).
+const REFERRAL_SOURCES = ['Self / Walk-in', 'Orthopaedic Surgeon', 'Neurologist', 'General Practitioner', 'Hospital Discharge', 'Physiotherapist', 'Other'];
+// Local calendar date (YYYY-MM-DD) for date-picker limits.
+const localToday = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+// Saved caregiver text without the legacy "None on file" placeholder.
+const realGuardian = p => (p.guardian && p.guardian !== 'None on file') ? p.guardian : '';
+
+function select(label, key, opts, value = '', required = true) {
+  return `<label>${label}<select name="${key}" ${required ? 'required' : ''}>${opts.map(o => {
     const [v, l] = Array.isArray(o) ? o : [o, o];
     return `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`;
   }).join('')}</select></label>`;
@@ -3127,15 +3134,6 @@ document.addEventListener('click', async e => {
         await refresh();
         render();
       }
-    }
-    else if (a === 'confirm-close-reg') {
-      $('#dialog').close();
-      $('#dialog').innerHTML = '';
-      selected = v || selected;
-      page = 'Patient Directory';
-      await refresh();
-      render();
-      toast('Patient registered and record reflected in directory.');
     }
     else if (a === 'nav') {
       page = v;
@@ -3381,66 +3379,58 @@ document.addEventListener('click', async e => {
       toast(`Document viewer: ${v} (Verified Secure PDF)`);
     }
     else if (a === 'open-edit-caregivers') {
-      const p = patient(v || selected) || (s?.patients && s.patients[0]) || { id: v || selected, name: 'Patient' };
+      const p = patient(v || selected);
+      if (!p) { toast('Select a patient first.'); return; }
       let gName = p.guardian_name || '';
       let rel = p.relationship || '';
       let cPhone = p.caregiver_phone || '';
-      if (!gName && p.guardian) {
-        gName = p.guardian.split('(')[0].trim();
-        if (p.guardian.includes('(') && p.guardian.includes(')')) rel = p.guardian.substring(p.guardian.indexOf('(') + 1, p.guardian.indexOf(')'));
-        if (p.guardian.includes('·')) cPhone = p.guardian.split('·')[1].trim();
+      const savedGuardian = realGuardian(p);
+      if (!gName && savedGuardian) {
+        gName = savedGuardian.split('(')[0].trim();
+        if (savedGuardian.includes('(') && savedGuardian.includes(')')) rel = savedGuardian.substring(savedGuardian.indexOf('(') + 1, savedGuardian.indexOf(')'));
+        if (savedGuardian.includes('·')) cPhone = savedGuardian.split('·')[1].trim();
       }
       modal(`Caregivers & Emergency Contacts · ${esc(p.name)}`, `
         <input type="hidden" name="patient" value="${esc(p.id)}">
-        <input type="hidden" name="name" value="${esc(p.name)}">
-        <input type="hidden" name="phone" value="${esc(p.phone || '')}">
-        <input type="hidden" name="age" value="${p.age || 36}">
-        <input type="hidden" name="sex" value="${esc(p.sex || 'Female')}">
         <div style="margin-bottom:12px;"><h4 style="margin:0;color:#0f766e;">Primary Emergency Contact</h4></div>
         <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
           ${input('Caregiver Full Name', 'guardian_name', 'text', gName || '', true)}
-          ${select('Relationship', 'relationship', ['Spouse', 'Parent', 'Child', 'Sibling', 'Legal Guardian', 'Other'], rel || 'Spouse')}
+          ${select('Relationship', 'relationship', [['', 'Select relationship'], 'Spouse', 'Parent', 'Child', 'Sibling', 'Guardian', 'Other'], rel)}
           ${input('Primary Mobile (+91)', 'caregiver_phone', 'tel', cPhone || '', true)}
         </div>
         <hr style="border:0;border-top:1px solid var(--line);margin:16px 0;">
         <div style="margin-bottom:12px;"><h4 style="margin:0;color:#64748b;">Secondary Emergency Contact (Optional)</h4></div>
         <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
           ${input('Secondary Contact Name', 'secondary_name', 'text', p.secondary_name || '', false)}
-          ${select('Secondary Relationship', 'secondary_rel', ['Sibling', 'Child', 'Parent', 'Spouse', 'Friend / Colleague', 'Other'], p.secondary_rel || 'Sibling')}
+          ${select('Secondary Relationship', 'secondary_rel', [['', '—'], 'Sibling', 'Child', 'Parent', 'Spouse', 'Friend / Colleague', 'Other'], p.secondary_rel || '', false)}
           ${input('Secondary Phone', 'secondary_phone', 'tel', p.secondary_phone || '', false)}
         </div>
         <label class="wide check" style="margin-top:14px;cursor:pointer;">
-          <input type="checkbox" name="reminders_opt_in" ${p.reminders_opt_in !== false ? 'checked' : ''}> Opt in for appointment reminders & emergency therapy alerts.
+          <input type="checkbox" name="reminders_opt_in" ${p.reminders_opt_in === true ? 'checked' : ''}> Patient agrees to receive appointment reminders.
         </label>
       `, 'patientUpdate');
     }
     else if (a === 'open-edit-referral') {
-      const p = patient(v || selected) || (s?.patients && s.patients[0]) || { id: v || selected, name: 'Patient' };
+      const p = patient(v || selected);
+      if (!p) { toast('Select a patient first.'); return; }
       modal(`Referral Information · ${esc(p.name)}`, `
         <input type="hidden" name="patient" value="${esc(p.id)}">
-        <input type="hidden" name="name" value="${esc(p.name)}">
-        <input type="hidden" name="phone" value="${esc(p.phone || '')}">
-        <input type="hidden" name="age" value="${p.age || 36}">
-        <input type="hidden" name="sex" value="${esc(p.sex || 'Female')}">
         <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:12px;">
-          ${select('Referral Channel / Source', 'referral_source', ['Doctor referral', 'Self / Walk-in', 'Orthopaedic Surgeon', 'Neurologist', 'Hospital Discharge', 'Physiotherapist', 'Other'], p.referral_source || 'Doctor referral')}
-          ${input('Referring Physician / Specialist', 'referring_doctor', 'text', p.referring_doctor || '', true)}
+          ${select('Referral Source', 'referral_source', [['', 'Select source'], ...REFERRAL_SOURCES], REFERRAL_SOURCES.includes(p.referral_source) ? p.referral_source : '')}
+          ${input('Referring Doctor', 'referring_doctor', 'text', p.referring_doctor || '', false)}
         </div>
         <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:12px;">
           ${input('Referring Centre / Hospital Name', 'referral_center', 'text', p.referral_center || '', false)}
-          ${input('Referral Date', 'referral_date', 'date', p.referral_date || p.created || C.today(), false)}
+          ${input('Referral Date', 'referral_date', 'date', p.referral_date || '', false)}
         </div>
-        ${area('Clinical Indication / Diagnosis', 'concern', p.concern || 'Post-surgical rehabilitation & functional re-education', true)}
+        ${area('Presenting Concern / Referral Reason', 'concern', p.concern || '', true)}
       `, 'patientUpdate');
     }
     else if (a === 'open-record-consent') {
-      const p = patient(v || selected) || (s?.patients && s.patients[0]) || { id: v || selected, name: 'Patient' };
+      const p = patient(v || selected);
+      if (!p) { toast('Select a patient first.'); return; }
       modal(`Record Consent Attestation · ${esc(p.name)}`, `
         <input type="hidden" name="patient" value="${esc(p.id)}">
-        <input type="hidden" name="name" value="${esc(p.name)}">
-        <input type="hidden" name="phone" value="${esc(p.phone || '')}">
-        <input type="hidden" name="age" value="${p.age || 36}">
-        <input type="hidden" name="sex" value="${esc(p.sex || 'Female')}">
         <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:12px;">
           ${select('Consent Category', 'new_consent_type', [
             'General Physical Therapy & Rehabilitation Consent',
@@ -3461,13 +3451,10 @@ document.addEventListener('click', async e => {
       `, 'patientUpdate');
     }
     else if (a === 'open-upload-doc') {
-      const p = patient(v || selected) || (s?.patients && s.patients[0]) || { id: v || selected, name: 'Patient' };
+      const p = patient(v || selected);
+      if (!p) { toast('Select a patient first.'); return; }
       modal(`Upload Clinical Document · ${esc(p.name)}`, `
         <input type="hidden" name="patient" value="${esc(p.id)}">
-        <input type="hidden" name="name" value="${esc(p.name)}">
-        <input type="hidden" name="phone" value="${esc(p.phone || '')}">
-        <input type="hidden" name="age" value="${p.age || 36}">
-        <input type="hidden" name="sex" value="${esc(p.sex || 'Female')}">
         <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:12px;">
           ${input('Document Title', 'new_doc_title', 'text', '', true)}
           ${select('Document Category', 'new_doc_category', [
@@ -3487,33 +3474,28 @@ document.addEventListener('click', async e => {
       `, 'patientUpdate');
     }
     else if (a === 'open-edit-patient') {
-      const p = patient(v || selected) || (s?.patients && s.patients[0]) || {
-        id: v || selected, name: 'Patient', age: '', sex: '', phone: '',
-        dob: '', alternate_phone: '', email: '',
-        address: '', city: '', pincode: '',
-        guardian_name: '', relationship: '', caregiver_phone: '',
-        referral_source: '', referring_doctor: '',
-        concern: '', care_setting: 'Outpatient'
-      };
+      const p = patient(v || selected);
+      if (!p) { toast('Select a patient first.'); return; }
       let gName = p.guardian_name || '';
       let rel = p.relationship || '';
       let cPhone = p.caregiver_phone || '';
-      if (!gName && p.guardian) {
-        gName = p.guardian.split('(')[0].trim();
-        if (p.guardian.includes('(') && p.guardian.includes(')')) rel = p.guardian.substring(p.guardian.indexOf('(') + 1, p.guardian.indexOf(')'));
-        if (p.guardian.includes('·')) cPhone = p.guardian.split('·')[1].trim();
+      const savedGuardian = realGuardian(p);
+      if (!gName && savedGuardian) {
+        gName = savedGuardian.split('(')[0].trim();
+        if (savedGuardian.includes('(') && savedGuardian.includes(')')) rel = savedGuardian.substring(savedGuardian.indexOf('(') + 1, savedGuardian.indexOf(')'));
+        if (savedGuardian.includes('·')) cPhone = savedGuardian.split('·')[1].trim();
       }
       modal(`Edit Patient Details · ${esc(p.name)}`, `
         <input type="hidden" name="patient" value="${esc(p.id)}">
         <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
           ${input('Full Name', 'name', 'text', p.name, true)}
-          ${input('Date of Birth', 'dob', 'date', p.dob || '1990-08-14', false)}
-          ${input('Age', 'age', 'number', p.age || 36, true)}
+          ${input('Date of Birth', 'dob', 'date', p.dob || '', false)}
+          ${input('Age', 'age', 'number', p.age ?? '', true)}
         </div>
         <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
-          ${select('Sex', 'sex', ['Female', 'Male', 'Other', 'Prefer not to say'], p.sex || 'Female')}
+          ${select('Sex', 'sex', [['', 'Select'], 'Female', 'Male', 'Other', 'Prefer not to say'], p.sex || '')}
           ${input('Primary Mobile (10 digits)', 'phone', 'tel', (p.phone || '').replace(/^(\+91|\s)+/, ''), true)}
-          ${input('Alternate Mobile', 'alternate_phone', 'tel', p.alternate_phone || '9876501011', false)}
+          ${input('Alternate Mobile', 'alternate_phone', 'tel', p.alternate_phone || '', false)}
         </div>
         <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
           ${input('Email Address', 'email', 'email', p.email || '', false)}
@@ -3524,12 +3506,15 @@ document.addEventListener('click', async e => {
         <hr style="border:0;border-top:1px solid var(--line);margin:14px 0;">
         <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
           ${input('Caregiver / Guardian Name', 'guardian_name', 'text', gName || '', false)}
-          ${select('Relationship', 'relationship', ['Spouse', 'Parent', 'Child', 'Sibling', 'Guardian', 'Other'], rel || 'Spouse')}
+          ${select('Relationship', 'relationship', [['', '—'], 'Spouse', 'Parent', 'Child', 'Sibling', 'Guardian', 'Other'], rel, false)}
           ${input('Caregiver Phone', 'caregiver_phone', 'tel', cPhone || '', false)}
         </div>
         <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
-          ${select('Referral Source', 'referral_source', ['Self / Walk-in', 'Doctor referral', 'Orthopaedic Surgeon', 'Neurologist', 'Hospital Discharge', 'Other'], p.referral_source || 'Doctor referral')}
-          ${input('Referring Doctor / Centre', 'referring_doctor', 'text', p.referring_doctor || '', false)}
+          ${select('Referral Source', 'referral_source', [['', 'Select source'], ...REFERRAL_SOURCES], REFERRAL_SOURCES.includes(p.referral_source) ? p.referral_source : '')}
+          ${input('Referring Doctor', 'referring_doctor', 'text', p.referring_doctor || '', false)}
+          ${input('Referring Centre / Hospital', 'referral_center', 'text', p.referral_center || '', false)}
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
           ${select('Care Setting', 'care_setting', ['Outpatient', 'Inpatient', 'Day Care'], p.care_setting || 'Outpatient')}
         </div>
         ${area('Presenting Concern / Referral Indication', 'concern', p.concern || '')}
@@ -3543,17 +3528,18 @@ document.addEventListener('click', async e => {
       const summarySetting = document.getElementById('summary-setting-val');
       if (summarySetting) summarySetting.textContent = v;
     }
-    else if (a === 'trigger-file-upload') {
-      const fi = document.getElementById('reg-file-input');
-      if (fi) fi.click();
-    }
     else if (a === 'run-dup-search') {
       const q = (document.getElementById('dup-search-input')?.value || '').trim().toLowerCase();
+      const digits = q.replace(/\D/g, '');
       let resHtml = '';
-      if (!q) {
-        resHtml = '<span style="color:#64748b;">Please enter a name, phone, or ID to check.</span>';
+      if (!q || (digits.length === q.length ? digits.length < 4 : q.length < 2)) {
+        resHtml = '<span style="color:#64748b;">Enter at least 2 letters of the name, or at least 4 digits of the phone number.</span>';
       } else {
-        const matches = (s?.patients || []).filter(p => (p.name + p.id + p.phone).toLowerCase().includes(q));
+        // Phone digits match phone numbers only; text matches names; exact ID also matches.
+        const isPhone = digits.length === q.length;
+        const matches = (s?.patients || []).filter(p => isPhone
+          ? [p.phone, p.alternate_phone].some(n => (n || '').includes(digits))
+          : (p.name || '').toLowerCase().includes(q) || (p.id || '').toLowerCase() === q);
         if (matches.length > 0) {
           resHtml = `<span style="color:#b91c1c;font-weight:600;">⚠ Potential duplicate found:</span> ` +
             matches.map(m => `<b>${esc(m.name)}</b> (${esc(m.id)}, ${esc(m.phone)})`).join(', ');
@@ -3585,6 +3571,8 @@ document.addEventListener('click', async e => {
       const relationship = (fd.get('relationship') || '').trim();
       const caregiverPhone = (fd.get('caregiver_phone') || '').trim();
       const guardianCombined = [guardianName, relationship ? `(${relationship})` : '', caregiverPhone].filter(Boolean).join(' ');
+      const referralSource = fd.get('referral_source') || '';
+      const walkIn = referralSource === 'Self / Walk-in';
 
       const payload = {
         name,
@@ -3593,17 +3581,19 @@ document.addEventListener('click', async e => {
         phone,
         concern,
         consent: true,
-        guardian: guardianCombined || 'None on file',
+        guardian: guardianCombined,
         dob: fd.get('dob') || '',
-        alternate_phone: fd.get('alternate_phone') || '',
-        email: fd.get('email') || '',
+        alternate_phone: (fd.get('alternate_phone') || '').trim(),
+        email: (fd.get('email') || '').trim(),
         address: fd.get('address') || '',
         city: fd.get('city') || '',
-        pincode: fd.get('pincode') || '',
+        pincode: (fd.get('pincode') || '').trim(),
         relationship,
         caregiver_phone: caregiverPhone,
-        referral_source: fd.get('referral_source') || '',
-        referring_doctor: fd.get('referring_doctor') || '',
+        referral_source: referralSource,
+        referring_doctor: walkIn ? '' : (fd.get('referring_doctor') || '').trim(),
+        referral_center: walkIn ? '' : (fd.get('referral_center') || '').trim(),
+        referral_date: walkIn ? '' : (fd.get('referral_date') || ''),
         care_setting: regCareSetting,
         reminders_opt_in: fd.get('reminders_opt_in') === 'on'
       };
@@ -3615,42 +3605,19 @@ document.addEventListener('click', async e => {
           body: JSON.stringify(payload)
         });
         await refresh();
-        toast(`Patient ${name} registered successfully! (ID: ${resp.id})`);
+        // Start the next registration from a clean form.
+        regCareSetting = 'Outpatient';
+        regConcernLen = 0;
+        dupCheckResults = null;
         selected = resp.id;
-
-        if (v === 'save-and-book') {
-          page = 'Patient Directory';
-          render();
-          if (user.role === 'clinical_lead') {
-            modal(`Initial Physiotherapy Assessment · ${esc(name)}`, `
-              <p>Patient <b>${esc(name)}</b> (${resp.id}) registered in <b>${regCareSetting}</b> setting.</p>
-              <input type="hidden" name="patient" value="${resp.id}">
-              ${area('History / presenting concern', 'history', concern || 'Rehabilitation initial assessment')}
-              ${area('Functional baseline / findings', 'baseline', 'Baseline physical assessment')}
-              ${input('Pain score (0–10)', 'pain', 'number', '4', false)}
-              ${input('Range of motion', 'rom', 'text', '0-60 deg', false)}
-              ${input('Strength', 'strength', 'text', 'Grade 3+', false)}
-              ${input('Gait / balance', 'gait', 'text', '', false)}
-              ${input('Outcome measure', 'outcome', 'text', '', false)}
-              ${input('Referral diagnosis', 'diagnosis', 'text', '', false)}
-              ${area('Precautions', 'precautions', '', false)}
-              ${input('Assessment fee (₹)', 'fee', 'number', '800')}
-            `, 'assessment');
-          } else {
-            modal(`Initial Assessment Scheduled · ${esc(name)}`, `
-              <p>Patient <b>${esc(name)}</b> (ID: <b>${resp.id}</b>) has been registered successfully.</p>
-              <div class="info-notice-bar" style="margin:14px 0;">
-                ℹ <b>Assessment Handover:</b> The patient record is created in <b>${regCareSetting}</b> care setting. An initial assessment request has been queued for the <b>Clinical Lead</b> to conduct and document the physical evaluation.
-              </div>
-              <div class="modal-foot" style="justify-content:flex-end;gap:10px;margin-top:18px;">
-                <button type="button" class="primary" data-action="confirm-close-reg" data-value="${resp.id}">Confirm & Close</button>
-              </div>
-            `);
-          }
+        toast(`Patient ${name} registered. Next step: the Clinical Lead records the initial assessment.`);
+        if (v === 'save-and-open') {
+          profileTab = 'Overview';
+          page = 'Patient Profile';
         } else {
           page = 'Patient Directory';
-          render();
         }
+        render();
       } catch (err) {
         toast('Failed to register patient: ' + err.message);
       }
@@ -4120,11 +4087,12 @@ document.addEventListener('submit', async e => {
     if ('age' in data && data.age !== '') data.age = parseInt(data.age, 10);
     else if ('age' in data) delete data.age;
 
-    const gName = (data.guardian_name || '').trim();
-    const rel = (data.relationship || '').trim();
-    const gPhone = (data.caregiver_phone || '').trim();
-    if (gName || rel || gPhone) {
-      data.guardian = [gName, rel ? "(" + rel + ")" : '', gPhone].filter(Boolean).join(' ') || data.guardian || 'None on file';
+    if ('guardian_name' in data) {
+      // Forms with caregiver fields rebuild the caregiver text (empty clears it).
+      const gName = (data.guardian_name || '').trim();
+      const rel = (data.relationship || '').trim();
+      const gPhone = (data.caregiver_phone || '').trim();
+      data.guardian = [gName, rel ? "(" + rel + ")" : '', gPhone].filter(Boolean).join(' ');
     }
     delete data.guardian_name;
 
@@ -4256,12 +4224,13 @@ document.addEventListener('change', e => {
       }
     }
   }
-  if (e.target.id === 'reg-file-input') {
-    if (e.target.files && e.target.files[0]) {
-      regAttachedDoc = e.target.files[0].name;
-      const docLabel = document.querySelector('.attach-file-box strong');
-      if (docLabel) docLabel.textContent = regAttachedDoc;
-    }
+  if (e.target.id === 'reg-referral-source') {
+    // A walk-in has no referrer: clear and disable the referrer fields.
+    const walkIn = e.target.value === 'Self / Walk-in';
+    document.querySelectorAll('.reg-referrer-field input').forEach(el => {
+      el.disabled = walkIn;
+      if (walkIn) el.value = '';
+    });
   }
 });
 

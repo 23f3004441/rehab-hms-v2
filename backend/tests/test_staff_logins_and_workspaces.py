@@ -124,7 +124,7 @@ def test_admin_cannot_perform_clinical_actions(env):
     app, _ = env
     admin_c, admin_csrf = make_client(app, 'admin1', 'AdminPass-1234')
     # Admin can register patient
-    r = action(admin_c, admin_csrf, 'patient', {'name': 'Clinical Test Pt', 'age': 45, 'phone': '9888877771', 'sex': 'Male', 'concern': 'Knee pain', 'consent': True})
+    r = action(admin_c, admin_csrf, 'patient', {'name': 'Clinical Test Pt', 'age': 45, 'phone': '9888877771', 'sex': 'Male', 'concern': 'Knee pain', 'consent': True, 'referral_source': 'Self / Walk-in'})
     assert r.status_code == 200
     pt_id = r.json()['id']
 
@@ -147,10 +147,10 @@ def test_admin_cannot_perform_clinical_actions(env):
 def test_therapist_assigned_patient_scoping(env):
     app, _ = env
     rec_c, rec_csrf = make_client(app, 'rec1', 'ReceptPass-1234')
-    r1 = action(rec_c, rec_csrf, 'patient', {'name': 'Patient Assigned', 'age': 30, 'phone': '9111111111', 'sex': 'Female', 'concern': 'Neck strain', 'consent': True})
+    r1 = action(rec_c, rec_csrf, 'patient', {'name': 'Patient Assigned', 'age': 30, 'phone': '9111111111', 'sex': 'Female', 'concern': 'Neck strain', 'consent': True, 'referral_source': 'Self / Walk-in'})
     p_assigned = r1.json()['id']
 
-    r2 = action(rec_c, rec_csrf, 'patient', {'name': 'Patient Unassigned', 'age': 50, 'phone': '9222222222', 'sex': 'Male', 'concern': 'Back pain', 'consent': True})
+    r2 = action(rec_c, rec_csrf, 'patient', {'name': 'Patient Unassigned', 'age': 50, 'phone': '9222222222', 'sex': 'Male', 'concern': 'Back pain', 'consent': True, 'referral_source': 'Self / Walk-in'})
     p_unassigned = r2.json()['id']
 
     # Clinical lead assigns p_assigned to th1
@@ -167,7 +167,7 @@ def test_therapist_assigned_patient_scoping(env):
 def test_clinical_admission_data_redaction(env):
     app, _ = env
     rec_c, rec_csrf = make_client(app, 'rec1', 'ReceptPass-1234')
-    p = action(rec_c, rec_csrf, 'patient', {'name': 'Redaction Patient', 'age': 35, 'phone': '9333333333', 'sex': 'Female', 'concern': 'Post stroke', 'consent': True}).json()['id']
+    p = action(rec_c, rec_csrf, 'patient', {'name': 'Redaction Patient', 'age': 35, 'phone': '9333333333', 'sex': 'Female', 'concern': 'Post stroke', 'consent': True, 'referral_source': 'Self / Walk-in'}).json()['id']
 
     adm_id = action(rec_c, rec_csrf, 'admit', {'patient': p, 'bed': 'B-01', 'start': today(), 'rate': 100000}).json()['id']
 
@@ -206,11 +206,11 @@ def test_nurse_workspace_scoping_observations_and_handovers(env):
     action(admin_c, admin_csrf, 'assignWard', {'staff': 'nu1', 'ward': 'Rehab ward A', 'start_date': today()})
 
     # Admit patient into Rehab ward A (B-01)
-    p_ward_a = action(rec_c, rec_csrf, 'patient', {'name': 'Ward A Patient', 'age': 60, 'phone': '9444444441', 'sex': 'Male', 'concern': 'Rehab', 'consent': True}).json()['id']
+    p_ward_a = action(rec_c, rec_csrf, 'patient', {'name': 'Ward A Patient', 'age': 60, 'phone': '9444444441', 'sex': 'Male', 'concern': 'Rehab', 'consent': True, 'referral_source': 'Self / Walk-in'}).json()['id']
     action(rec_c, rec_csrf, 'admit', {'patient': p_ward_a, 'bed': 'B-01', 'start': today(), 'rate': 50000})
 
     # Admit patient into Rehab ward B (B-11)
-    p_ward_b = action(rec_c, rec_csrf, 'patient', {'name': 'Ward B Patient', 'age': 65, 'phone': '9444444442', 'sex': 'Female', 'concern': 'Rehab', 'consent': True}).json()['id']
+    p_ward_b = action(rec_c, rec_csrf, 'patient', {'name': 'Ward B Patient', 'age': 65, 'phone': '9444444442', 'sex': 'Female', 'concern': 'Rehab', 'consent': True, 'referral_source': 'Self / Walk-in'}).json()['id']
     action(rec_c, rec_csrf, 'admit', {'patient': p_ward_b, 'bed': 'B-11', 'start': today(), 'rate': 50000})
 
     # Nurse 1 logs in

@@ -244,6 +244,10 @@ def apply(db, action: str, x, actor: User):
         for field, val in data.items():
             if field not in ('patient', 'name', 'phone') and val is not None:
                 updated_data[field] = val
+        if updated_data.get('referral_source') == 'Self / Walk-in':
+            # A walk-in has no referrer; drop stale referral details.
+            for field in ('referring_doctor', 'referral_center', 'referral_date'):
+                updated_data.pop(field, None)
         updated_data['lastModified'] = now().isoformat()
         updated_data['lastModifiedBy'] = actor.name
         p.data = updated_data

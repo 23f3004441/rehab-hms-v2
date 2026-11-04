@@ -298,3 +298,4 @@ Upon completion of the therapy session, the treating physiotherapist clicks **Se
 | Reopen Closed Day Books | No | No | No | Yes |
 | Manage Centre Settings & Staff Users | No | No | No | Yes |
 | Inspect System Security Audit Logs | No | No | No | Yes |
+

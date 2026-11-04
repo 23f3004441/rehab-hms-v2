@@ -1,11 +1,62 @@
+import re
+import unicodedata
 from datetime import date, time
 from typing import Literal, Annotated
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Text = Annotated[str, Field(min_length=1, max_length=5000)]
 Short = Annotated[str, Field(min_length=1, max_length=200)]
 Money = Annotated[int, Field(strict=True, ge=0, le=1_000_000_000)]
 RoleType = Annotated[str, Field(min_length=2, max_length=50)]
+
+# --- Patient registration field rules ---------------------------------------
+# One list used by registration and edit screens alike.
+REFERRAL_SOURCES = (
+    'Self / Walk-in', 'Orthopaedic Surgeon', 'Neurologist', 'General Practitioner',
+    'Hospital Discharge', 'Physiotherapist', 'Other',
+)
+ReferralSource = Literal[
+    'Self / Walk-in', 'Orthopaedic Surgeon', 'Neurologist', 'General Practitioner',
+    'Hospital Discharge', 'Physiotherapist', 'Other',
+]
+def _rule(regex: str, message: str, allow_blank: bool):
+    pattern = re.compile(regex)
+    def check(v: str) -> str:
+        if allow_blank and v == '':
+            return v
+        if not pattern.fullmatch(v):
+            raise ValueError(message)
+        return v
+    return AfterValidator(check)
+
+MOBILE_MSG = 'Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.'
+Mobile = Annotated[str, _rule(r'[6-9]\d{9}', MOBILE_MSG, False)]
+OptionalMobile = Annotated[str, _rule(r'[6-9]\d{9}', MOBILE_MSG, True)]
+Pincode = Annotated[str, _rule(r'[1-9]\d{5}', 'Enter a valid 6-digit PIN code.', True)]
+Email = Annotated[str, Field(max_length=200), _rule(r'[^@\s]+@[^@\s]+\.[^@\s]+', 'Enter a valid email address.', True)]
+
+def clean_person_name(v):
+    """Letters in any script (with their vowel signs), spaces and . ' - only; at least two letters."""
+    if v is None:
+        return v
+    v = ' '.join(str(v).split())
+    # Unicode category L = letter, M = combining mark (e.g. Telugu/Hindi vowel signs).
+    kind = [unicodedata.category(ch)[0] for ch in v]
+    if kind.count('L') < 2 or not all(k in 'LM' or ch in " .'-" for k, ch in zip(kind, v)):
+        raise ValueError("Enter a valid name (letters, spaces, . ' - only).")
+    return v
+
+def blank_to_none(v):
+    return None if v == '' else v
+
+def age_from_dob(dob: date) -> int:
+    today_ = date.today()
+    if dob > today_:
+        raise ValueError('Date of birth cannot be in the future.')
+    age = today_.year - dob.year - ((today_.month, today_.day) < (dob.month, dob.day))
+    if age > 120:
+        raise ValueError('Date of birth gives an age over 120.')
+    return age
 
 class Input(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
@@ -13,23 +64,23 @@ class Input(BaseModel):
 class PatientInput(Input):
     name: Short
     age: int = Field(ge=0, le=120)
-    phone: str = Field(pattern=r'^\d{10}$')
+    phone: Mobile
     sex: Literal['Female', 'Male', 'Other', 'Prefer not to say']
     concern: Text
     guardian: str = Field(default='', max_length=300)
     consent: Literal[True]
-    dob: str = Field(default='', max_length=20)
-    alternate_phone: str = Field(default='', max_length=20)
-    email: str = Field(default='', max_length=200)
+    dob: date | None = None
+    alternate_phone: OptionalMobile = ''
+    email: Email = ''
     address: str = Field(default='', max_length=500)
     city: str = Field(default='', max_length=100)
-    pincode: str = Field(default='', max_length=20)
+    pincode: Pincode = ''
     relationship: str = Field(default='', max_length=100)
-    caregiver_phone: str = Field(default='', max_length=20)
-    referral_source: str = Field(default='', max_length=100)
+    caregiver_phone: OptionalMobile = ''
+    referral_source: ReferralSource
     referring_doctor: str = Field(default='', max_length=200)
     referral_center: str = Field(default='', max_length=200)
-    referral_date: str = Field(default='', max_length=50)
+    referral_date: date | None = None
     care_setting: Literal['Outpatient', 'Inpatient', 'Day Care'] = 'Outpatient'
     reminders_opt_in: bool = False
     preferred_language: str = Field(default='', max_length=50)
@@ -38,35 +89,60 @@ class PatientInput(Input):
     documents: list[dict] = Field(default_factory=list)
     consents: list[dict] = Field(default_factory=list)
 
+    _name = field_validator('name', mode='after')(clean_person_name)
+    _blank_dates = field_validator('dob', 'referral_date', mode='before')(blank_to_none)
+
+    @model_validator(mode='after')
+    def consistent(self):
+        if self.dob:
+            self.age = age_from_dob(self.dob)   # DOB wins: age can never contradict it
+        if self.referral_date and self.referral_date > date.today():
+            raise ValueError('Referral date cannot be in the future.')
+        if self.referral_source == 'Self / Walk-in':
+            self.referring_doctor = self.referral_center = ''
+            self.referral_date = None
+        return self
+
 class PatientRef(Input):
     patient: Short
 
 class PatientUpdateInput(PatientRef):
     name: Short | None = None
     age: int | None = Field(default=None, ge=0, le=120)
-    phone: str | None = Field(default=None, pattern=r'^\d{10}$')
+    phone: Mobile | None = None
     sex: Literal['Female', 'Male', 'Other', 'Prefer not to say'] | None = None
     concern: str | None = Field(default=None, max_length=5000)
     guardian: str | None = Field(default=None, max_length=300)
-    dob: str | None = Field(default=None, max_length=20)
-    alternate_phone: str | None = Field(default=None, max_length=20)
-    email: str | None = Field(default=None, max_length=200)
+    dob: date | None = None
+    alternate_phone: OptionalMobile | None = None
+    email: Email | None = None
     address: str | None = Field(default=None, max_length=500)
     city: str | None = Field(default=None, max_length=100)
-    pincode: str | None = Field(default=None, max_length=20)
+    pincode: Pincode | None = None
     relationship: str | None = Field(default=None, max_length=100)
-    caregiver_phone: str | None = Field(default=None, max_length=20)
+    caregiver_phone: OptionalMobile | None = None
     secondary_guardian: str | None = Field(default=None, max_length=300)
-    referral_source: str | None = Field(default=None, max_length=100)
+    referral_source: ReferralSource | None = None
     referring_doctor: str | None = Field(default=None, max_length=200)
     referral_center: str | None = Field(default=None, max_length=200)
-    referral_date: str | None = Field(default=None, max_length=50)
+    referral_date: date | None = None
     care_setting: Literal['Outpatient', 'Inpatient', 'Day Care'] | None = None
     reminders_opt_in: bool | None = None
     preferred_language: str | None = Field(default=None, max_length=50)
     contact_method: str | None = Field(default=None, max_length=50)
     documents: list[dict] | None = None
     consents: list[dict] | None = None
+
+    _name = field_validator('name', mode='after')(clean_person_name)
+    _blank_dates = field_validator('dob', 'referral_date', mode='before')(blank_to_none)
+
+    @model_validator(mode='after')
+    def consistent(self):
+        if self.dob:
+            self.age = age_from_dob(self.dob)
+        if self.referral_date and self.referral_date > date.today():
+            raise ValueError('Referral date cannot be in the future.')
+        return self
 
 class AssessmentInput(PatientRef):
     history: str = Field(default='Clinical history recorded', max_length=5000)

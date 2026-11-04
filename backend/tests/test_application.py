@@ -35,7 +35,7 @@ def action(c, csrf, kind, data, key=None):
     return c.post('/api/actions/' + kind, json=data, headers={'X-CSRF-Token': csrf, 'Idempotency-Key': key or str(uuid.uuid4())})
 
 def add_patient(c, csrf):
-    r = action(c, csrf, 'patient', {'name': 'Test Patient', 'age': 40, 'phone': '9000000099', 'sex': 'Female', 'concern': 'Fictional test', 'consent': True})
+    r = action(c, csrf, 'patient', {'name': 'Test Patient', 'age': 40, 'phone': '9000000099', 'sex': 'Female', 'concern': 'Fictional test', 'consent': True, 'referral_source': 'Self / Walk-in'})
     assert r.status_code == 200, r.text
     return r.json()['id']
 
