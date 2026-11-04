@@ -8,8 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from ...core.security import identity, verify_jwt
-from ...models import Audit, Command, RoleDefinition, User
+from ...core.security import identity
+from ...models import Audit, Command, RoleDefinition
 from ...schemas import ROLES, SCHEMAS
 from ...services import apply, lock_writes
 from ..deps import get_db
@@ -76,30 +76,12 @@ def execute_command(action: str, body: dict, request: Request, db: Session = Dep
             safe_dump[pw] = "***"
     fingerprint = hashlib.sha256((action + json.dumps(safe_dump, sort_keys=True)).encode()).hexdigest()
 
-    # Identify user (JWT or Cookie)
-    auth_header = request.headers.get("Authorization", "")
-    user = None
-    if auth_header.startswith("Bearer "):
-        claims = verify_jwt(auth_header[7:])
-        if claims and "user" in claims:
-            user = db.get(User, claims["user"]["id"])
-            if not user:
-                # Support dummy developer account execution
-                user = User(
-                    id=claims["user"]["id"],
-                    username=claims["user"]["username"],
-                    name=claims["user"]["name"],
-                    role=claims["user"]["role"],
-                    active=True
-                )
-
-    if user is None:
-        allow_pw_only = action in {"firstLoginPassword", "changePassword"}
-        user, _ = identity(db, request, True, allow_must_change_password=allow_pw_only)
+    # Identify the signed-in user from the session cookie (CSRF-checked write)
+    allow_pw_only = action in {"firstLoginPassword", "changePassword"}
+    user, _ = identity(db, request, True, allow_must_change_password=allow_pw_only)
 
     # Permission evaluation
     has_perm = False
-    allow_pw_only = action in {"firstLoginPassword", "changePassword"}
     if allow_pw_only:
         has_perm = True
     elif action in ROLES.get(user.role, set()):
@@ -118,20 +100,27 @@ def execute_command(action: str, body: dict, request: Request, db: Session = Dep
     if user.role == "admin" and action in {"assessment", "plan", "complete", "review", "signNote", "amendNote"}:
         has_perm = False
 
+    # The identity/role lookups above already auto-began a transaction
+    # (SQLAlchemy 2.x), so commit/rollback it explicitly instead of db.begin().
     if not has_perm:
-        with db.begin():
-            db.add(Audit(actor=user.id, action="access_denied", entity_id=action))
+        db.add(Audit(actor=user.id, action="access_denied", entity_id=action))
+        db.commit()
         raise HTTPException(403, "Your role cannot perform this action.")
 
-    with db.begin():
+    try:
         lock_writes(db)
         prior = db.get(Command, key)
         if prior:
             if prior.actor != user.id or prior.digest != fingerprint:
                 raise HTTPException(409, "Request key already used for another operation.")
+            db.rollback()
             return prior.result
 
         result = apply(db, action, payload, user)
         db.add(Command(key=key, actor=user.id, digest=fingerprint, result=result))
+        db.commit()
         return result
+    except Exception:
+        db.rollback()
+        raise
 
