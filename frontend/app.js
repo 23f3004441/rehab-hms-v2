@@ -2508,19 +2508,19 @@ function viewNewRegistration() {
       <!-- Section Navigation Chips Bar (Sticky) -->
       <div class="reg-section-chips-bar">
         <button type="button" class="reg-chip ${val.sec1Filled ? 'filled' : ''} ${activeRegSection === 'sec-patient-details' ? 'selected' : ''}" data-action="reg-chip-jump" data-target="sec-patient-details">
-          ${val.sec1Filled ? '✓' : '1'} Patient details
+          ${val.sec1Filled ? '✓ ' : ''}Patient details
         </button>
         <button type="button" class="reg-chip ${val.sec2Filled ? 'filled' : ''} ${activeRegSection === 'sec-caregiver-referral' ? 'selected' : ''}" data-action="reg-chip-jump" data-target="sec-caregiver-referral">
-          ${val.sec2Filled ? '✓' : '2'} Caregiver & referral
+          ${val.sec2Filled ? '✓ ' : ''}Caregiver & referral
         </button>
         <button type="button" class="reg-chip ${val.sec3Filled ? 'filled' : ''} ${activeRegSection === 'sec-medical-screening' ? 'selected' : ''}" data-action="reg-chip-jump" data-target="sec-medical-screening">
-          ${val.sec3Filled ? '✓' : '3'} Medical screening
+          ${val.sec3Filled ? '✓ ' : ''}Medical screening
         </button>
         <button type="button" class="reg-chip ${val.sec4Filled ? 'filled' : ''} ${activeRegSection === 'sec-payer' ? 'selected' : ''}" data-action="reg-chip-jump" data-target="sec-payer">
-          ${val.sec4Filled ? '✓' : '4'} Payer
+          ${val.sec4Filled ? '✓ ' : ''}Payer
         </button>
         <button type="button" class="reg-chip ${val.sec5Filled ? 'filled' : ''} ${activeRegSection === 'sec-concern-consent' ? 'selected' : ''}" data-action="reg-chip-jump" data-target="sec-concern-consent">
-          ${val.sec5Filled ? '✓' : '5'} Concern & consent
+          ${val.sec5Filled ? '✓ ' : ''}Concern & consent
         </button>
       </div>
 
