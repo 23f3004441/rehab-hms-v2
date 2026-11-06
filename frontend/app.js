@@ -3301,8 +3301,13 @@ window.handleEnquiryDrop = async function(event, newStage) {
 
 function viewEnquiries() {
   const pts = s?.patients || [];
-  // Enquiries are patients with status 'Enquiry' or with enquiry_stage defined
-  const enquiries = pts.filter(p => (p.data?.status === 'Enquiry' || p.status === 'Enquiry' || p.data?.enquiry_stage));
+  // Enquiries are patients with enquiry_stage defined or status 'Enquiry'/'Lost' or ENQ- code
+  const enquiries = pts.filter(p => {
+    const stage = p.enquiry_stage || p.data?.enquiry_stage;
+    const status = p.status || p.data?.status;
+    const pCode = p.patient_code || p.patient_id || p.data?.patient_id || '';
+    return stage || status === 'Enquiry' || status === 'Lost' || pCode.startsWith('ENQ');
+  });
 
   const stages = [
     { id: 'New', title: 'New', color: '#3b82f6', bg: '#eff6ff' },
@@ -3334,7 +3339,10 @@ function viewEnquiries() {
     <div class="kanban-board-container" style="display:grid;grid-template-columns:repeat(5, 1fr);gap:16px;align-items:start;min-height:550px;">
       ${stages.map(st => {
         const stageItems = enquiries.filter(e => {
-          const curStage = e.data?.enquiry_stage || (e.data?.status === 'Active' ? 'Registered' : 'New');
+          const curStage = e.enquiry_stage || e.data?.enquiry_stage || (
+            (e.status === 'Active' || e.data?.status === 'Active') ? 'Registered' :
+            (e.status === 'Lost' || e.data?.status === 'Lost') ? 'Lost' : 'New'
+          );
           return curStage.toLowerCase() === st.id.toLowerCase();
         });
 
@@ -3360,16 +3368,23 @@ function viewEnquiries() {
 }
 
 function renderEnquiryCard(e) {
-  const pData = e.data || {};
-  const stage = pData.enquiry_stage || 'New';
-  const followDate = pData.followup_date || pData.follow_up_date || 'Due this week';
+  const pData = { ...(e.data || {}), ...e };
+  const stage = e.enquiry_stage || pData.enquiry_stage || (
+    (e.status === 'Active' || pData.status === 'Active') ? 'Registered' :
+    (e.status === 'Lost' || pData.status === 'Lost') ? 'Lost' : 'New'
+  );
+  const followDate = e.followup_date || pData.followup_date || e.follow_up_date || pData.follow_up_date || 'Due this week';
   const phoneDigits = (e.phone || '').replace(/\D/g, '');
+  const lostReason = e.lost_reason || pData.lost_reason || '';
+  const concern = e.concern || pData.concern || 'Rehabilitation consultation';
+  const source = e.referral_source || pData.referral_source || 'Walk-in';
+  const patientCode = e.patient_code || e.patient_id || pData.patient_id || 'ENQ';
 
   return `
     <div class="kanban-card" draggable="true" ondragstart="event.dataTransfer.setData('text/plain', '${esc(e.id)}');" style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:12px;box-shadow:0 2px 5px rgba(0,0,0,0.04);cursor:grab;">
       <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:6px;">
         <b style="font-size:13.5px;color:#0f172a;">${esc(e.name)}</b>
-        <span class="badge amber" style="font-size:10px;padding:1px 5px;">${pData.patient_id || 'ENQ'}</span>
+        <span class="badge ${stage === 'Lost' ? 'inactive' : (stage === 'Registered' ? 'teal' : 'amber')}" style="font-size:10px;padding:1px 5px;">${esc(patientCode)}</span>
       </div>
 
       <div style="font-size:12px;color:#475569;margin-bottom:6px;display:flex;align-items:center;gap:4px;">
@@ -3377,11 +3392,11 @@ function renderEnquiryCard(e) {
       </div>
 
       <div style="font-size:12px;color:#334155;background:#f8fafc;padding:6px 8px;border-radius:4px;margin-bottom:8px;line-height:1.4;">
-        <b>Concern:</b> ${esc(pData.concern || 'Rehabilitation consultation')}
+        <b>Concern:</b> ${esc(concern)}
       </div>
 
       <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#64748b;margin-bottom:10px;">
-        <span>Source: <b>${esc(pData.referral_source || 'Walk-in')}</b></span>
+        <span>Source: <b>${esc(source)}</b></span>
         <span>📅 ${esc(followDate)}</span>
       </div>
 
@@ -3394,22 +3409,22 @@ function renderEnquiryCard(e) {
           💬 WhatsApp
         </a>
 
-        ${stage !== 'Registered' ? `
+        ${stage !== 'Registered' && stage !== 'Lost' ? `
           <button type="button" class="primary small" data-action="convert-enquiry-to-reg" data-id="${esc(e.id)}" style="font-size:11px;padding:4px 8px;margin-left:auto;">
             Convert →
           </button>
         ` : ''}
 
         ${stage !== 'Lost' ? `
-          <button type="button" class="btn-action-icon" data-action="mark-enquiry-lost" data-id="${esc(e.id)}" title="Mark as Lost" style="color:#ef4444;">
+          <button type="button" class="btn-action-icon" data-action="mark-enquiry-lost" data-id="${esc(e.id)}" title="Mark as Lost" style="color:#ef4444;margin-left:${stage === 'Registered' ? 'auto' : '0'};">
             ✕
           </button>
         ` : ''}
       </div>
 
-      ${pData.lost_reason ? `
+      ${lostReason ? `
         <div style="margin-top:6px;font-size:11px;color:#b91c1c;background:#fef2f2;padding:4px 6px;border-radius:4px;">
-          Lost reason: ${esc(pData.lost_reason)}
+          Lost reason: ${esc(lostReason)}
         </div>
       ` : ''}
     </div>

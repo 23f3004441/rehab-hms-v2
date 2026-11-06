@@ -345,10 +345,16 @@ def apply(db, action: str, x, actor: User):
             p_data['lost_reason'] = x.lost_reason
         if x.stage == 'Registered':
             p_data['status'] = 'Active'
+            p.status = 'Active'
             if not p_data.get('patient_id', '').startswith('PT-'):
                 p_count = db.scalar(select(func.count(Patient.id))) or 0
                 p_data['patient_id'] = f"PT-{p_count + 1:04d}"
-        p.data = p_data
+        elif x.stage == 'Lost':
+            p_data['status'] = 'Lost'
+            p.status = 'Lost'
+        p.data = dict(p_data)
+        from sqlalchemy.orm.attributes import flag_modified
+        flag_modified(p, 'data')
         entity = p
 
     elif action == 'enquiryConvert':
@@ -1443,7 +1449,9 @@ TABLES = {
 }
 
 def serialize(obj):
-    result = dict(getattr(obj, 'data', {}) or {})
+    raw_data = dict(getattr(obj, 'data', {}) or {})
+    result = dict(raw_data)
+    result['data'] = raw_data
     for column in obj.__table__.columns:
         key = column.name
         if key == 'data':
