@@ -7727,7 +7727,7 @@ document.addEventListener('click', async e => {
         ${select('Target Body Area *', 'body_area', ['Lumbar Spine', 'Cervical Spine', 'Core & Hip', 'Shoulder & Upper Back', 'Knee & Quadriceps', 'Ankle & Calf'])}
         ${input('Default Sets', 'default_sets', 'number', '3')}
         ${input('Default Reps / Duration', 'default_reps', 'text', '10-12 reps')}
-        ${input('Visual / Video Demo URL', 'media_url', 'url', 'https://images.unsplash.com/photo-1518611012118-696072aa579a?auto=format&fit=crop&w=400&q=80', false)}
+        ${input('Visual / Video Demo URL (Optional)', 'media_url', 'url', '', false)}
         ${area('Biomechanical Instructions & Precautions', 'instructions')}
       `, 'exercise');
     }
@@ -10356,12 +10356,12 @@ var sessionHistorySearch = '';
 var reviewDraft = {};
 
 const DEFAULT_EXERCISES = [
-  { id: 'ex-0001', name: 'McKenzie Lumbar Extension in Prone', body_area: 'Lumbar Spine', instructions: 'Lie prone on elbows or hands. Press upper torso upward keeping pelvis flat. Hold 3s.', media_url: 'https://images.unsplash.com/photo-1518611012118-696072aa579a?auto=format&fit=crop&w=400&q=80', default_sets: 3, default_reps: '10 reps' },
-  { id: 'ex-0002', name: 'Supine Bridging with Core Bracing', body_area: 'Core & Hip', instructions: 'Lie supine with knees bent 90°. Engage core and lift hips until thighs align with torso. Hold 5s.', media_url: 'https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?auto=format&fit=crop&w=400&q=80', default_sets: 3, default_reps: '12 reps' },
-  { id: 'ex-0003', name: 'Scapular Retraction with Resistance Band', body_area: 'Shoulder & Upper Back', instructions: 'Hold band at chest level. Pull hands apart squeezing shoulder blades together without shrugging.', media_url: 'https://images.unsplash.com/photo-1571019614242-c5c5dee9f50b?auto=format&fit=crop&w=400&q=80', default_sets: 3, default_reps: '15 reps' },
-  { id: 'ex-0004', name: 'Wall Squat with Swiss Ball Support', body_area: 'Knee & Quadriceps', instructions: 'Place Swiss ball between lower back and wall. Descend into squat to 60-90° flexion. Hold 3s.', media_url: 'https://images.unsplash.com/photo-1574680096145-d05b474e2155?auto=format&fit=crop&w=400&q=80', default_sets: 3, default_reps: '10 reps' },
-  { id: 'ex-0005', name: 'Cervical Retraction (Chin Tucks)', body_area: 'Cervical Spine', instructions: 'Sit upright with neutral spine. Gently draw chin straight backward without tilting head down. Hold 5s.', media_url: 'https://images.unsplash.com/photo-1506126613408-eca07ce68773?auto=format&fit=crop&w=400&q=80', default_sets: 3, default_reps: '10 reps' },
-  { id: 'ex-0006', name: 'Standing Eccentric Calf Raises', body_area: 'Ankle & Calf', instructions: 'Stand on edge of step with heels hanging off. Push up onto toes, slowly lower heels over 4 seconds.', media_url: 'https://images.unsplash.com/photo-1434682881908-b43d0467b798?auto=format&fit=crop&w=400&q=80', default_sets: 3, default_reps: '15 reps' }
+  { id: 'ex-0001', name: 'McKenzie Lumbar Extension in Prone', body_area: 'Lumbar Spine', instructions: 'Lie prone on elbows or hands. Press upper torso upward keeping pelvis flat. Hold 3s.', media_url: '', default_sets: 3, default_reps: '10 reps' },
+  { id: 'ex-0002', name: 'Supine Bridging with Core Bracing', body_area: 'Core & Hip', instructions: 'Lie supine with knees bent 90°. Engage core and lift hips until thighs align with torso. Hold 5s.', media_url: '', default_sets: 3, default_reps: '12 reps' },
+  { id: 'ex-0003', name: 'Scapular Retraction with Resistance Band', body_area: 'Shoulder & Upper Back', instructions: 'Hold band at chest level. Pull hands apart squeezing shoulder blades together without shrugging.', media_url: '', default_sets: 3, default_reps: '15 reps' },
+  { id: 'ex-0004', name: 'Wall Squat with Swiss Ball Support', body_area: 'Knee & Quadriceps', instructions: 'Place Swiss ball between lower back and wall. Descend into squat to 60-90° flexion. Hold 3s.', media_url: '', default_sets: 3, default_reps: '10 reps' },
+  { id: 'ex-0005', name: 'Cervical Retraction (Chin Tucks)', body_area: 'Cervical Spine', instructions: 'Sit upright with neutral spine. Gently draw chin straight backward without tilting head down. Hold 5s.', media_url: '', default_sets: 3, default_reps: '10 reps' },
+  { id: 'ex-0006', name: 'Standing Eccentric Calf Raises', body_area: 'Ankle & Calf', instructions: 'Stand on edge of step with heels hanging off. Push up onto toes, slowly lower heels over 4 seconds.', media_url: '', default_sets: 3, default_reps: '15 reps' }
 ];
 
 function formatTimer(sec) {
@@ -10906,27 +10906,22 @@ function viewExerciseLibrary() {
     <!-- Exercise Cards Grid -->
     <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(320px, 1fr));gap:18px;">
       ${filtered.map(ex => `
-        <div class="card" style="padding:0;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;border:1px solid #e2e8f0;">
-          ${ex.media_url ? `
-            <div style="height:150px;background:#f1f5f9;overflow:hidden;">
-              <img src="${ex.media_url}" alt="${esc(ex.name)}" style="width:100%;height:100%;object-fit:cover;">
+        <div class="card" style="padding:18px;display:flex;flex-direction:column;justify-content:space-between;border:1px solid #e2e8f0;border-radius:10px;background:#ffffff;box-shadow:0 1px 3px rgba(0,0,0,0.04);">
+          <div style="flex:1;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <span class="badge badge-blue" style="font-size:11.5px;padding:3px 10px;font-weight:600;">${esc(ex.body_area)}</span>
+              <span style="font-size:12px;font-weight:600;color:#0d9488;background:#f0fdfa;padding:3px 8px;border-radius:4px;border:1px solid #ccfbf1;">${esc(ex.default_sets || 3)} sets × ${esc(ex.default_reps || '10-12')}</span>
             </div>
-          ` : ''}
-          <div style="padding:16px;flex:1;">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px;">
-              <span class="badge badge-blue" style="font-size:11px;">${ex.body_area}</span>
-              <span style="font-size:11.5px;font-weight:600;color:#0d9488;">${ex.default_sets || 3} sets × ${ex.default_reps || '10-12'}</span>
-            </div>
-            <h3 style="margin:6px 0 8px;font-size:15px;color:#0f172a;">${esc(ex.name)}</h3>
-            <p style="font-size:12.5px;color:#475569;line-height:1.5;margin:0 0 12px;">
+            <h3 style="margin:6px 0 10px;font-size:15px;font-weight:700;color:#0f172a;">${esc(ex.name)}</h3>
+            <p style="font-size:12.5px;color:#475569;line-height:1.55;margin:0 0 14px;">
               ${esc(ex.instructions)}
             </p>
           </div>
-          <div style="padding:10px 16px;background:#f8fafc;border-top:1px solid #f1f5f9;display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:11px;color:#94a3b8;">Preset Dosage</span>
+          <div style="padding-top:12px;border-top:1px solid #f1f5f9;display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:11.5px;color:#64748b;font-weight:500;">Clinical Protocol</span>
             <div style="display:flex;gap:6px;">
-              <button type="button" class="light small" data-action="open-edit-exercise-modal" data-exercise="${ex.id || ex.name}" style="font-size:11.5px;padding:3px 8px;">
-                Edit
+              <button type="button" class="light small" data-action="open-edit-exercise-modal" data-exercise="${esc(ex.id || ex.name)}" style="font-size:12px;padding:4px 12px;font-weight:600;">
+                Edit Details
               </button>
             </div>
           </div>

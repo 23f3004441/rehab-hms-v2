@@ -163,7 +163,7 @@ def init_db(engine) -> None:
                     name="McKenzie Lumbar Extension in Prone",
                     body_area="Lumbar Spine",
                     instructions="Lie prone on elbows or hands. Gently press upper torso upward while keeping pelvis flat on the mat. Hold for 3 seconds and lower down.",
-                    media_url="https://images.unsplash.com/photo-1518611012118-696072aa579a?auto=format&fit=crop&w=400&q=80",
+                    media_url=None,
                     default_sets=3,
                     default_reps="10 reps",
                     data={"difficulty": "Gentle", "tags": ["Extension", "Disc", "Lumbar"]}
@@ -173,7 +173,7 @@ def init_db(engine) -> None:
                     name="Supine Bridging with Core Bracing",
                     body_area="Core & Hip",
                     instructions="Lie supine with knees bent at 90 degrees. Engage deep abdominal core and lift hips until thighs align with torso. Hold 5 seconds.",
-                    media_url="https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?auto=format&fit=crop&w=400&q=80",
+                    media_url=None,
                     default_sets=3,
                     default_reps="12 reps",
                     data={"difficulty": "Moderate", "tags": ["Glutes", "Core", "Pelvic"]}
@@ -183,7 +183,7 @@ def init_db(engine) -> None:
                     name="Scapular Retraction with Resistance Band",
                     body_area="Shoulder & Upper Back",
                     instructions="Hold band at chest level with elbows slightly bent. Pull hands apart by squeezing shoulder blades together without shrugging.",
-                    media_url="https://images.unsplash.com/photo-1571019614242-c5c5dee9f50b?auto=format&fit=crop&w=400&q=80",
+                    media_url=None,
                     default_sets=3,
                     default_reps="15 reps",
                     data={"difficulty": "Moderate", "tags": ["Postural", "Scapula", "Rotator Cuff"]}
@@ -193,7 +193,7 @@ def init_db(engine) -> None:
                     name="Wall Squat with Swiss Ball Support",
                     body_area="Knee & Quadriceps",
                     instructions="Place Swiss ball between lower back and wall. Slowly descend into squat until knees reach 60-90 degrees flexion. Hold 3 seconds and stand.",
-                    media_url="https://images.unsplash.com/photo-1574680096145-d05b474e2155?auto=format&fit=crop&w=400&q=80",
+                    media_url=None,
                     default_sets=3,
                     default_reps="10 reps",
                     data={"difficulty": "Progressive", "tags": ["Quadriceps", "Balance", "Knee"]}
@@ -203,7 +203,7 @@ def init_db(engine) -> None:
                     name="Cervical Retraction (Chin Tucks)",
                     body_area="Cervical Spine",
                     instructions="Sit upright with neutral spine. Gently draw chin straight backward without tilting head down. Feel stretch at base of neck. Hold 5 seconds.",
-                    media_url="https://images.unsplash.com/photo-1506126613408-eca07ce68773?auto=format&fit=crop&w=400&q=80",
+                    media_url=None,
                     default_sets=3,
                     default_reps="10 reps",
                     data={"difficulty": "Gentle", "tags": ["Neck", "Cervical", "Headache"]}
@@ -213,7 +213,7 @@ def init_db(engine) -> None:
                     name="Standing Eccentric Calf Raises",
                     body_area="Ankle & Calf",
                     instructions="Stand on edge of step with heels hanging off. Push up onto toes on both feet, then slowly lower heels below step level over 4 seconds.",
-                    media_url="https://images.unsplash.com/photo-1434682881908-b43d0467b798?auto=format&fit=crop&w=400&q=80",
+                    media_url=None,
                     default_sets=3,
                     default_reps="15 reps",
                     data={"difficulty": "Moderate", "tags": ["Achilles", "Ankle", "Gait"]}
