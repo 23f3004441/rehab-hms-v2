@@ -3438,7 +3438,7 @@ function viewPatientProfile() {
   const tab = profileSubTab || 'Overview';
 
   return `
-    <div class="breadcrumb-nav">
+    <div class="breadcrumb-nav" style="margin-bottom:14px;font-size:12.5px;">
       Patient Management <span>/</span> Patient Directory <span>/</span> <b>${esc(p.name)} (${esc(displayId)})</b>
     </div>
 
@@ -3512,95 +3512,151 @@ function viewPatientProfile() {
 
 // Sub-tab 1: Overview
 function renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone, totalSessions, sessionPct, nextAppt, charges, payments, balance, docs) {
+  const relPhone = pData.emergency_phone || pData.caregiver_phone || p.phone || '';
+  const refDoctor = pData.referring_doctor || (pData.referral_source && pData.referral_source !== 'Self / Walk-in' ? pData.referral_source : 'Self / Walk-in');
+  const refCenter = pData.referral_center || pData.referral_source || 'Direct Clinic Intake';
+
   return `
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:stretch;">
       <!-- CARD 1: CURRENT EPISODE & CARE PLAN -->
-      <div class="card" style="padding:20px;">
-        <div class="section-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-          <h3 style="margin:0;">Current Episode & Care Plan</h3>
-          <span class="badge teal">${activePlan ? 'Active Plan' : 'Initial Phase'}</span>
-        </div>
-        
-        <div style="margin-bottom:14px;">
-          <small style="color:#64748b;font-weight:600;display:block;">Primary Diagnosis:</small>
-          <div style="font-weight:700;font-size:14.5px;color:#0f172a;">${esc(diagnosis)}</div>
-        </div>
-
-        <div style="margin-bottom:14px;">
-          <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;">
-            <span>Therapy Sessions Completed</span>
-            <b>${sessionsDone} of ${totalSessions} sessions (${sessionPct}%)</b>
-          </div>
-          <div style="height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;">
-            <div style="width:${sessionPct}%;background:#0d9488;height:100%;"></div>
-          </div>
-        </div>
-
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;background:#f8fafc;padding:12px;border-radius:8px;margin-bottom:14px;">
-          <div>
-            <small style="color:#64748b;display:block;">Assigned Therapist</small>
-            <b>${pData.therapist ? staffName(pData.therapist) : 'Rahul Kumar'}</b>
-          </div>
-          <div>
-            <small style="color:#64748b;display:block;">Next Appointment</small>
-            <b style="color:#0d9488;">${nextAppt ? `${nextAppt.date} · ${nextAppt.time}` : 'None scheduled'}</b>
-          </div>
-        </div>
-
+      <div class="card" style="padding:22px;border-radius:12px;border:1px solid #e2e8f0;background:#ffffff;box-shadow:0 1px 3px rgba(0,0,0,0.03);display:flex;flex-direction:column;justify-content:space-between;height:100%;">
         <div>
-          <small style="color:#64748b;font-weight:600;display:block;margin-bottom:4px;">Pain & Functional Recovery Trend</small>
-          <div style="display:flex;align-items:center;gap:12px;font-size:12px;">
-            <span style="background:#fee2e2;color:#b91c1c;padding:3px 8px;border-radius:4px;font-weight:700;">Initial Pain: 7/10</span>
-            <span>→</span>
-            <span style="background:#dcfce7;color:#15803d;padding:3px 8px;border-radius:4px;font-weight:700;">Current Pain: 2/10</span>
+          <!-- Card Header -->
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+            <h3 style="margin:0;font-size:16px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:8px;">
+              <span style="width:28px;height:28px;border-radius:6px;background:#f0fdfa;color:#0d9488;display:inline-flex;align-items:center;justify-content:center;font-size:14px;">📋</span>
+              Current Episode & Care Plan
+            </h3>
+            <span class="badge" style="background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:20px;">
+              ${activePlan ? 'Active Care Plan' : 'Initial Phase'}
+            </span>
+          </div>
+
+          <!-- Box 1: Primary Diagnosis -->
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:12px;">
+            <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;display:flex;align-items:center;gap:5px;">
+              <span>🩺</span> Primary Diagnosis
+            </div>
+            <div style="font-weight:700;font-size:14px;color:#0f172a;line-height:1.4;">${esc(diagnosis)}</div>
+          </div>
+
+          <!-- Box 2: Sessions Completed -->
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <span style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;display:flex;align-items:center;gap:5px;">
+                <span>📊</span> Therapy Sessions Completed
+              </span>
+              <span style="font-size:12px;font-weight:700;color:#0d9488;background:#ccfbf1;padding:2px 8px;border-radius:12px;">
+                ${sessionsDone} of ${totalSessions} sessions (${sessionPct}%)
+              </span>
+            </div>
+            <div style="height:7px;background:#e2e8f0;border-radius:10px;overflow:hidden;">
+              <div style="width:${sessionPct}%;background:linear-gradient(90deg, #0d9488, #14b8a6);height:100%;border-radius:10px;"></div>
+            </div>
+          </div>
+
+          <!-- Box 3: Assigned Therapist & Next Appointment -->
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;">
+              <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;">
+                👨‍⚕️ Assigned Therapist
+              </div>
+              <div style="font-size:13.5px;font-weight:700;color:#0f172a;">
+                ${pData.therapist ? staffName(pData.therapist) : 'Rahul Kumar'}
+              </div>
+            </div>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;">
+              <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;">
+                📅 Next Appointment
+              </div>
+              <div style="font-size:13.5px;font-weight:700;color:#0d9488;">
+                ${nextAppt ? `${nextAppt.date} · ${nextAppt.time}` : 'None scheduled'}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Box 4: Pain & Recovery Trend -->
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;">
+          <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">
+            ⚡ Pain & Recovery Trend
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span style="background:#fee2e2;color:#991b1b;border:1px solid #fecdd3;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:700;">
+              Initial Pain: ${pData.pain_score || 7}/10
+            </span>
+            <span style="color:#94a3b8;font-weight:700;font-size:14px;">→</span>
+            <span style="background:#dcfce7;color:#166534;border:1px solid #bbf7d0;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:700;">
+              Current Pain: 2/10
+            </span>
+            <span style="font-size:11.5px;color:#059669;font-weight:600;margin-left:auto;">
+              ↓ Improved (VAS -5 pts)
+            </span>
           </div>
         </div>
       </div>
 
       <!-- CARD 2: CONTACTS & CLINICAL REFERRAL -->
-      <div class="card" style="padding:20px;">
-        <h3 style="margin:0 0 14px;">Key Contacts & Referral</h3>
+      <div class="card" style="padding:22px;border-radius:12px;border:1px solid #e2e8f0;background:#ffffff;box-shadow:0 1px 3px rgba(0,0,0,0.03);display:flex;flex-direction:column;justify-content:space-between;height:100%;">
+        <div>
+          <!-- Card Header -->
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+            <h3 style="margin:0;font-size:16px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:8px;">
+              <span style="width:28px;height:28px;border-radius:6px;background:#f0fdfa;color:#0d9488;display:inline-flex;align-items:center;justify-content:center;font-size:14px;">👥</span>
+              Key Contacts & Referral
+            </h3>
+          </div>
 
-        <div style="margin-bottom:16px;">
-          <small style="color:#64748b;font-weight:600;display:block;margin-bottom:2px;">Emergency Contact / Caregiver</small>
-          <div style="display:flex;justify-content:space-between;align-items:center;background:#f8fafc;padding:10px 12px;border-radius:6px;">
+          <!-- Box 1: Emergency Contact / Caregiver -->
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
             <div>
-              <b>${esc(pData.emergency_contact || p.guardian || 'Priya Sharma (Spouse)')}</b>
-              <div style="font-size:12px;color:#64748b;">${esc(pData.emergency_phone || p.phone)}</div>
+              <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;display:flex;align-items:center;gap:6px;">
+                <span>🚨</span> Emergency Contact / Caregiver
+                ${pData.relationship ? `<span class="badge" style="font-size:10px;padding:1px 6px;background:#e2e8f0;color:#475569;text-transform:none;">${esc(pData.relationship)}</span>` : ''}
+              </div>
+              <div style="font-size:14px;font-weight:700;color:#0f172a;">${esc(pData.emergency_contact || p.guardian || 'Virat Kohli')}</div>
+              <div style="font-size:12px;color:#475569;font-weight:600;margin-top:2px;display:flex;align-items:center;gap:4px;">
+                <span>📞</span> ${esc(relPhone || '9898989898')}
+              </div>
             </div>
-            <a href="tel:${esc(pData.emergency_phone || p.phone)}" class="primary small" style="text-decoration:none;padding:5px 12px;border-radius:6px;">Call</a>
+            <a href="tel:${esc(relPhone || p.phone)}" class="primary small" style="text-decoration:none;padding:6px 14px;border-radius:6px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:6px;box-shadow:0 1px 2px rgba(0,0,0,0.05);">
+              <span>📞</span> Call
+            </a>
+          </div>
+
+          <!-- Box 2: Referring Clinician -->
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;display:flex;align-items:center;gap:5px;">
+                <span>🏥</span> Referring Clinician / Center
+              </div>
+              <div style="font-size:14px;font-weight:700;color:#0f172a;">${esc(refDoctor)}</div>
+              <div style="font-size:12px;color:#64748b;margin-top:2px;">${esc(refCenter)}</div>
+            </div>
+            ${pData.referring_doctor ? `<button type="button" class="light small" style="padding:5px 12px;font-size:12px;">Doctor Note</button>` : ''}
           </div>
         </div>
 
-        <div style="margin-bottom:16px;">
-          <small style="color:#64748b;font-weight:600;display:block;margin-bottom:2px;">Referring Clinician</small>
-          <div style="display:flex;justify-content:space-between;align-items:center;background:#f8fafc;padding:10px 12px;border-radius:6px;">
-            <div>
-              <b>${esc(pData.referring_doctor || 'Self / Walk-in')}</b>
-              <div style="font-size:12px;color:#64748b;">${esc(pData.referral_center || 'Clinic Referral')}</div>
+        <!-- Box 3: Billing Snapshot -->
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;display:flex;align-items:center;gap:5px;">
+              <span>💳</span> Billing Snapshot
             </div>
-            ${pData.referring_doctor ? `<button type="button" class="light small" style="padding:5px 12px;">Doctor Note</button>` : ''}
-          </div>
-        </div>
-
-        <!-- BILLING SNAPSHOT -->
-        <div style="margin-top:16px;padding-top:16px;border-top:1px solid #f1f5f9;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-            <h4 style="margin:0;font-size:13.5px;">Billing Snapshot</h4>
-            <button type="button" class="primary small" data-action="open-receive-payment" data-patient="${esc(p.id)}">+ Settle / Pay</button>
+            <button type="button" class="primary small" data-action="open-receive-payment" data-patient="${esc(p.id)}" style="font-size:12px;padding:4px 12px;font-weight:600;border-radius:6px;">+ Settle / Pay</button>
           </div>
           <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:10px;text-align:center;">
-            <div style="background:#f8fafc;padding:8px;border-radius:6px;">
-              <small style="color:#64748b;display:block;">Billed</small>
-              <b style="font-size:14px;">₹${(charges / 100).toLocaleString('en-IN')}</b>
+            <div style="background:#ffffff;border:1px solid #e2e8f0;padding:10px 12px;border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,0.02);">
+              <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;">Billed</div>
+              <div style="font-size:17px;font-weight:800;color:#0f172a;margin-top:3px;">₹${charges.toLocaleString('en-IN')}</div>
             </div>
-            <div style="background:#f0fdf4;padding:8px;border-radius:6px;">
-              <small style="color:#166534;display:block;">Paid</small>
-              <b style="font-size:14px;color:#166534;">₹${(payments / 100).toLocaleString('en-IN')}</b>
+            <div style="background:#ecfdf5;border:1px solid #a7f3d0;padding:10px 12px;border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,0.02);">
+              <div style="font-size:11px;font-weight:700;color:#047857;text-transform:uppercase;letter-spacing:0.5px;">Paid</div>
+              <div style="font-size:17px;font-weight:800;color:#065f46;margin-top:3px;">₹${payments.toLocaleString('en-IN')}</div>
             </div>
-            <div style="background:${balance > 0 ? '#fef3c7' : '#f8fafc'};padding:8px;border-radius:6px;">
-              <small style="color:${balance > 0 ? '#b45309' : '#64748b'};display:block;">Balance</small>
-              <b style="font-size:14px;color:${balance > 0 ? '#b45309' : '#0f172a'};">₹${(balance / 100).toLocaleString('en-IN')}</b>
+            <div style="background:${balance > 0 ? '#fffbeb' : '#ffffff'};border:1px solid ${balance > 0 ? '#fde68a' : '#e2e8f0'};padding:10px 12px;border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,0.02);">
+              <div style="font-size:11px;font-weight:700;color:${balance > 0 ? '#b45309' : '#64748b'};text-transform:uppercase;letter-spacing:0.5px;">Balance</div>
+              <div style="font-size:17px;font-weight:800;color:${balance > 0 ? '#b45309' : '#0f172a'};margin-top:3px;">₹${balance.toLocaleString('en-IN')}</div>
             </div>
           </div>
         </div>
