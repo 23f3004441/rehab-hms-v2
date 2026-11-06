@@ -48,7 +48,16 @@ ACTION_PERMISSIONS = {
     'userResetPassword': ('staff_security', 'edit'),
     'revokeSessions': ('staff_security', 'edit'),
     'roleCreate': ('staff_security', 'create'),
-    'roleUpdate': ('staff_security', 'edit'),
+        'roleUpdate': ('staff_security', 'edit'),
+    'enquiryConvert': ('patient_management', 'edit'),
+    'enquiryStage': ('patient_management', 'edit'),
+    'homeVisitCreate': ('care_planning', 'create'),
+    'homeVisitComplete': ('therapy_sessions', 'edit'),
+    'clinicalDischarge': ('care_planning', 'sign'),
+    'invoiceCreate': ('billing_payments', 'create'),
+    'invoicePay': ('billing_payments', 'create'),
+    'inventoryItem': ('billing_payments', 'edit'),
+    'inventoryUsage': ('therapy_sessions', 'edit'),
 }
 
 @router.post("/{action}")

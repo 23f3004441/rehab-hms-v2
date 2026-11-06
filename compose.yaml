@@ -20,6 +20,9 @@ services:
       APP_ENV: ${APP_ENV:-development}
     ports:
       - "127.0.0.1:8000:8000"
+    volumes:
+      - ./backend:/app/backend
+      - ./frontend:/app/frontend
     depends_on:
       db:
         condition: service_healthy

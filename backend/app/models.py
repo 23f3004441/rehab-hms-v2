@@ -1,7 +1,7 @@
 """Persistent domain tables. Money is stored in integer paise."""
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date
 from uuid import uuid4
-from sqlalchemy import String, Integer, BigInteger, Boolean, DateTime, ForeignKey, JSON, CheckConstraint, Index, text
+from sqlalchemy import String, Integer, BigInteger, Boolean, DateTime, Date, ForeignKey, JSON, CheckConstraint, Index, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -67,6 +67,15 @@ class Patient(Base):
     name: Mapped[str] = mapped_column(String(200), index=True)
     phone: Mapped[str] = mapped_column(String(30), index=True)
     data: Mapped[dict] = mapped_column(JSON)
+    # Optional extended columns
+    patient_code: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
+    status: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    care_setting: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    dob: Mapped[date | None] = mapped_column(Date, nullable=True)
+    gender: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    blood_group: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    payer_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    priority: Mapped[str | None] = mapped_column(String(30), nullable=True)
 
 
 class Bed(Base):
@@ -83,6 +92,7 @@ class Admission(Base):
     patient: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
     bed: Mapped[str] = mapped_column(ForeignKey('beds.id'))
     status: Mapped[str] = mapped_column(String(20), default='Active')
+    admission_code: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     data: Mapped[dict] = mapped_column(JSON)
     __table_args__ = (
         Index('one_active_patient_stay', 'patient', unique=True, postgresql_where=text("status = 'Active'"), sqlite_where=text("status = 'Active'")),
@@ -100,11 +110,24 @@ class ClinicalRecord:
 
 class Assessment(ClinicalRecord, Base):
     __tablename__ = 'assessments'
+    assessment_code: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
+    status: Mapped[str | None] = mapped_column(String(50), nullable=True, default='Draft')
+    diagnosis: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    care_setting: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    signed_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Plan(ClinicalRecord, Base):
     __tablename__ = 'care_plans'
     status: Mapped[str] = mapped_column(String(20), default='Active')
+    plan_code: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
+    diagnosis: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    care_setting: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    total_sessions: Mapped[int | None] = mapped_column(Integer, nullable=True, default=12)
+    sessions_done: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
+    version: Mapped[int | None] = mapped_column(Integer, nullable=True, default=1)
+    approved_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
 
 class Appointment(Base):
@@ -124,11 +147,19 @@ class Appointment(Base):
 class SessionNote(ClinicalRecord, Base):
     __tablename__ = 'session_notes'
     appointment: Mapped[str] = mapped_column(ForeignKey('appointments.id'), unique=True)
+    session_code: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
+    pain_before: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pain_after: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    session_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str | None] = mapped_column(String(30), nullable=True, default='Completed')
 
 
 class Review(ClinicalRecord, Base):
     __tablename__ = 'progress_reviews'
     plan: Mapped[str] = mapped_column(ForeignKey('care_plans.id'))
+    review_code: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
+    decision: Mapped[str | None] = mapped_column(String(50), nullable=True, default='Continue')
+    functional_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class Charge(Base):
@@ -276,3 +307,80 @@ class ShiftHandover(Base):
     patient_highlights: Mapped[dict] = mapped_column(JSON)
     acknowledged_by: Mapped[str | None] = mapped_column(ForeignKey('users.id'), nullable=True)
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# --- NEW EXTENSIONS: Home Visits, Discharges, Invoices, Inventory ---
+
+class HomeVisit(ClinicalRecord, Base):
+    __tablename__ = 'home_visits'
+    care_plan_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    therapist: Mapped[str | None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    date: Mapped[str] = mapped_column(String(10), index=True)
+    address: Mapped[str] = mapped_column(String(300))
+    travel_time: Mapped[str] = mapped_column(String(50), default='30 mins')
+    checkin_time: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    checkout_time: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default='Scheduled')
+
+
+class Discharge(ClinicalRecord, Base):
+    __tablename__ = 'clinical_discharges'
+    care_plan_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    discharge_code: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
+    date: Mapped[str] = mapped_column(String(10), index=True)
+    reason: Mapped[str] = mapped_column(String(200), default='Goals Achieved')
+    status: Mapped[str] = mapped_column(String(20), default='Finalized')
+    admin_override: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Invoice(Base):
+    __tablename__ = 'invoices'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    patient: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
+    care_plan_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    date: Mapped[str] = mapped_column(String(10), index=True)
+    total: Mapped[int] = mapped_column(BigInteger, default=0)
+    paid_amount: Mapped[int] = mapped_column(BigInteger, default=0)
+    status: Mapped[str] = mapped_column(String(20), default='Unpaid')
+    insurance_claim_no: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    insurance_status: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class InventoryItem(Base):
+    __tablename__ = 'inventory_items'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    name: Mapped[str] = mapped_column(String(200), index=True)
+    category: Mapped[str] = mapped_column(String(50))  # 'Equipment' or 'Consumable'
+    serial_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    quantity: Mapped[int] = mapped_column(Integer, default=0)
+    reorder_level: Mapped[int] = mapped_column(Integer, default=5)
+    unit_cost: Mapped[int] = mapped_column(BigInteger, default=0)
+    supplier: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    last_service: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    next_service_due: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    status: Mapped[str] = mapped_column(String(30), default='In stock')
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class UsageLog(Base):
+    __tablename__ = 'inventory_usage_logs'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    item_id: Mapped[str] = mapped_column(ForeignKey('inventory_items.id'), index=True)
+    session_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    patient_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    quantity: Mapped[int] = mapped_column(Integer, default=1)
+    used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class Exercise(Base):
+    __tablename__ = 'exercises'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    name: Mapped[str] = mapped_column(String(200), index=True)
+    body_area: Mapped[str] = mapped_column(String(100), index=True)
+    instructions: Mapped[str] = mapped_column(String(2000), default='')
+    media_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    default_sets: Mapped[int] = mapped_column(Integer, default=3)
+    default_reps: Mapped[str] = mapped_column(String(50), default='10-12')
+    data: Mapped[dict] = mapped_column(JSON, default=dict)

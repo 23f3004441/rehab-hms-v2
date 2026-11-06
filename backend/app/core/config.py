@@ -4,14 +4,16 @@ Centralizes environment variables and application constants.
 """
 from pathlib import Path
 import os
-from dotenv import load_dotenv
-
-# Automatically load .env from project root
-env_file = Path(__file__).resolve().parents[3] / ".env"
-if env_file.exists():
-    load_dotenv(env_file)
-else:
-    load_dotenv()
+try:
+    from dotenv import load_dotenv
+    # Automatically load .env from project root
+    env_file = Path(__file__).resolve().parents[3] / ".env"
+    if env_file.exists():
+        load_dotenv(env_file)
+    else:
+        load_dotenv()
+except ImportError:
+    pass
 
 
 class Settings:
