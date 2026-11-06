@@ -5353,29 +5353,6 @@ function viewAssessmentQueue() {
       </div>
     </div>
 
-    <!-- KPI Metric Cards (Clickable) -->
-    <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:18px;">
-      <div class="kpi-card ${astQueueFilter === 'Waiting' ? 'kpi-card-active' : ''}" data-action="set-ast-queue-filter" data-value="Waiting" style="cursor:pointer;">
-        <div class="kpi-label">Waiting for Intake</div>
-        <div class="kpi-value" style="color:#e11d48;">${countWaiting}</div>
-        <div class="kpi-sub">Needs clinical evaluation</div>
-      </div>
-      <div class="kpi-card ${astQueueFilter === 'Draft' ? 'kpi-card-active' : ''}" data-action="set-ast-queue-filter" data-value="Draft" style="cursor:pointer;">
-        <div class="kpi-label">Draft in Progress</div>
-        <div class="kpi-value" style="color:#d97706;">${countDraft}</div>
-        <div class="kpi-sub">Unsubmitted documentation</div>
-      </div>
-      <div class="kpi-card ${astQueueFilter === 'Pending review' ? 'kpi-card-active' : ''}" data-action="set-ast-queue-filter" data-value="Pending review" style="cursor:pointer;">
-        <div class="kpi-label">Pending Doctor Review</div>
-        <div class="kpi-value" style="color:#2563eb;">${countPending}</div>
-        <div class="kpi-sub">Awaiting physician approval</div>
-      </div>
-      <div class="kpi-card ${astQueueFilter === 'Signed' ? 'kpi-card-active' : ''}" data-action="set-ast-queue-filter" data-value="Signed" style="cursor:pointer;">
-        <div class="kpi-label">Signed & Finalized</div>
-        <div class="kpi-value" style="color:#059669;">${countSigned}</div>
-        <div class="kpi-sub">Ready for care planning</div>
-      </div>
-    </div>
 
     <!-- Filter Chips & Search Bar -->
     <div class="card" style="padding:14px 18px;margin-bottom:16px;">
