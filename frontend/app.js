@@ -381,6 +381,65 @@ function syncRegDraftFromDOM() {
   if (dobUnknown) regDraft.dob_unknown = dobUnknown.checked;
 }
 
+function handleRegDocFiles(files) {
+  if (!files || files.length === 0) return;
+  const category = document.getElementById('reg-doc-category')?.value || 'Referral letter';
+  if (!regDraft.documents) regDraft.documents = [];
+
+  let loadedCount = 0;
+  const fileList = Array.from(files).filter(f => {
+    if (f.size > 10 * 1024 * 1024) {
+      toast(`File "${f.name}" exceeds 10 MB limit.`, 'error');
+      return false;
+    }
+    return true;
+  });
+
+  if (fileList.length === 0) return;
+
+  fileList.forEach(f => {
+    const reader = new FileReader();
+    reader.onload = ev => {
+      regDraft.documents.push({
+        id: 'doc-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+        name: f.name,
+        category: category,
+        size: f.size,
+        type: f.type || 'application/octet-stream',
+        uploaded_at: new Date().toISOString(),
+        data: ev.target.result
+      });
+      loadedCount++;
+      if (loadedCount === fileList.length) {
+        toast(`${loadedCount} document(s) attached successfully!`);
+        render();
+      }
+    };
+    reader.readAsDataURL(f);
+  });
+}
+
+function handleSignatureFileUpload(file) {
+  if (!file) return;
+  if (file.size > 10 * 1024 * 1024) {
+    toast(`Signature file exceeds 10 MB limit.`, 'error');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = ev => {
+    regDraft.signature_file = {
+      name: file.name,
+      size: file.size,
+      type: file.type || 'application/octet-stream',
+      data: ev.target.result
+    };
+    regDraft.signature_image = ev.target.result;
+    render();
+    toast(`Signature file "${file.name}" uploaded successfully!`);
+  };
+  reader.readAsDataURL(file);
+}
+
 function initRegCanvas() {
   const canvas = document.getElementById('reg-sig-canvas');
   if (!canvas || canvas.dataset.initialized) return;
@@ -405,6 +464,7 @@ function initRegCanvas() {
 
   function start(e) {
     drawing = true;
+    canvas.dataset.dirty = 'true';
     const pos = getPos(e);
     ctx.beginPath();
     ctx.moveTo(pos.x, pos.y);
@@ -434,7 +494,7 @@ function initRegCanvas() {
   canvas.addEventListener('touchmove', move, { passive: false });
   window.addEventListener('touchend', stop);
 
-  if (regDraft && regDraft.signature_image) {
+  if (regDraft && regDraft.signature_image && !regDraft.signature_file && regDraft.signature_image.startsWith('data:image')) {
     const img = new Image();
     img.onload = () => { ctx.drawImage(img, 0, 0); };
     img.src = regDraft.signature_image;
@@ -2085,6 +2145,7 @@ function getDefaultRegDraft() {
     privacy_consent: false,
     reminders_opt_in: false,
     signature_image: '',
+    signature_file: null,
     photo: '',
     confirm_duplicate: false
   };
@@ -3051,52 +3112,106 @@ function viewNewRegistration() {
               </div>
 
               <!-- Document Upload Drag & Drop -->
-              <div style="margin-bottom:18px;">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                  <label style="font-size:13px;font-weight:600;">Attach Clinical Documents & Referral Letters</label>
-                  <select id="reg-doc-category" style="font-size:12px;padding:4px 8px;border-radius:6px;border:1px solid #cbd5e1;">
-                    <option value="" selected>-- Select Category --</option>
-                    <option value="Referral letter">Category: Referral letter</option>
-                    <option value="ID proof">Category: ID proof</option>
-                    <option value="X-ray or MRI">Category: X-ray or MRI</option>
-                    <option value="Old reports">Category: Old reports</option>
-                  </select>
+              <div style="margin-bottom:20px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+                  <div>
+                    <label style="font-size:13px;font-weight:600;display:block;">Attach Clinical Documents & Referral Letters</label>
+                    <span style="font-size:11.5px;color:#64748b;">Upload referral letters, discharge summaries, MRI/X-ray reports, or ID proofs.</span>
+                  </div>
+                  <div style="display:flex;gap:8px;align-items:center;">
+                    <select id="reg-doc-category" style="font-size:12px;padding:6px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;">
+                      <option value="Referral letter">Category: Referral letter</option>
+                      <option value="ID proof">Category: ID proof</option>
+                      <option value="X-ray or MRI">Category: X-ray or MRI</option>
+                      <option value="Old reports">Category: Old reports</option>
+                    </select>
+                    <button type="button" class="primary small" data-action="trigger-doc-file" style="font-size:12.5px;padding:6px 12px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                      Upload Documents
+                    </button>
+                  </div>
                 </div>
+
                 <div class="doc-dropzone" id="reg-doc-dropzone" data-action="trigger-doc-file">
                   <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2" style="margin-bottom:6px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                  <div style="font-size:13px;font-weight:600;color:#0f172a;">Drag & drop files here or click to browse</div>
-                  <div style="font-size:11.5px;color:#64748b;margin-top:2px;">PDF, JPG, PNG up to 10 MB per file</div>
-                  <input type="file" id="reg-doc-input" accept=".pdf,image/png,image/jpeg" multiple style="display:none;" data-action="reg-doc-upload">
+                  <div style="font-size:13px;font-weight:600;color:#0f172a;">Drag & drop clinical documents here or click to browse</div>
+                  <div style="font-size:11.5px;color:#64748b;margin-top:2px;">Supports PDF, DOC, DOCX, JPG, PNG (up to 10 MB per file)</div>
+                  <input type="file" id="reg-doc-input" accept=".pdf,.doc,.docx,image/png,image/jpeg,image/jpg" multiple style="display:none;">
                 </div>
 
                 <!-- Uploaded Document Items -->
                 ${(d.documents && d.documents.length > 0) ? `
                   <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px;">
                     ${d.documents.map((doc, idx) => `
-                      <div class="doc-item-row">
+                      <div class="doc-item-row" style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;">
                         <div style="display:flex;align-items:center;gap:10px;">
-                          <span style="font-size:16px;">📄</span>
+                          <span style="font-size:18px;">${doc.type?.includes('pdf') ? '📕' : doc.type?.includes('image') ? '🖼️' : '📄'}</span>
                           <div>
                             <div style="font-size:13px;font-weight:600;color:#0f172a;">${esc(doc.name)}</div>
-                            <div style="font-size:11px;color:#64748b;">${esc(doc.category)} • ${(doc.size / 1024).toFixed(1)} KB</div>
+                            <div style="font-size:11px;color:#64748b;">
+                              <span class="badge" style="font-size:10px;padding:2px 6px;margin-right:6px;background:#e0f2fe;color:#0369a1;">${esc(doc.category)}</span>
+                              ${(doc.size / 1024).toFixed(1)} KB • Attached
+                            </div>
                           </div>
                         </div>
-                        <button type="button" class="light small" data-action="reg-remove-doc" data-idx="${idx}" style="color:#ef4444;font-size:12px;padding:3px 8px;">✕ Remove</button>
+                        <button type="button" class="light small" data-action="reg-remove-doc" data-idx="${idx}" style="color:#ef4444;font-size:12px;padding:4px 10px;">✕ Remove</button>
                       </div>
                     `).join('')}
                   </div>
                 ` : ''}
               </div>
 
-              <!-- Signature Pad -->
-              <div style="margin-bottom:18px;">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                  <label style="font-size:13px;font-weight:600;">Patient / Guardian Digital Signature</label>
-                  <button type="button" class="light small" data-action="clear-sig-pad" style="font-size:11.5px;padding:3px 8px;">Clear Signature</button>
-                </div>
-                <div class="sig-canvas-wrap">
-                  <canvas id="reg-sig-canvas" class="sig-canvas" width="600" height="130"></canvas>
-                  <div style="position:absolute;bottom:6px;right:8px;font-size:11px;color:#94a3b8;pointer-events:none;">Sign with mouse or touch screen</div>
+              <!-- Digital Signature Split in 2 Equal Halves -->
+              <div style="margin-bottom:20px;">
+                <label style="font-size:13px;font-weight:600;display:block;margin-bottom:8px;">Patient / Guardian Digital Signature & Verification</label>
+                <div class="sig-split-grid">
+                  <!-- Left Half: Sign Manually Digitally -->
+                  <div class="sig-box">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                      <span style="font-size:12.5px;font-weight:600;color:#0f172a;display:flex;align-items:center;gap:6px;">
+                        <span>✍️</span> 1. Sign Manually (Touch / Stylus / Mouse)
+                      </span>
+                      <button type="button" class="light small" data-action="clear-sig-pad" style="font-size:11.5px;padding:2px 8px;">Clear</button>
+                    </div>
+                    <div class="sig-canvas-wrap">
+                      <canvas id="reg-sig-canvas" class="sig-canvas" width="450" height="125"></canvas>
+                      <div style="position:absolute;bottom:4px;right:6px;font-size:10.5px;color:#94a3b8;pointer-events:none;">Sign with mouse or touch</div>
+                    </div>
+                  </div>
+
+                  <!-- Right Half: Upload Signature File -->
+                  <div class="sig-box">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                      <span style="font-size:12.5px;font-weight:600;color:#0f172a;display:flex;align-items:center;gap:6px;">
+                        <span>📁</span> 2. Or Upload Signature File (PDF, DOC, Images)
+                      </span>
+                      ${d.signature_file ? `
+                        <button type="button" class="light small" data-action="clear-sig-file" style="font-size:11.5px;padding:2px 8px;color:#ef4444;">✕ Remove</button>
+                      ` : ''}
+                    </div>
+
+                    ${d.signature_file ? `
+                      <div style="height:125px;border:1px solid #10b981;background:#ecfdf5;border-radius:6px;padding:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">
+                        ${(d.signature_file.type && d.signature_file.type.startsWith('image/')) ? `
+                          <img src="${d.signature_file.data}" alt="Signature" style="max-height:75px;max-width:90%;object-fit:contain;margin-bottom:4px;">
+                          <div style="font-size:11.5px;font-weight:600;color:#065f46;">${esc(d.signature_file.name)}</div>
+                        ` : `
+                          <div style="font-size:28px;margin-bottom:4px;">${d.signature_file.name?.endsWith('.pdf') ? '📕' : '📄'}</div>
+                          <div style="font-size:12px;font-weight:700;color:#065f46;">${esc(d.signature_file.name)}</div>
+                          <div style="font-size:11px;color:#047857;">${(d.signature_file.size / 1024).toFixed(1)} KB • Signature Document Verified</div>
+                        `}
+                      </div>
+                    ` : `
+                      <div class="sig-dropzone" id="reg-sig-dropzone" data-action="trigger-sig-upload">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2" style="margin-bottom:4px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                        <button type="button" class="primary small" data-action="trigger-sig-upload" style="font-size:11.5px;padding:4px 10px;margin-bottom:4px;pointer-events:none;">
+                          Upload Signature File
+                        </button>
+                        <div style="font-size:11px;color:#64748b;">PDF, DOC, DOCX, JPG, PNG up to 10 MB</div>
+                        <input type="file" id="reg-sig-input" accept=".pdf,.doc,.docx,image/png,image/jpeg,image/jpg" style="display:none;">
+                      </div>
+                    `}
+                  </div>
                 </div>
               </div>
 
@@ -7945,31 +8060,30 @@ document.addEventListener('click', async e => {
       const input = document.getElementById('reg-doc-input');
       if (input) input.click();
     }
-    else if (a === 'reg-doc-upload') {
-      const files = Array.from(e.target.files || []);
-      const category = document.getElementById('reg-doc-category')?.value || 'Referral letter';
-      if (!regDraft.documents) regDraft.documents = [];
-
-      for (const f of files) {
-        if (f.size > 10 * 1024 * 1024) {
-          toast(`File ${f.name} exceeds 10 MB limit.`, 'error');
-          continue;
-        }
-        const reader = new FileReader();
-        reader.onload = ev => {
-          regDraft.documents.push({
-            id: 'doc-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
-            name: f.name,
-            category: category,
-            size: f.size,
-            type: f.type,
-            uploaded_at: new Date().toISOString(),
-            data: ev.target.result
-          });
-          render();
-        };
-        reader.readAsDataURL(f);
+    else if (a === 'trigger-sig-upload') {
+      const input = document.getElementById('reg-sig-input');
+      if (input) input.click();
+    }
+    else if (a === 'clear-sig-pad') {
+      const cv = document.getElementById('reg-sig-canvas');
+      if (cv) {
+        const ctx = cv.getContext('2d');
+        ctx.clearRect(0, 0, cv.width, cv.height);
+        delete cv.dataset.dirty;
       }
+      if (!regDraft.signature_file) {
+        regDraft.signature_image = '';
+      }
+      toast('Manual signature canvas cleared');
+    }
+    else if (a === 'clear-sig-file') {
+      regDraft.signature_file = null;
+      const cv = document.getElementById('reg-sig-canvas');
+      if (!cv || !cv.dataset.dirty) {
+        regDraft.signature_image = '';
+      }
+      render();
+      toast('Uploaded signature file removed');
     }
     else if (a === 'reg-remove-doc') {
       const idx = parseInt(b.dataset.idx, 10);
@@ -7977,14 +8091,6 @@ document.addEventListener('click', async e => {
         regDraft.documents.splice(idx, 1);
         render();
       }
-    }
-    else if (a === 'clear-sig-pad') {
-      const cv = document.getElementById('reg-sig-canvas');
-      if (cv) {
-        const ctx = cv.getContext('2d');
-        ctx.clearRect(0, 0, cv.width, cv.height);
-      }
-      regDraft.signature_image = '';
     }
     else if (a === 'reg-dismiss-dup') {
       dupOverride = true;
@@ -8068,10 +8174,12 @@ document.addEventListener('click', async e => {
         return;
       }
 
-      // Collect signature from canvas if present
+      // Collect signature from canvas if present or from uploaded file
       const cv = document.getElementById('reg-sig-canvas');
-      if (cv && !regDraft.signature_image) {
+      if (cv && cv.dataset.dirty) {
         regDraft.signature_image = cv.toDataURL();
+      } else if (regDraft.signature_file) {
+        regDraft.signature_image = regDraft.signature_file.data || regDraft.signature_file.name;
       }
 
       const payload = {
@@ -11500,6 +11608,49 @@ document.addEventListener('change', e => {
     s.currentUserRole = (s.roles || []).find(r => r.id === newRole) || { id: newRole, name: roleLabels[newRole] || newRole };
     toast('Switched view to ' + (roleLabels[newRole] || newRole));
     render();
+  }
+  if (e.target.id === 'reg-doc-input') {
+    handleRegDocFiles(e.target.files);
+    e.target.value = '';
+  }
+  if (e.target.id === 'reg-sig-input') {
+    const file = e.target.files?.[0];
+    if (file) handleSignatureFileUpload(file);
+    e.target.value = '';
+  }
+});
+
+// Drag & drop support for Clinical Documents and Signature File
+document.addEventListener('dragover', e => {
+  const zone = e.target.closest('#reg-doc-dropzone, #reg-sig-dropzone');
+  if (zone) {
+    e.preventDefault();
+    zone.classList.add('dragover');
+  }
+});
+
+document.addEventListener('dragleave', e => {
+  const zone = e.target.closest('#reg-doc-dropzone, #reg-sig-dropzone');
+  if (zone) {
+    zone.classList.remove('dragover');
+  }
+});
+
+document.addEventListener('drop', e => {
+  const docZone = e.target.closest('#reg-doc-dropzone');
+  if (docZone) {
+    e.preventDefault();
+    docZone.classList.remove('dragover');
+    const files = e.dataTransfer?.files;
+    if (files && files.length > 0) handleRegDocFiles(files);
+    return;
+  }
+  const sigZone = e.target.closest('#reg-sig-dropzone');
+  if (sigZone) {
+    e.preventDefault();
+    sigZone.classList.remove('dragover');
+    const files = e.dataTransfer?.files;
+    if (files && files.length > 0) handleSignatureFileUpload(files[0]);
   }
 });
 
