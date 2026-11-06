@@ -649,10 +649,6 @@ function render() {
       <header>
         <div class="header-centre-name">${esc(s?.settings?.name || 'Restore Rehabilitation Centre')}</div>
         <div class="header-right">
-          <button type="button" class="header-notif" title="Notifications" data-action="notifications">
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-            <span class="notif-dot"></span>
-          </button>
           <div class="header-user-wrapper">
             <button type="button" class="header-user-btn ${userMenuOpen ? 'active' : ''}" data-action="toggle-user-menu" id="header-user-btn" aria-expanded="${userMenuOpen ? 'true' : 'false'}" aria-haspopup="true">
               <div class="user-avatar">${esc(userInitials)}</div>
