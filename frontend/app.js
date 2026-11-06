@@ -7378,10 +7378,11 @@ document.addEventListener('click', async e => {
         const astObj = (s?.assessments || []).find(x => x.id === astId);
         if (astObj) {
           const payload = {
+            assessment_id: astId,
             patient: astObj.patient,
-            history: astObj.history,
-            baseline: astObj.baseline,
-            pain: astObj.pain,
+            history: astObj.history || '',
+            baseline: astObj.baseline || '',
+            pain: astObj.pain !== undefined ? astObj.pain : 4,
             diagnosis: astObj.diagnosis || 'Rehab protocol',
             fee: 0,
             status: 'Signed',
@@ -7408,9 +7409,10 @@ document.addEventListener('click', async e => {
           const astObj = (s?.assessments || []).find(x => x.id === astId);
           if (astObj) {
             await transact('assessment', {
+              assessment_id: astId,
               patient: astObj.patient,
-              history: astObj.history,
-              baseline: astObj.baseline,
+              history: astObj.history || '',
+              baseline: astObj.baseline || '',
               status: 'Draft',
               doctor_action: 'return',
               review_comments: comments
