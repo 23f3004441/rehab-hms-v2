@@ -8624,35 +8624,18 @@ document.addEventListener('click', async e => {
       modal('Mark Enquiry as Lost', `
         <div class="wide" style="padding:4px 0 8px;">
           <label style="font-size:12.5px;font-weight:600;display:block;margin-bottom:6px;">Select Reason for Lost Lead *</label>
-          <select id="lost-reason-select" style="width:100%;padding:8px;border-radius:6px;border:1px solid #cbd5e1;margin-bottom:12px;">
+          <select name="lost_reason" id="lost-reason-select" required style="width:100%;padding:8px 12px;border-radius:6px;border:1px solid #cbd5e1;margin-bottom:12px;font-size:13px;">
             <option value="" selected>-- Select Reason --</option>
-            <option value="Distance / Location">Distance / Location too far</option>
-            <option value="Fees / Pricing">Fees / Budget constraints</option>
+            <option value="Distance / Location too far">Distance / Location too far</option>
+            <option value="Fees / Budget constraints">Fees / Budget constraints</option>
             <option value="Went to Competitor / Other Clinic">Went to Competitor / Other Clinic</option>
             <option value="No response after 3 follow-ups">No response after 3 follow-ups</option>
             <option value="Condition resolved / Postponed">Condition resolved / Postponed</option>
             <option value="Other">Other</option>
           </select>
+          <input type="hidden" name="stage" value="Lost">
         </div>
-      `, '', {}, 'Confirm Mark as Lost', 'danger-solid');
-      const dlg = document.getElementById('dialog');
-      const submitBtn = dlg?.querySelector('.btn-modal-submit');
-      if (submitBtn) {
-        submitBtn.onclick = async () => {
-          const reason = document.getElementById('lost-reason-select')?.value;
-          if (!reason) {
-            toast('Please select a reason for marking enquiry as lost.', 'error');
-            return;
-          }
-          dlg.close();
-          try {
-            await transact('enquiryStage', { patient: enqId, stage: 'Lost', lost_reason: reason });
-            toast('Enquiry lead marked as Lost.');
-          } catch (err) {
-            toast(err.message, 'error');
-          }
-        };
-      }
+      `, 'enquiryStage', { patient: enqId, stage: 'Lost' }, 'Confirm Mark as Lost', 'danger-solid');
     }
     else if (a === 'set-profile-sub-tab') {
       profileSubTab = v;
@@ -10233,6 +10216,9 @@ document.addEventListener('submit', async e => {
       } else if (data.care_setting === 'Home') {
         setTimeout(() => { const b = document.querySelector('[data-action="open-schedule-home-visit"]'); if (b) b.click(); }, 500);
       }
+    }
+    else if (form.dataset.form === 'enquiryStage') {
+      toast(data.stage === 'Lost' ? 'Enquiry lead marked as Lost.' : `Enquiry moved to ${data.stage}.`);
     }
     else toast('Saved to database');
   } catch (err) {
