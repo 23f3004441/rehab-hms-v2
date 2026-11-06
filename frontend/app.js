@@ -2133,7 +2133,7 @@ function getDefaultRegDraft() {
     insurance_tpa: '',
     corporate_company: '',
     corporate_employee_id: '',
-    registration_fee: 500,
+    registration_fee: '',
     payment_option: '',
     payment_mode: '',
     concern: '',
@@ -2249,7 +2249,8 @@ function getRegValidationState(d) {
 function viewRegistrationSuccess(p) {
   const pData = p.data || {};
   const patientCode = pData.patient_id || p.id.slice(0, 8);
-  const therapistList = (s?.users || []).filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
+  const staffList = s?.staff || s?.users || [];
+  const therapistList = staffList.filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
   const preferredTherapistName = pData.preferred_therapist ? (therapistList.find(t => t.id === pData.preferred_therapist)?.name || pData.preferred_therapist) : 'Any Available Physiotherapist';
 
   // Medical flags for carried to profile
@@ -2457,7 +2458,8 @@ function viewNewRegistration() {
 
   const d = regDraft;
   const val = getRegValidationState(d);
-  const therapists = (s?.users || []).filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
+  const staffList = s?.staff || s?.users || [];
+  const therapists = staffList.filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
 
   // Debounced duplicate detection
   const pts = s?.patients || [];
@@ -2708,7 +2710,7 @@ function viewNewRegistration() {
 
                 <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">City</label>
-                  <input type="text" id="reg-city" name="city" value="${esc(d.city || 'Hyderabad')}" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
+                  <input type="text" id="reg-city" name="city" value="${esc(d.city || '')}" placeholder="City" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
                 </div>
 
                 <div>
@@ -3032,7 +3034,7 @@ function viewNewRegistration() {
               <div style="display:grid;grid-template-columns:180px 1fr;gap:16px;align-items:center;background:#f8fafc;padding:14px 16px;border-radius:8px;border:1px solid #e2e8f0;">
                 <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:4px;">Registration Fee (₹)</label>
-                  <input type="number" id="reg-fee" name="registration_fee" value="${d.registration_fee || 500}" min="0" step="50" style="width:100%;padding:8px 12px;border-radius:6px;border:1px solid #cbd5e1;font-weight:700;">
+                  <input type="number" id="reg-fee" name="registration_fee" value="${d.registration_fee !== undefined && d.registration_fee !== null ? d.registration_fee : ''}" min="0" step="50" placeholder="0" style="width:100%;padding:8px 12px;border-radius:6px;border:1px solid #cbd5e1;font-weight:700;">
                 </div>
                 <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:6px;">Payment Option</label>
@@ -7180,12 +7182,13 @@ function modal(title, body, form = '', extra = {}, submitLabel = 'Save record', 
 }
 
 async function transact(action, data, key) {
-  await api('/actions/' + action, {
+  const result = await api('/actions/' + action, {
     method: 'POST',
     headers: { 'Idempotency-Key': key || requestKey() },
     body: JSON.stringify(data)
   });
   await refresh();
+  return result;
 }
 
 function toast(t) {
@@ -8474,10 +8477,10 @@ document.addEventListener('click', async e => {
         dupOverride = false;
         await refresh();
 
-        const createdPatient = (s?.patients || []).find(p => p.id === resp.id) || resp;
+        const createdPatient = (s?.patients || []).find(p => (resp && p.id === resp.id) || p.phone === payload.phone) || resp || payload;
 
         if (isBooking) {
-          selected = createdPatient.id;
+          selected = createdPatient.id || resp?.id;
           scheduleDate = payload.preferred_date || C.today();
           page = 'Scheduling';
           render();
@@ -8515,7 +8518,8 @@ document.addEventListener('click', async e => {
       const pid = b.dataset.patient;
       const p = (s?.patients || []).find(pt => pt.id === pid) || regSuccessPatient;
       const pData = p.data || {};
-      const therapistList = (s?.users || []).filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
+      const staffList = s?.staff || s?.users || [];
+      const therapistList = staffList.filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
       const assignedTherapist = pData.preferred_therapist || therapistList[0]?.id || user.id;
 
       try {
