@@ -2557,10 +2557,10 @@ function viewNewRegistration() {
             <div id="sec-patient-details" class="card" style="padding:22px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;border-bottom:1px solid #f1f5f9;padding-bottom:12px;">
                 <div style="display:flex;align-items:center;gap:8px;">
-                  <span style="width:24px;height:24px;border-radius:50%;background:${val.sec1Filled ? '#10b981' : '#e2e8f0'};color:${val.sec1Filled ? '#fff' : '#475569'};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">
-                    ${val.sec1Filled ? '✓' : '1'}
-                  </span>
-                  <h3 style="margin:0;font-size:16px;color:#0f172a;">Section 1: Patient Details</h3>
+                  ${val.sec1Filled ? `
+                    <span style="width:22px;height:22px;border-radius:50%;background:#10b981;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">✓</span>
+                  ` : ''}
+                  <h3 style="margin:0;font-size:16px;color:#0f172a;">Patient Details</h3>
                 </div>
                 <span style="font-size:12px;color:#64748b;">* Required fields</span>
               </div>
@@ -2722,10 +2722,10 @@ function viewNewRegistration() {
             <div id="sec-caregiver-referral" class="card" style="padding:22px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;border-bottom:1px solid #f1f5f9;padding-bottom:12px;">
                 <div style="display:flex;align-items:center;gap:8px;">
-                  <span style="width:24px;height:24px;border-radius:50%;background:${val.sec2Filled ? '#10b981' : '#e2e8f0'};color:${val.sec2Filled ? '#fff' : '#475569'};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">
-                    ${val.sec2Filled ? '✓' : '2'}
-                  </span>
-                  <h3 style="margin:0;font-size:16px;color:#0f172a;">Section 2: Caregiver & Referral</h3>
+                  ${val.sec2Filled ? `
+                    <span style="width:22px;height:22px;border-radius:50%;background:#10b981;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">✓</span>
+                  ` : ''}
+                  <h3 style="margin:0;font-size:16px;color:#0f172a;">Caregiver & Referral</h3>
                 </div>
               </div>
 
@@ -2855,10 +2855,10 @@ function viewNewRegistration() {
             <div id="sec-medical-screening" class="card" style="padding:22px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;border-bottom:1px solid #f1f5f9;padding-bottom:12px;">
                 <div style="display:flex;align-items:center;gap:8px;">
-                  <span style="width:24px;height:24px;border-radius:50%;background:${val.sec3Filled ? '#10b981' : '#e2e8f0'};color:${val.sec3Filled ? '#fff' : '#475569'};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">
-                    ${val.sec3Filled ? '✓' : '3'}
-                  </span>
-                  <h3 style="margin:0;font-size:16px;color:#0f172a;">Section 3: Medical Screening</h3>
+                  ${val.sec3Filled ? `
+                    <span style="width:22px;height:22px;border-radius:50%;background:#10b981;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">✓</span>
+                  ` : ''}
+                  <h3 style="margin:0;font-size:16px;color:#0f172a;">Medical Screening</h3>
                 </div>
                 <span class="badge" style="background:#f1f5f9;color:#475569;font-weight:500;">All Optional</span>
               </div>
@@ -2971,10 +2971,10 @@ function viewNewRegistration() {
             <div id="sec-payer" class="card" style="padding:22px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;border-bottom:1px solid #f1f5f9;padding-bottom:12px;">
                 <div style="display:flex;align-items:center;gap:8px;">
-                  <span style="width:24px;height:24px;border-radius:50%;background:${val.sec4Filled ? '#10b981' : '#e2e8f0'};color:${val.sec4Filled ? '#fff' : '#475569'};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">
-                    ${val.sec4Filled ? '✓' : '4'}
-                  </span>
-                  <h3 style="margin:0;font-size:16px;color:#0f172a;">Section 4: Payer & Registration Fee</h3>
+                  ${val.sec4Filled ? `
+                    <span style="width:22px;height:22px;border-radius:50%;background:#10b981;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">✓</span>
+                  ` : ''}
+                  <h3 style="margin:0;font-size:16px;color:#0f172a;">Payer & Registration Fee</h3>
                 </div>
               </div>
 
@@ -3062,10 +3062,10 @@ function viewNewRegistration() {
             <div id="sec-concern-consent" class="card" style="padding:22px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;border-bottom:1px solid #f1f5f9;padding-bottom:12px;">
                 <div style="display:flex;align-items:center;gap:8px;">
-                  <span style="width:24px;height:24px;border-radius:50%;background:${val.sec5Filled ? '#10b981' : '#e2e8f0'};color:${val.sec5Filled ? '#fff' : '#475569'};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">
-                    ${val.sec5Filled ? '✓' : '5'}
-                  </span>
-                  <h3 style="margin:0;font-size:16px;color:#0f172a;">Section 5: Concern, Documents & Consent</h3>
+                  ${val.sec5Filled ? `
+                    <span style="width:22px;height:22px;border-radius:50%;background:#10b981;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">✓</span>
+                  ` : ''}
+                  <h3 style="margin:0;font-size:16px;color:#0f172a;">Concern, Documents & Consent</h3>
                 </div>
                 <span style="font-size:12px;color:#64748b;">* Required fields</span>
               </div>
