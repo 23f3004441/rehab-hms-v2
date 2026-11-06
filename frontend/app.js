@@ -349,11 +349,11 @@ function btn(label, action, value = '', cls = '') {
     'unassign-patient': ['clinical_lead'],
     'assign-ward': ['admin'],
     'unassign-ward': ['admin'],
-    'nursing-obs': ['nurse', 'clinical_lead'],
-    'nursing-task-create': ['nurse'],
-    'nursing-task-complete': ['nurse'],
-    'shift-handover-create': ['nurse'],
-    'shift-handover-ack': ['nurse'],
+    'nursing-obs': ['nurse', 'clinical_lead', 'admin'],
+    'nursing-task-create': ['nurse', 'admin'],
+    'nursing-task-complete': ['nurse', 'admin'],
+    'shift-handover-create': ['nurse', 'admin'],
+    'shift-handover-ack': ['nurse', 'admin'],
     audit: ['admin'],
     settings: ['admin'],
     'change-password': ['admin', 'reception', 'clinical_lead', 'therapist', 'nurse', 'accounts']
@@ -2123,20 +2123,20 @@ function getDefaultRegDraft() {
     referral_source: '',
     referring_doctor: '',
     referral_center: '',
-    care_setting: '',
-    priority: '',
+    care_setting: 'Outpatient',
+    priority: 'Routine',
     known_conditions: [],
     allergies: '',
     current_medications: '',
     past_surgeries: '',
-    mobility_aid: '',
+    mobility_aid: 'None',
     safety_recent_fall: false,
     safety_numbness_weakness: false,
     safety_weight_loss: false,
     safety_fever: false,
     safety_pregnant: false,
     pain_score: 0,
-    payer_type: '',
+    payer_type: 'Self-pay',
     insurance_provider: '',
     insurance_policy_number: '',
     insurance_validity: '',
@@ -2144,7 +2144,7 @@ function getDefaultRegDraft() {
     corporate_company: '',
     corporate_employee_id: '',
     registration_fee: '',
-    payment_option: '',
+    payment_option: 'Pay at billing',
     payment_mode: '',
     concern: '',
     preferred_date: C.today(),
@@ -6928,26 +6928,6 @@ function viewWardInpatients() {
   `;
 }
 
-// 9. Billing Screen
-function viewBills() {
-  if (!s?.patients?.length) return empty('No patients registered.');
-  const charges = (s?.charges || []).filter(c => c.patient === selected);
-  const payments = (s?.payments || []).filter(p => p.patient === selected);
-  return `
-    <div class="toolbar">
-      ${patientPicker()}
-      ${btn('+ Receive Payment', 'payment', '', 'primary')}
-      ${btn('Print Statement', 'print-statement', '', '')}
-    </div>
-    ${patientHeader()}
-    <div class="stat-grid-5" style="grid-template-columns: repeat(3, 1fr); margin-bottom: 20px;">
-      <div class="stat-card-modern"><div class="stat-icon-circle blue">₹</div><div class="stat-content"><span>Charges</span><strong>${money(sum(charges))}</strong></div></div>
-      <div class="stat-card-modern"><div class="stat-icon-circle green">₹</div><div class="stat-content"><span>Receipts</span><strong>${money(sum(payments))}</strong></div></div>
-      <div class="stat-card-modern"><div class="stat-icon-circle purple">₹</div><div class="stat-content"><span>Balance</span><strong>${money(C.balance(s, selected))}</strong></div></div>
-    </div>
-  `;
-}
-
 // 10. Reports Screen
 
 // --- REPORTS & ANALYTICS MODULE (Footfall, Outcomes, Revenue) ---
@@ -8510,6 +8490,11 @@ document.addEventListener('click', async e => {
 
       const payload = {
         ...regDraft,
+        care_setting: regDraft.care_setting || 'Outpatient',
+        priority: regDraft.priority || 'Routine',
+        mobility_aid: regDraft.mobility_aid || 'None',
+        payer_type: regDraft.payer_type || 'Self-pay',
+        payment_option: regDraft.payment_option || 'Pay at billing',
         status: 'Active',
         is_enquiry: false,
         age: parseInt(regDraft.age, 10) || 0,

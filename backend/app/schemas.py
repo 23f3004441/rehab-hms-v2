@@ -49,6 +49,21 @@ def clean_person_name(v):
 def blank_to_none(v):
     return None if v == '' else v
 
+def blank_to_outpatient(v):
+    return 'Outpatient' if not v else v
+
+def blank_to_routine(v):
+    return 'Routine' if not v else v
+
+def blank_to_none_aid(v):
+    return 'None' if not v else v
+
+def blank_to_self_pay(v):
+    return 'Self-pay' if not v else v
+
+def blank_to_pay_at_billing(v):
+    return 'Pay at billing' if not v else v
+
 def age_from_dob(dob: date) -> int:
     today_ = date.today()
     if dob > today_:
@@ -135,6 +150,11 @@ class PatientInput(Input):
 
     _name = field_validator('name', mode='after')(clean_person_name)
     _blank_dates = field_validator('dob', 'referral_date', 'preferred_date', mode='before')(blank_to_none)
+    _care_setting = field_validator('care_setting', mode='before')(blank_to_outpatient)
+    _priority = field_validator('priority', mode='before')(blank_to_routine)
+    _aid = field_validator('mobility_aid', mode='before')(blank_to_none_aid)
+    _payer = field_validator('payer_type', mode='before')(blank_to_self_pay)
+    _pay_opt = field_validator('payment_option', mode='before')(blank_to_pay_at_billing)
 
     @model_validator(mode='after')
     def consistent(self):

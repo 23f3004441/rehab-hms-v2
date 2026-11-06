@@ -72,6 +72,7 @@ def execute_command(action: str, body: dict, request: Request, db: Session = Dep
     try:
         payload = SCHEMAS[action].model_validate(body)
     except ValidationError as exc:
+        print(f"[ACTION VALIDATION ERROR {action}]:", exc.errors())
         raise HTTPException(422, "; ".join(
             (".".join(map(str, e["loc"])) + ": " if e["loc"] else "") + e["msg"].removeprefix("Value error, ")
             for e in exc.errors()
