@@ -18,7 +18,7 @@ let s = null, user = null, csrf = '', page = 'Dashboard', selected = '', search 
   openNavGroups = {},
   usersRolesTab = 'users', selectedRoleConfigId = 'therapist', userSearch = '', localRoleDraft = null, userMenuOpen = false, userRoleFilter = 'All', schedView = 'daily',
   enquiryStageFilter = 'All', regStep = 1, dirQuickFilter = 'All', dirTherapistFilter = 'All',
-  dirPageSize = 10, dirPageNum = 1, profileSubTab = 'Overview', enquiryDraft = null, regDraft = {}, regDraftSavedTime = null, regSuccessPatient = null, dupOverride = false, dupSearchQuery = '',
+  dirPageSize = 10, dirPageNum = 1, profileSubTab = 'Overview', enquiryDraft = null, regDraft = {}, regDraftSavedTime = null, regSuccessPatient = null, dupOverride = false, dupSearchQuery = '', activeRegSection = '',
   liveQueueTab = 'All', carePlanFilter = 'All', therapySessionFilter = 'All',
   homeVisitFilter = 'All', billingTab = 'invoices', inventoryFilter = 'All',
   astQueueFilter = 'All', astQueueSearch = '', astActiveTab = 'history',
@@ -2058,7 +2058,7 @@ function getDefaultRegDraft() {
     safety_fever: false,
     safety_pregnant: false,
     pain_score: 0,
-    payer_type: 'Self-pay',
+    payer_type: '',
     insurance_provider: '',
     insurance_policy_number: '',
     insurance_validity: '',
@@ -2066,16 +2066,16 @@ function getDefaultRegDraft() {
     corporate_company: '',
     corporate_employee_id: '',
     registration_fee: 500,
-    payment_option: 'Pay at billing',
+    payment_option: '',
     payment_mode: '',
     concern: '',
     preferred_date: C.today(),
     preferred_time: '',
     preferred_therapist: '',
     documents: [],
-    treatment_consent: true,
-    privacy_consent: true,
-    reminders_opt_in: true,
+    treatment_consent: false,
+    privacy_consent: false,
+    reminders_opt_in: false,
     signature_image: '',
     photo: '',
     confirm_duplicate: false
@@ -2143,6 +2143,13 @@ function getRegValidationState(d) {
 
   const sec5Valid = hasConcern && hasTreatConsent && hasPrivConsent;
 
+  // Filled states: only true when user actually filled / chose data in that section
+  const sec1Filled = sec1Valid;
+  const sec2Filled = sec2Valid && !!d.referral_source;
+  const sec3Filled = !!((d.known_conditions && d.known_conditions.length > 0) || d.safety_recent_fall || d.safety_numbness_weakness || d.safety_pregnant || (d.allergies && d.allergies.trim()) || (d.pain_score && Number(d.pain_score) > 0));
+  const sec4Filled = !!(d.payer_type || d.payment_option);
+  const sec5Filled = sec5Valid;
+
   const totalRequired = isMinor ? 9 : 8;
   const completedRequired = (hasName ? 1 : 0) + (hasAge && hasDob ? 1 : 0) + (hasSex ? 1 : 0) + (hasPhone ? 1 : 0) + (hasRefSource ? 1 : 0) + (isMinor ? (sec2CaregiverValid ? 1 : 0) : 0) + (hasConcern ? 1 : 0) + (hasTreatConsent ? 1 : 0) + (hasPrivConsent ? 1 : 0);
 
@@ -2155,6 +2162,11 @@ function getRegValidationState(d) {
     sec3Valid,
     sec4Valid,
     sec5Valid,
+    sec1Filled,
+    sec2Filled,
+    sec3Filled,
+    sec4Filled,
+    sec5Filled,
     isMinor,
     missing,
     completedRequired,
@@ -2436,20 +2448,20 @@ function viewNewRegistration() {
 
       <!-- Section Navigation Chips Bar (Sticky) -->
       <div class="reg-section-chips-bar">
-        <button type="button" class="reg-chip ${val.sec1Valid ? 'valid' : ''}" data-action="reg-chip-jump" data-target="sec-patient-details">
-          ${val.sec1Valid ? '✓' : '1'} Patient details
+        <button type="button" class="reg-chip ${val.sec1Filled ? 'filled' : ''} ${activeRegSection === 'sec-patient-details' ? 'selected' : ''}" data-action="reg-chip-jump" data-target="sec-patient-details">
+          ${val.sec1Filled ? '✓' : '1'} Patient details
         </button>
-        <button type="button" class="reg-chip ${val.sec2Valid ? 'valid' : ''}" data-action="reg-chip-jump" data-target="sec-caregiver-referral">
-          ${val.sec2Valid ? '✓' : '2'} Caregiver & referral
+        <button type="button" class="reg-chip ${val.sec2Filled ? 'filled' : ''} ${activeRegSection === 'sec-caregiver-referral' ? 'selected' : ''}" data-action="reg-chip-jump" data-target="sec-caregiver-referral">
+          ${val.sec2Filled ? '✓' : '2'} Caregiver & referral
         </button>
-        <button type="button" class="reg-chip valid" data-action="reg-chip-jump" data-target="sec-medical-screening">
-          ✓ 3 Medical screening
+        <button type="button" class="reg-chip ${val.sec3Filled ? 'filled' : ''} ${activeRegSection === 'sec-medical-screening' ? 'selected' : ''}" data-action="reg-chip-jump" data-target="sec-medical-screening">
+          ${val.sec3Filled ? '✓' : '3'} Medical screening
         </button>
-        <button type="button" class="reg-chip valid" data-action="reg-chip-jump" data-target="sec-payer">
-          ✓ 4 Payer
+        <button type="button" class="reg-chip ${val.sec4Filled ? 'filled' : ''} ${activeRegSection === 'sec-payer' ? 'selected' : ''}" data-action="reg-chip-jump" data-target="sec-payer">
+          ${val.sec4Filled ? '✓' : '4'} Payer
         </button>
-        <button type="button" class="reg-chip ${val.sec5Valid ? 'valid' : ''}" data-action="reg-chip-jump" data-target="sec-concern-consent">
-          ${val.sec5Valid ? '✓' : '5'} Concern & consent
+        <button type="button" class="reg-chip ${val.sec5Filled ? 'filled' : ''} ${activeRegSection === 'sec-concern-consent' ? 'selected' : ''}" data-action="reg-chip-jump" data-target="sec-concern-consent">
+          ${val.sec5Filled ? '✓' : '5'} Concern & consent
         </button>
       </div>
 
@@ -2486,8 +2498,8 @@ function viewNewRegistration() {
             <div id="sec-patient-details" class="card" style="padding:22px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;border-bottom:1px solid #f1f5f9;padding-bottom:12px;">
                 <div style="display:flex;align-items:center;gap:8px;">
-                  <span style="width:24px;height:24px;border-radius:50%;background:${val.sec1Valid ? '#10b981' : '#0d9488'};color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">
-                    ${val.sec1Valid ? '✓' : '1'}
+                  <span style="width:24px;height:24px;border-radius:50%;background:${val.sec1Filled ? '#10b981' : '#e2e8f0'};color:${val.sec1Filled ? '#fff' : '#475569'};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">
+                    ${val.sec1Filled ? '✓' : '1'}
                   </span>
                   <h3 style="margin:0;font-size:16px;color:#0f172a;">Section 1: Patient Details</h3>
                 </div>
@@ -2651,8 +2663,8 @@ function viewNewRegistration() {
             <div id="sec-caregiver-referral" class="card" style="padding:22px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;border-bottom:1px solid #f1f5f9;padding-bottom:12px;">
                 <div style="display:flex;align-items:center;gap:8px;">
-                  <span style="width:24px;height:24px;border-radius:50%;background:${val.sec2Valid ? '#10b981' : '#0d9488'};color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">
-                    ${val.sec2Valid ? '✓' : '2'}
+                  <span style="width:24px;height:24px;border-radius:50%;background:${val.sec2Filled ? '#10b981' : '#e2e8f0'};color:${val.sec2Filled ? '#fff' : '#475569'};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">
+                    ${val.sec2Filled ? '✓' : '2'}
                   </span>
                   <h3 style="margin:0;font-size:16px;color:#0f172a;">Section 2: Caregiver & Referral</h3>
                 </div>
@@ -2784,8 +2796,8 @@ function viewNewRegistration() {
             <div id="sec-medical-screening" class="card" style="padding:22px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;border-bottom:1px solid #f1f5f9;padding-bottom:12px;">
                 <div style="display:flex;align-items:center;gap:8px;">
-                  <span style="width:24px;height:24px;border-radius:50%;background:#10b981;color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">
-                    ✓
+                  <span style="width:24px;height:24px;border-radius:50%;background:${val.sec3Filled ? '#10b981' : '#e2e8f0'};color:${val.sec3Filled ? '#fff' : '#475569'};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">
+                    ${val.sec3Filled ? '✓' : '3'}
                   </span>
                   <h3 style="margin:0;font-size:16px;color:#0f172a;">Section 3: Medical Screening</h3>
                 </div>
@@ -2900,8 +2912,8 @@ function viewNewRegistration() {
             <div id="sec-payer" class="card" style="padding:22px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;border-bottom:1px solid #f1f5f9;padding-bottom:12px;">
                 <div style="display:flex;align-items:center;gap:8px;">
-                  <span style="width:24px;height:24px;border-radius:50%;background:#10b981;color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">
-                    ✓
+                  <span style="width:24px;height:24px;border-radius:50%;background:${val.sec4Filled ? '#10b981' : '#e2e8f0'};color:${val.sec4Filled ? '#fff' : '#475569'};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">
+                    ${val.sec4Filled ? '✓' : '4'}
                   </span>
                   <h3 style="margin:0;font-size:16px;color:#0f172a;">Section 4: Payer & Registration Fee</h3>
                 </div>
@@ -2991,8 +3003,8 @@ function viewNewRegistration() {
             <div id="sec-concern-consent" class="card" style="padding:22px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;border-bottom:1px solid #f1f5f9;padding-bottom:12px;">
                 <div style="display:flex;align-items:center;gap:8px;">
-                  <span style="width:24px;height:24px;border-radius:50%;background:${val.sec5Valid ? '#10b981' : '#0d9488'};color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">
-                    ${val.sec5Valid ? '✓' : '5'}
+                  <span style="width:24px;height:24px;border-radius:50%;background:${val.sec5Filled ? '#10b981' : '#e2e8f0'};color:${val.sec5Filled ? '#fff' : '#475569'};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">
+                    ${val.sec5Filled ? '✓' : '5'}
                   </span>
                   <h3 style="margin:0;font-size:16px;color:#0f172a;">Section 5: Concern, Documents & Consent</h3>
                 </div>
@@ -7779,6 +7791,9 @@ document.addEventListener('click', async e => {
     }
     else if (a === 'reg-chip-jump') {
       const targetId = b.dataset.target || v;
+      activeRegSection = targetId;
+      document.querySelectorAll('.reg-chip').forEach(c => c.classList.remove('selected'));
+      b.classList.add('selected');
       const el = document.getElementById(targetId);
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
