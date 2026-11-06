@@ -222,13 +222,22 @@ async function api(path, options = {}) {
       ...options.headers
     }
   });
-  const data = await response.json();
+  let data;
+  const rawText = await response.text();
+  try {
+    data = JSON.parse(rawText);
+  } catch (err) {
+    if (!response.ok) {
+      throw Error(rawText || response.statusText || 'Server error (' + response.status + ')');
+    }
+    data = {};
+  }
   if (!response.ok) {
     if (response.status === 401) {
       user = null;
       loginScreen();
     }
-    throw Error(typeof data.detail === 'string' ? data.detail : 'Please check the entered information.');
+    throw Error(typeof data?.detail === 'string' ? data.detail : 'Please check the entered information.');
   }
   return data;
 }
@@ -2470,13 +2479,10 @@ function viewNewRegistration() {
         </div>
       ` : ''}
 
-      <!-- Main Form Grid (2 Columns: Form on Left, Sticky Summary on Right) -->
+      <!-- Main Form -->
       <form id="single-page-reg-form" onsubmit="return false;">
-        <div class="reg-main-grid">
-          <!-- LEFT COLUMN: SECTIONS 1 TO 5 -->
-          <div style="display:flex;flex-direction:column;gap:20px;">
-            
-            <!-- SECTION 1: PATIENT DETAILS -->
+        <div class="reg-main-grid" style="display:flex;flex-direction:column;gap:20px;">
+          <!-- SECTION 1: PATIENT DETAILS -->
             <div id="sec-patient-details" class="card" style="padding:22px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;border-bottom:1px solid #f1f5f9;padding-bottom:12px;">
                 <div style="display:flex;align-items:center;gap:8px;">
@@ -3107,88 +3113,6 @@ function viewNewRegistration() {
               </div>
             </div>
 
-          </div>
-
-          <!-- RIGHT COLUMN: STICKY REGISTRATION SUMMARY -->
-          <div class="reg-summary-sticky">
-            <div class="card" style="padding:18px;">
-              <h4 style="margin:0 0 10px;font-size:14px;color:#0f172a;">Registration Readiness</h4>
-              
-              <!-- Progress Completion Bar -->
-              <div style="margin-bottom:12px;">
-                <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
-                  <span style="font-weight:600;color:#0f766e;">${val.completedRequired} of ${val.totalRequired} required fields</span>
-                  <span style="font-weight:700;color:#0d9488;">${val.percentage}%</span>
-                </div>
-                <div style="width:100%;height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;">
-                  <div style="width:${val.percentage}%;height:100%;background:${val.percentage === 100 ? '#10b981' : '#0d9488'};transition:width 0.3s ease;"></div>
-                </div>
-              </div>
-
-              <!-- Missing Fields Alert List -->
-              ${val.missing.length > 0 ? `
-                <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:10px 12px;margin-bottom:14px;">
-                  <div style="font-size:11.5px;font-weight:700;color:#92400e;margin-bottom:4px;">Remaining to Complete:</div>
-                  <ul style="margin:0;padding-left:16px;font-size:11.5px;color:#b45309;line-height:1.5;">
-                    ${val.missing.slice(0, 5).map(m => `<li>${esc(m)}</li>`).join('')}
-                    ${val.missing.length > 5 ? `<li>+ ${val.missing.length - 5} more items</li>` : ''}
-                  </ul>
-                </div>
-              ` : `
-                <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:6px;padding:8px 12px;margin-bottom:14px;font-size:12px;color:#065f46;font-weight:600;">
-                  ✓ All required fields validated! Ready to register.
-                </div>
-              `}
-
-              <!-- Live Patient Snapshot -->
-              <div style="border-top:1px solid #f1f5f9;padding-top:14px;">
-                <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.5px;color:#64748b;font-weight:700;margin-bottom:8px;">Live Patient Snapshot</div>
-                <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;">
-                  <div style="width:36px;height:36px;border-radius:50%;background:#0d9488;color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;flex-shrink:0;">
-                    ${(d.name || 'P').slice(0, 1).toUpperCase()}
-                  </div>
-                  <div>
-                    <div style="font-size:13.5px;font-weight:700;color:#0f172a;">${esc(d.name || 'New Patient')}</div>
-                    <div style="font-size:12px;color:#64748b;">
-                      ${d.age ? `${d.age} Yrs` : '--'} • ${esc(d.sex || '')} • +91 ${esc(d.phone || '--')}
-                    </div>
-                  </div>
-                </div>
-
-                <div style="display:flex;flex-direction:column;gap:6px;font-size:12.5px;">
-                  <div style="display:flex;justify-content:space-between;">
-                    <span style="color:#64748b;">Care Setting:</span>
-                    <span class="badge-setting ${(d.care_setting || 'outpatient').toLowerCase().replace(' ', '-')}">${esc(d.care_setting || 'Outpatient')}</span>
-                  </div>
-                  <div style="display:flex;justify-content:space-between;">
-                    <span style="color:#64748b;">Clinical Priority:</span>
-                    <span style="font-weight:600;color:${d.priority === 'Urgent' ? '#ef4444' : '#0f172a'};">${esc(d.priority || 'Routine')}</span>
-                  </div>
-                  <div style="display:flex;justify-content:space-between;">
-                    <span style="color:#64748b;">Payer:</span>
-                    <span style="font-weight:600;">${esc(d.payer_type || 'Self-pay')}</span>
-                  </div>
-                  <div style="display:flex;justify-content:space-between;">
-                    <span style="color:#64748b;">Registration Fee:</span>
-                    <span style="font-weight:700;color:#0d9488;">₹${d.registration_fee || 500}</span>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Safety Alerts Summary in Sidebar -->
-              ${(d.safety_recent_fall || d.safety_numbness_weakness || d.safety_pregnant || d.allergies) ? `
-                <div style="border-top:1px solid #f1f5f9;padding-top:12px;margin-top:12px;">
-                  <div style="font-size:11px;text-transform:uppercase;color:#b45309;font-weight:700;margin-bottom:6px;">Alerts Triggered:</div>
-                  <div style="display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:#92400e;">
-                    ${d.safety_recent_fall ? '• Recent Fall Flagged' : ''}
-                    ${d.safety_numbness_weakness ? '• Numbness / Weakness Flagged' : ''}
-                    ${d.safety_pregnant ? '• Pregnancy Reported' : ''}
-                    ${d.allergies ? `• Allergy: ${esc(d.allergies)}` : ''}
-                  </div>
-                </div>
-              ` : ''}
-            </div>
-          </div>
         </div>
 
         <!-- Sticky Bottom Action Bar -->
@@ -3198,7 +3122,7 @@ function viewNewRegistration() {
               Cancel
             </button>
           </div>
-          <div style="display:flex;gap:12px;align-items:center;">
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
             <button type="button" class="light" data-action="reg-save-as-enquiry" title="Save name, mobile & concern as Enquiry without creating patient record" style="font-size:13px;padding:9px 16px;font-weight:600;">
               Save as Enquiry
             </button>

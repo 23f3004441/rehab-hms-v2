@@ -331,10 +331,10 @@ def apply(db, action: str, x, actor: User):
                 }
             )
             db.add(inv)
-            ch_id = uid()
-            db.add(Charge(id=ch_id, patient=entity.id, date=today(), amount=int(reg_fee), desc='Registration fee'))
+            if reg_fee > 0:
+                charge(db, entity.id, int(reg_fee), 'Registration fee', f'reg_fee:{entity.id}', actor)
             if paid_amt > 0:
-                db.add(Payment(id=uid(), patient=entity.id, date=today(), amount=int(paid_amt), method=pay_mode))
+                db.add(Payment(id=uid(), patient=entity.id, date=today(), amount=int(paid_amt), method=pay_mode or 'Cash', reference=f'reg:{entity.id}', author=actor.id))
 
     elif action == 'enquiryStage':
         p = db.get(Patient, x.patient)

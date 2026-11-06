@@ -3081,20 +3081,19 @@ button.danger-solid:hover {
 .reg-form-wrap textarea {
   font-size: 13.5px !important;
 }
-.reg-main-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
-  gap: 20px;
-  align-items: start;
+.reg-form-wrap {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 16px 80px;
 }
-.reg-summary-sticky {
-  position: sticky;
-  top: 70px;
-  max-height: calc(100vh - 90px);
-  overflow-y: auto;
+.reg-main-grid {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
+  width: 100%;
+}
+.reg-summary-sticky {
+  display: none !important;
 }
 
 /* Sticky Bottom Action Bar */
@@ -3103,14 +3102,15 @@ button.danger-solid:hover {
   bottom: 0;
   z-index: 40;
   background: #ffffff;
-  padding: 12px 24px;
+  padding: 14px 24px;
   border-top: 1px solid #e2e8f0;
-  box-shadow: 0 -4px 15px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 -4px 15px rgba(0, 0, 0, 0.08);
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
-  border-radius: 0 0 8px 8px;
+  border-radius: 8px 8px 0 0;
 }
 
 /* Toggle Switches */
