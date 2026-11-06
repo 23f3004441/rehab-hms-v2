@@ -439,7 +439,7 @@ class UserInput(Input):
     username: str = Field(pattern=r'^[a-z0-9_.-]{3,80}$')
     name: Short
     role: RoleType
-    password: str = Field(min_length=12, max_length=128)
+    password: str = Field(min_length=6, max_length=128)
     must_change_password: bool = False
     active: bool = True
 
@@ -454,7 +454,7 @@ class UserUpdateInput(Input):
     name: Short | None = None
     role: RoleType | None = None
     active: bool | None = None
-    password: str | None = Field(default=None, min_length=12, max_length=128)
+    password: str | None = Field(default=None, min_length=6, max_length=128)
 
 class RoleCreateInput(Input):
     id: str = Field(pattern=r'^[a-z0-9_]{2,50}$')
@@ -472,7 +472,7 @@ class RoleUpdateInput(Input):
 
 class UserResetPasswordInput(Input):
     user_id: Short
-    new_password: str = Field(min_length=12, max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
     must_change_password: bool = True
 
 class RevokeSessionsInput(Input):
@@ -480,10 +480,10 @@ class RevokeSessionsInput(Input):
 
 class ChangePasswordInput(Input):
     current_password: str = Field(min_length=1, max_length=128)
-    new_password: str = Field(min_length=12, max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
 
 class FirstLoginPasswordInput(Input):
-    new_password: str = Field(min_length=12, max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
 
 class AssignPatientInput(Input):
     patient: Short

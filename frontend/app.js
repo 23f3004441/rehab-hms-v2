@@ -185,12 +185,12 @@ window.getGroupIdForPage = getGroupIdForPage;
 window.syncNavGroupForPage = syncNavGroupForPage;
 
 const roleLabels = {
-  admin: 'Admin',
-  reception: 'Reception',
-  clinical_lead: 'Clinical Lead',
-  therapist: 'Therapist',
+  admin: 'Administrator',
+  reception: 'Receptionist',
+  clinical_lead: 'Doctor / Clinical Lead',
+  therapist: 'Physiotherapist',
   nurse: 'Nurse',
-  accounts: 'Accounts'
+  accounts: 'Accounts & Billing'
 };
 
 const ALL_MODULES = [
@@ -1442,38 +1442,37 @@ function viewUsersAndRoles() {
         </div>
 
         <div class="profile-section-card">
-          <h3 style="margin:0 0 16px;font-size:16px;font-weight:700;color:#0f172a;">Create User</h3>
+          <h3 style="margin:0 0 16px;font-size:16px;font-weight:700;color:#0f172a;">Add User</h3>
           <form id="inline-create-user-form">
             <div class="ur-form-group">
               <label class="ur-label">Full Name *</label>
-              <input name="name" class="ur-input" required placeholder="e.g. Kavya N.">
+              <input name="name" class="ur-input" required placeholder="e.g., Dr. Sneha Roy">
             </div>
             <div class="ur-grid-2">
               <div class="ur-form-group">
                 <label class="ur-label">Username *</label>
-                <input name="username" class="ur-input" required pattern="^[a-z0-9_.-]{3,80}$" placeholder="e.g. kavya.n">
+                <input name="username" class="ur-input" required pattern="^[a-z0-9_.-]{3,80}$" placeholder="e.g., dr_sneha">
               </div>
               <div class="ur-form-group">
                 <label class="ur-label">Role *</label>
                 <select name="role" class="ur-select" required>
                   <option value="" selected>-- Select Role --</option>
-                  ${roles.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}
+                  ${roles.map(r => `<option value="${r.id}">${esc(roleLabels[r.id] || r.name)}</option>`).join('')}
                 </select>
               </div>
             </div>
             <div class="ur-form-group">
-              <label class="ur-label">Initial Password *</label>
+              <label class="ur-label">Password *</label>
               <div class="pw-toggle-wrap">
-                <input type="password" id="inline-user-pw" name="password" class="ur-input" required minlength="12" placeholder="Initial password">
+                <input type="password" id="inline-user-pw" name="password" class="ur-input" required minlength="6" placeholder="Set an initial password">
                 <button type="button" class="pw-toggle-btn" data-action="toggle-pw-visibility" data-target="inline-user-pw" title="Show/Hide Password">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                 </button>
               </div>
             </div>
-            <label class="check" style="font-size:12px;color:#334155;display:flex;align-items:center;gap:8px;margin:8px 0 14px;">
-              <input type="checkbox" name="must_change_password" checked> Require password change at first login
-            </label>
-            <button type="submit" class="primary" style="width:100%;font-size:13px;padding:10px;font-weight:600;">Create Account</button>
+            <input type="hidden" name="active" value="true">
+            <input type="hidden" name="must_change_password" value="false">
+            <button type="submit" class="primary" style="width:100%;font-size:13px;padding:10px;font-weight:600;margin-top:8px;">Add User</button>
           </form>
         </div>
       </div>
@@ -7125,8 +7124,8 @@ function patientHeader() {
   </div>`;
 }
 
-function input(label, key, type = 'text', value = '', required = true) {
-  return `<label>${label}<input name="${key}" type="${type}" value="${esc(value)}" ${required ? 'required' : ''} ${type === 'number' ? 'min="0" step="any"' : ''}></label>`;
+function input(label, key, type = 'text', value = '', required = true, extra = '') {
+  return `<label>${label}<input name="${key}" type="${type}" value="${esc(value)}" ${required ? 'required' : ''} ${type === 'number' ? 'min="0" step="any"' : ''} ${extra}></label>`;
 }
 function area(label, key, value = '', required = true) {
   return `<label class="wide">${label}<textarea name="${key}" ${required ? 'required' : ''}>${esc(value)}</textarea></label>`;
@@ -9364,31 +9363,32 @@ document.addEventListener('click', async e => {
       toast('Bed ' + v + ' released and marked Ready');
     }
     else if (a === 'open-create-user-modal' || a === 'create-user') {
-      const rolesList = (s?.roles || []).map(r => [r.id, r.name]);
-      modal('Create Staff Account', `
-        ${input('Full name *', 'name')}
-        ${input('Username (lowercase) *', 'username', 'text', '', true, 'pattern="^[a-z0-9_.-]{3,80}$"')}
-        ${select('Role *', 'role', rolesList.length ? rolesList : [
-        ['admin', 'Admin'],
-        ['reception', 'Reception'],
-        ['clinical_lead', 'Clinical Lead'],
-        ['therapist', 'Therapist'],
-        ['nurse', 'Nurse'],
-        ['accounts', 'Accounts']
-      ], '', true)}
+      const rawRoles = s?.roles || [];
+      const rolesList = rawRoles.length
+        ? rawRoles.map(r => [r.id, roleLabels[r.id] || r.name])
+        : [
+            ['clinical_lead', 'Doctor / Clinical Lead'],
+            ['therapist', 'Physiotherapist'],
+            ['nurse', 'Nurse'],
+            ['reception', 'Receptionist'],
+            ['accounts', 'Accounts & Billing'],
+            ['admin', 'Administrator']
+          ];
+      modal('Add User', `
+        ${input('Full Name *', 'name', 'text', '', true, 'placeholder="e.g., Dr. Sneha Roy"')}
+        ${input('Username *', 'username', 'text', '', true, 'placeholder="e.g., dr_sneha" pattern="^[a-z0-9_.-]{3,80}$"')}
+        ${select('Role *', 'role', rolesList, 'clinical_lead', true)}
         <label class="wide" style="font-size:12px;font-weight:600;color:#475569;">
-          Initial Password (12+ characters) *
+          Password *
           <div class="pw-toggle-wrap" style="margin-top:4px;">
-            <input type="password" id="modal-user-pw" name="password" required minlength="12" placeholder="••••••••">
+            <input type="password" id="modal-user-pw" name="password" required minlength="6" placeholder="Set an initial password">
             <button type="button" class="pw-toggle-btn" data-action="toggle-pw-visibility" data-target="modal-user-pw" title="Show/Hide Password">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
             </button>
           </div>
         </label>
-        <label class="wide check" style="margin-top:8px;">
-          <input type="checkbox" name="must_change_password" checked> Require password change at first login
-        </label>
-        ${select('Status', 'active', [['true', 'Active'], ['false', 'Inactive']], 'true')}
+        <input type="hidden" name="active" value="true">
+        <input type="hidden" name="must_change_password" value="false">
       `, 'user', {}, 'Add User', 'primary');
     }
     else if (a === 'edit-user' || a === 'user-role') {
@@ -10017,7 +10017,7 @@ document.addEventListener('submit', async e => {
     btn.disabled = true;
     try {
       const fd = Object.fromEntries(new FormData(f));
-      fd.must_change_password = !!fd.must_change_password;
+      fd.must_change_password = (fd.must_change_password === 'true' || fd.must_change_password === true);
       fd.active = true;
       await transact('user', fd);
       f.reset();
@@ -10042,8 +10042,9 @@ document.addEventListener('submit', async e => {
   if (data.attest) data.attest = true;
   if (form.dataset.form === 'settings') data.bedPolicyConfirmed = !!data.bedPolicyConfirmed;
   if (form.dataset.form === 'user') {
-    data.must_change_password = !!data.must_change_password;
+    data.must_change_password = (data.must_change_password === 'true' || data.must_change_password === true);
     if ('active' in data) data.active = data.active === 'true' || data.active === true;
+    else data.active = true;
   }
   if (form.dataset.form === 'userUpdate') {
     if ('active' in data) data.active = data.active === 'true' || data.active === true;
