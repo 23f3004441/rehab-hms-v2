@@ -71,6 +71,15 @@ def create_app(engine=None):
             status_code=409,
         )
 
+    @app.exception_handler(Exception)
+    async def general_exception_handler(request: Request, exc: Exception):
+        import traceback
+        traceback.print_exc()
+        return JSONResponse(
+            {"detail": f"Server error: {str(exc)}"},
+            status_code=500,
+        )
+
     # -------------------------------------------------------------------------
     # Include Clean Domain Routers under /api
     # -------------------------------------------------------------------------

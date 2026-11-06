@@ -221,7 +221,7 @@ def apply(db, action: str, x, actor: User):
     data = x.model_dump(mode='json')
     pid = data.get('patient')
 
-    if pid:
+    if pid and action != 'admit':
         get_patient(db, pid)
         # Check patient scope for therapist and nurse
         scoped_ids = get_authorized_patient_ids(db, actor)
@@ -646,6 +646,9 @@ def apply(db, action: str, x, actor: User):
         require(data['start'] <= today(), 'Admission date cannot be in the future.')
         bed = db.get(Bed, x.bed)
         require(bed and bed.status == 'Ready', 'Bed is not ready.')
+        if actor.role == 'nurse':
+            wards = get_nurse_wards(db, actor)
+            require(bed.room in wards, 'You are not assigned to the ward for this bed.', 403)
         require(not db.scalar(select(Admission.id).where(Admission.status == 'Active', Admission.bed == x.bed)), 'Bed is occupied.')
         require(not db.scalar(select(Admission.id).where(Admission.status == 'Active', Admission.patient == pid)), 'Patient has an active admission.')
         adm_count = db.scalar(select(func.count(Admission.id))) or 0
@@ -676,21 +679,30 @@ def apply(db, action: str, x, actor: User):
             plan = db.scalar(select(Plan).where(Plan.patient == pid, Plan.status == 'Active').limit(1))
         if not plan:
             cp_count = db.scalar(select(func.count(Plan.id))) or 0
+            cp_code = f"CP-{cp_count + 1:04d}"
             plan = Plan(
                 patient=pid,
-                goal='Initial Clinical Assessment & Rehabilitation',
-                target_date=today(),
-                care_setting=data.get('care_setting', 'OPD'),
-                therapies=['Physiotherapy Assessment'],
-                sessions_per_week=2,
-                total_sessions=4,
-                session_duration=45,
-                fee_per_session=100000,
-                estimated_total=400000,
-                status='Active',
-                version=1,
                 author=actor.id,
-                data={'plan_id': f'CP-{cp_count + 1:04d}', 'setting': data.get('care_setting', 'OPD')}
+                plan_code=cp_code,
+                status='Active',
+                diagnosis='Initial Clinical Assessment & Rehabilitation',
+                care_setting=data.get('care_setting', 'OPD'),
+                total_sessions=4,
+                sessions_done=0,
+                version=1,
+                approved_by=actor.name if actor.role in {'clinical_lead', 'admin'} else None,
+                data={
+                    'plan_id': cp_code,
+                    'setting': data.get('care_setting', 'OPD'),
+                    'goal': 'Initial Clinical Assessment & Rehabilitation',
+                    'target_date': today(),
+                    'therapies': ['Physiotherapy Assessment'],
+                    'sessions_per_week': 2,
+                    'total_sessions': 4,
+                    'session_duration': 45,
+                    'fee_per_session': 1000,
+                    'estimated_total': 4000
+                }
             )
             db.add(plan)
             db.flush()

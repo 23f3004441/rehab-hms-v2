@@ -188,6 +188,14 @@ class PatientUpdateInput(PatientRef):
     reminders_opt_in: bool | None = None
     preferred_language: str | None = Field(default=None, max_length=50)
     contact_method: str | None = Field(default=None, max_length=50)
+    blood_group: str | None = Field(default=None, max_length=20)
+    occupation: str | None = Field(default=None, max_length=100)
+    id_proof_type: str | None = Field(default=None, max_length=50)
+    id_proof_number: str | None = Field(default=None, max_length=100)
+    allergies: str | None = Field(default=None, max_length=1000)
+    known_conditions: list[str] | None = None
+    current_medications: str | None = Field(default=None, max_length=1000)
+    past_surgeries: str | None = Field(default=None, max_length=1000)
     documents: list[dict] | None = None
     consents: list[dict] | None = None
 
