@@ -3276,6 +3276,29 @@ function viewNewRegistration() {
   `;
 }
 
+window.handleEnquiryDrop = async function(event, newStage) {
+  event.preventDefault();
+  const enqId = event.dataTransfer?.getData('text/plain');
+  if (!enqId) return;
+  if (newStage === 'Lost') {
+    const btn = document.querySelector(`[data-action="mark-enquiry-lost"][data-id="${enqId}"]`);
+    if (btn) { btn.click(); return; }
+    try {
+      await transact('enquiryStage', { patient: enqId, stage: 'Lost', lost_reason: 'Dropped into Lost column' });
+      toast('Enquiry lead marked as Lost.');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    return;
+  }
+  try {
+    await transact('enquiryStage', { patient: enqId, stage: newStage });
+    toast(`Enquiry moved to ${newStage}`);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+};
+
 function viewEnquiries() {
   const pts = s?.patients || [];
   // Enquiries are patients with status 'Enquiry' or with enquiry_stage defined
