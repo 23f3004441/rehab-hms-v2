@@ -1602,6 +1602,13 @@ def state(db, actor: User):
             if scoped_patient_ids is not None:
                 all_patients = [p for p in all_patients if p.id in scoped_patient_ids]
 
+            # Order latest registered person first
+            all_patients.sort(key=lambda p: (
+                (p.data or {}).get('consentRecordedAt') or (p.data or {}).get('created') or '',
+                p.patient_code or (p.data or {}).get('patient_id') or '',
+                p.id
+            ), reverse=True)
+
             serialized_patients = [serialize(p) for p in all_patients]
             # Redaction of clinical concern & consent audit from unauthorized roles
             if actor.role == 'accounts':

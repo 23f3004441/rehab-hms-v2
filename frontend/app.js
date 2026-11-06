@@ -1683,8 +1683,8 @@ function mapPatientToDirRow(p, idx) {
     inits,
     avCls: avColors[idx % avColors.length],
     ageSex: `${p.age || '—'} · ${p.sex || '—'}`,
-    phone: p.phone || '—',
-    email: pData.email || p.email || '—',
+    phone: p.phone || '',
+    email: pData.email || p.email || '',
     diagnosis,
     setting: info.setting,
     setCls: info.setCls,
@@ -1711,7 +1711,18 @@ function mapPatientToDirRow(p, idx) {
 // 1. PATIENT DIRECTORY
 // ----------------------------------------------------------------------------
 function viewPatientDirectory() {
-  const pts = s?.patients || [];
+  const rawPts = s?.patients || [];
+  // Sort latest registered person first
+  const pts = [...rawPts].sort((a, b) => {
+    const aData = a.data || {};
+    const bData = b.data || {};
+    const timeA = aData.consentRecordedAt || aData.created_at || aData.registered_at || aData.created || a.created || '';
+    const timeB = bData.consentRecordedAt || bData.created_at || bData.registered_at || bData.created || b.created || '';
+    if (timeA && timeB && timeA !== timeB) return timeB.localeCompare(timeA);
+    const codeA = a.patient_code || aData.patient_id || a.id || '';
+    const codeB = b.patient_code || bData.patient_id || b.id || '';
+    return codeB.localeCompare(codeA);
+  });
   const rows = pts.map(mapPatientToDirRow);
 
   // Live KPI counts
@@ -2006,8 +2017,8 @@ function renderPatientDirRow(r) {
       </td>
 
       <td>
-        <div style="font-size:12.5px;font-weight:600;color:#334155;">${esc(r.phone)}</div>
-        <div style="font-size:11px;color:#64748b;">${esc(r.email)}</div>
+        <div style="font-size:12.5px;font-weight:600;color:#334155;">${esc(r.phone || '—')}</div>
+        ${r.email ? `<div style="font-size:11px;color:#64748b;">${esc(r.email)}</div>` : ''}
       </td>
 
       <td>
