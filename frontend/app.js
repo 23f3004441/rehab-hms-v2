@@ -7815,6 +7815,218 @@ document.addEventListener('click', async e => {
       window.scrollTo(0, 0);
     }
 
+    // --- HOME VISITS, INVENTORY & DASHBOARD QUEUE ACTIONS ---
+    else if (a === 'mark-arrived') {
+      const apptId = b.dataset.id;
+      const appt = (s?.appointments || []).find(x => x.id === apptId);
+      if (!appt) return;
+      try {
+        await transact('status', { patient: appt.patient, appointment: appt.id, status: 'Arrived' });
+        toast('Patient marked as Arrived.');
+      } catch (err) {
+        toast('Failed to mark arrived: ' + err.message, 'error');
+      }
+    }
+    else if (a === 'start-queue-session') {
+      const apptId = b.dataset.id;
+      const appt = (s?.appointments || []).find(x => x.id === apptId);
+      if (!appt) return;
+      try {
+        await transact('status', { patient: appt.patient, appointment: appt.id, status: 'In session' });
+        openNavGroups['Clinical Care'] = true;
+        selected = appt.patient;
+        page = 'Therapy Sessions';
+        sessionApptId = appt.id;
+        sessionDraft = null;
+        render();
+        window.scrollTo(0, 0);
+        toast('Session started.');
+      } catch (err) {
+        toast('Failed to start session: ' + err.message, 'error');
+      }
+    }
+    else if (a === 'complete-session-modal') {
+      const apptId = b.dataset.id;
+      const ptId = b.dataset.patient;
+      openNavGroups['Clinical Care'] = true;
+      selected = ptId;
+      page = 'Therapy Sessions';
+      sessionApptId = apptId;
+      sessionDraft = null;
+      render();
+      window.scrollTo(0, 0);
+    }
+    else if (a === 'call-patient') {
+      const phone = b.dataset.phone || '';
+      if (phone) {
+        toast('Initiating call to ' + phone + '...');
+        window.location.href = 'tel:' + phone;
+      } else {
+        toast('No contact number recorded for this patient.');
+      }
+    }
+    else if (a === 'whatsapp-reminder') {
+      const rawPhone = b.dataset.phone || '';
+      const phone = rawPhone.replace(/[^0-9]/g, '');
+      const pName = b.dataset.name || 'Patient';
+      const msg = `Hello ${pName}, this is Restore Physiotherapy regarding your upcoming therapy appointment. Please reply to confirm or reschedule.`;
+      toast('Opening WhatsApp message for ' + pName + '...');
+      window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
+    }
+    else if (a === 'open-global-search') {
+      openNavGroups['Patient Management'] = true;
+      page = 'Patient Directory';
+      render();
+      setTimeout(() => {
+        const inp = document.getElementById('dir-search-input');
+        if (inp) { inp.focus(); inp.select(); }
+      }, 100);
+    }
+    else if (a === 'nav-patient') {
+      const pId = b.dataset.id;
+      if (pId) {
+        selected = pId;
+        profileSubTab = 'Overview';
+        page = 'Profile and Contacts';
+        render();
+        window.scrollTo(0, 0);
+      }
+    }
+    else if (a === 'nav-discharge-records') {
+      openNavGroups['Clinical Care'] = true;
+      page = 'Discharge & Follow-up';
+      dischargeTab = 'followups';
+      render();
+      window.scrollTo(0, 0);
+    }
+    else if (a === 'open-schedule-home-visit') {
+      const pts = (s?.patients || []).filter(p => p.data?.status !== 'Discharged').map(p => ({
+        id: p.id,
+        label: `${p.name} (${p.data?.patient_id || 'PT-' + p.id.slice(0, 4).toUpperCase()})`
+      }));
+      const ths = (s?.staff || []).filter(u => u.role === 'therapist' || u.role === 'clinical_lead').map(u => ({
+        id: u.id,
+        label: u.name
+      }));
+      modal('Schedule Home Care Visit', `
+        ${select('Select Patient *', 'patient', pts.map(o => o.id), pts.map(o => o.label))}
+        ${select('Assigned Therapist *', 'therapist', ths.map(o => o.id), ths.map(o => o.label))}
+        ${input('Visit Date *', 'date', 'date', C.today())}
+        ${input('Patient Address *', 'address', 'text', '14/B Indiranagar, 100 Feet Road')}
+        ${input('Estimated Travel Time', 'travel_time', 'text', '30 mins')}
+        ${input('Visit Fee (₹)', 'visit_fee', 'number', '1500')}
+        ${input('Travel Charges (₹)', 'travel_charge', 'number', '300')}
+        ${input('Care Instructions & Notes', 'notes', 'text', 'Home neurological rehabilitation & functional mobility')}
+      `, 'homeVisitCreate');
+    }
+    else if (a === 'open-complete-home-visit') {
+      const vId = b.dataset.id;
+      const ptId = b.dataset.patient;
+      modal('Complete Home Care Visit', `
+        ${input('Check-in Time', 'checkin_time', 'time', '10:00')}
+        ${input('Check-out Time', 'checkout_time', 'time', '11:00')}
+        ${input('Exercises Taught & Monitored', 'exercises_taught', 'text', 'Supported standing, weight shifts, quad sets')}
+        ${input('Clinical Notes & Observations', 'notes', 'text', 'Tolerated session well, vital signs stable, good compliance.')}
+      `, 'homeVisitComplete', { visit_id: vId, patient: ptId });
+    }
+    else if (a === 'view-visit-details') {
+      const vId = b.dataset.id;
+      const v = (s?.homeVisits || []).find(x => x.id === vId);
+      if (!v) return;
+      const p = (s?.patients || []).find(x => x.id === v.patient);
+      modal('Home Visit Details', `
+        <div style="font-size:13.5px;line-height:1.7;">
+          <div style="display:flex;justify-content:space-between;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #e2e8f0;">
+            <div>
+              <b>Patient:</b> ${esc(p?.name || 'Patient')}<br>
+              <span style="font-size:12px;color:#64748b;">${esc(p?.data?.patient_id || '')} · ${esc(p?.phone || '')}</span>
+            </div>
+            <div style="text-align:right;">
+              <b>Date:</b> ${v.date}<br>
+              <span class="badge ${v.status === 'Completed' ? 'teal' : 'amber'}">${v.status}</span>
+            </div>
+          </div>
+          <div><b>Therapist:</b> ${esc(staffName(v.therapist))}</div>
+          <div><b>Address:</b> ${esc(v.address || '—')}</div>
+          <div><b>Travel Time:</b> ${esc(v.travel_time || '30 mins')}</div>
+          <div style="margin-top:10px;padding:10px;background:#f8fafc;border-radius:6px;border:1px solid #e2e8f0;">
+            <b>Financials:</b> Fee: ${money(v.visit_fee)} + Travel: ${money(v.travel_charge)} = <b>${money((v.visit_fee || 0) + (v.travel_charge || 0))}</b>
+          </div>
+          ${v.exercises_taught ? `<div style="margin-top:8px;"><b>Exercises Taught:</b> ${esc(v.exercises_taught)}</div>` : ''}
+          ${v.notes ? `<div style="margin-top:8px;"><b>Clinical Notes:</b> ${esc(v.notes)}</div>` : ''}
+        </div>
+      `, '', {}, 'Close', 'light');
+    }
+    else if (a === 'open-add-inventory-item') {
+      modal('Add Equipment / Inventory Item', `
+        ${input('Item Name *', 'name')}
+        ${select('Category *', 'category', ['Consumable', 'Equipment'])}
+        ${input('Serial / Batch Number', 'serial_number')}
+        ${input('Initial Quantity *', 'quantity', 'number', '10')}
+        ${input('Reorder Level *', 'reorder_level', 'number', '5')}
+        ${input('Unit Cost (₹) *', 'unit_cost', 'number', '350')}
+        ${input('Supplier Name', 'supplier', 'text', 'MedSupply Direct')}
+      `, 'inventoryItem');
+    }
+    else if (a === 'open-log-usage') {
+      const itmId = b.dataset.id || '';
+      const itms = (s?.inventoryItems || []).map(i => ({ id: i.id, label: `${i.name} (Available: ${i.quantity})` }));
+      const pts = (s?.patients || []).map(p => ({ id: p.id, label: `${p.name} (${p.data?.patient_id || 'PT'})` }));
+      modal('Log Inventory Item Usage', `
+        ${select('Item *', 'item_id', itms.map(o => o.id), itms.map(o => o.label), itmId)}
+        ${select('Patient (Optional)', 'patient_id', [''].concat(pts.map(o => o.id)), ['Clinic General / Ward'].concat(pts.map(o => o.label)))}
+        ${input('Quantity Consumed *', 'quantity', 'number', '1')}
+        ${input('Usage Reason / Notes', 'notes', 'text', 'Used during physiotherapy rehabilitation session')}
+      `, 'inventoryUsage');
+    }
+    else if (a === 'open-edit-exercise-modal') {
+      const exId = b.dataset.exercise;
+      const ex = (s?.exercises || []).find(e => e.id === exId);
+      if (!ex) return;
+      modal('Edit Exercise', `
+        ${input('Exercise Name *', 'name', 'text', ex.name)}
+        ${select('Target Body Area *', 'body_area', ['Lumbar Spine', 'Cervical Spine', 'Core & Hip', 'Shoulder & Upper Back', 'Knee & Quadriceps', 'Ankle & Calf'], [], ex.body_area)}
+        ${input('Default Sets', 'default_sets', 'number', ex.default_sets || 3)}
+        ${input('Default Reps / Hold', 'default_reps', 'text', ex.default_reps || '10 reps')}
+        ${input('Demo URL', 'media_url', 'url', ex.media_url || '', false)}
+        ${area('Biomechanical Instructions', 'instructions', ex.instructions || '')}
+      `, 'exercise', { exercise_id: ex.id });
+    }
+    else if (a === 'view-invoice-details') {
+      const invId = b.dataset.id;
+      const inv = (s?.invoices || []).find(x => x.id === invId);
+      if (!inv) return;
+      const pt = (s?.patients || []).find(x => x.id === inv.patient);
+      const items = inv.line_items || [];
+      modal(`Invoice Details: ${inv.invoice_code || inv.id}`, `
+        <div style="font-size:13.5px;line-height:1.6;">
+          <div style="display:flex;justify-content:space-between;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #e2e8f0;">
+            <div>
+              <b>Patient:</b> ${esc(pt?.name || 'Patient')}<br>
+              <span style="font-size:12px;color:#64748b;">${esc(pt?.data?.patient_id || '')} · ${esc(pt?.phone || '')}</span>
+            </div>
+            <div style="text-align:right;">
+              <b>Date:</b> ${inv.date || (inv.created_at || '').slice(0, 10)}<br>
+              <span class="badge ${inv.status === 'Paid' ? 'teal' : 'amber'}">${inv.status}</span>
+            </div>
+          </div>
+          <table style="width:100%;font-size:12.5px;margin-bottom:12px;border-collapse:collapse;">
+            <thead><tr style="border-bottom:1px solid #cbd5e1;text-align:left;color:#64748b;"><th style="padding:6px 0;">Description</th><th style="padding:6px 0;text-align:right;">Amount</th></tr></thead>
+            <tbody>
+              ${items.length > 0 ? items.map(it => `<tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:6px 0;">${esc(it.desc || it.description || 'Clinical Service')}</td><td style="padding:6px 0;text-align:right;">${money(it.amount || 0)}</td></tr>`).join('') : `<tr><td colspan="2" style="padding:8px 0;color:#64748b;">Standard Rehabilitation Consultation & Therapy Fee: ${money(inv.total)}</td></tr>`}
+            </tbody>
+          </table>
+          <div style="text-align:right;border-top:1px solid #e2e8f0;padding-top:8px;">
+            <div>Subtotal: <b>${money(inv.subtotal || inv.total)}</b></div>
+            ${inv.discount ? `<div>Discount: <b style="color:#059669;">-${money(inv.discount)}</b></div>` : ''}
+            <div style="font-size:15px;font-weight:700;color:#0f172a;margin-top:4px;">Total: ${money(inv.total)}</div>
+            <div style="color:#059669;font-weight:600;">Paid: ${money(inv.paid_amount || inv.paid || 0)}</div>
+            <div style="color:${(inv.total - (inv.paid_amount || inv.paid || 0)) > 0 ? '#d97706' : '#64748b'};font-weight:700;">Balance Due: ${money(Math.max(0, inv.total - (inv.paid_amount || inv.paid || 0)))}</div>
+          </div>
+        </div>
+      `, '', {}, 'Close', 'light');
+    }
+
     else if (a === 'refresh') {
       await refresh();
       toast('Workspace data refreshed');
