@@ -9509,7 +9509,6 @@ document.addEventListener('click', async e => {
       usersRolesTab = v;
       render();
     }
-
     else if (a === 'toggle-perm') {
       const mod = target.dataset.module;
       const permType = target.dataset.perm;
