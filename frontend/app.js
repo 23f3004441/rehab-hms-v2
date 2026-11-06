@@ -294,6 +294,7 @@ function loginScreen(message = '') {
 
 async function boot() {
   try {
+    try { localStorage.removeItem('rehab_reg_draft'); } catch (_) {}
     const auth = await api('/auth/me');
     user = auth.user;
     csrf = auth.csrf;
@@ -450,6 +451,17 @@ function render() {
 
   // 1. Detect if the page changed
   const isPageChange = (lastRenderedPage !== null && lastRenderedPage !== page);
+  if (isPageChange) {
+    if (lastRenderedPage === 'New Registration' || page === 'New Registration') {
+      if (!enquiryDraft) {
+        regDraft = getDefaultRegDraft();
+        regDraftSavedTime = null;
+        regSuccessPatient = null;
+        dupOverride = false;
+        try { localStorage.removeItem('rehab_reg_draft'); } catch (_) {}
+      }
+    }
+  }
   lastRenderedPage = page;
   try {
     if (page) sessionStorage.setItem('hospai_page', page);
@@ -1388,7 +1400,7 @@ function viewUsersAndRoles() {
               <div class="ur-form-group">
                 <label class="ur-label">Role *</label>
                 <select name="role" class="ur-select" required>
-                  <option value="" selected disabled>-- Select Role --</option>
+                  <option value="" selected>-- Select Role --</option>
                   ${roles.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}
                 </select>
               </div>
@@ -2034,7 +2046,7 @@ function getDefaultRegDraft() {
     alternate_phone: '',
     email: '',
     address: '',
-    city: 'Hyderabad',
+    city: '',
     pincode: '',
     guardian: '',
     relationship: '',
@@ -2045,13 +2057,13 @@ function getDefaultRegDraft() {
     referral_source: '',
     referring_doctor: '',
     referral_center: '',
-    care_setting: 'Outpatient',
-    priority: 'Routine',
+    care_setting: '',
+    priority: '',
     known_conditions: [],
     allergies: '',
     current_medications: '',
     past_surgeries: '',
-    mobility_aid: 'None',
+    mobility_aid: '',
     safety_recent_fall: false,
     safety_numbness_weakness: false,
     safety_weight_loss: false,
@@ -2375,24 +2387,14 @@ function viewNewRegistration() {
     return viewRegistrationSuccess(regSuccessPatient);
   }
 
-  // Restore or merge draft
+  // Ensure clean draft unless converting from an enquiry
   if (!regDraft || Object.keys(regDraft).length === 0) {
-    try {
-      const saved = localStorage.getItem('rehab_reg_draft');
-      if (saved) {
-        regDraft = JSON.parse(saved);
-        if (!regDraftSavedTime) regDraftSavedTime = 'Restored from local storage';
-      } else {
-        regDraft = getDefaultRegDraft();
-      }
-    } catch (e) {
-      regDraft = getDefaultRegDraft();
-    }
+    regDraft = getDefaultRegDraft();
   }
 
   // Merge any enquiry conversion data
   if (enquiryDraft) {
-    regDraft = { ...regDraft, ...enquiryDraft, is_enquiry: false, status: 'Active' };
+    regDraft = { ...getDefaultRegDraft(), ...enquiryDraft, is_enquiry: false, status: 'Active' };
     enquiryDraft = null;
   }
 
@@ -2561,7 +2563,7 @@ function viewNewRegistration() {
                 <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Gender *</label>
                   <select id="reg-sex" name="sex" required style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
-                    <option value="" ${!d.sex ? 'selected disabled' : ''}>-- Select Gender --</option>
+                    <option value="" ${!d.sex ? 'selected' : ''}>-- Select Gender --</option>
                     <option value="Female" ${d.sex === 'Female' ? 'selected' : ''}>Female</option>
                     <option value="Male" ${d.sex === 'Male' ? 'selected' : ''}>Male</option>
                     <option value="Other" ${d.sex === 'Other' ? 'selected' : ''}>Other</option>
@@ -2572,7 +2574,7 @@ function viewNewRegistration() {
                 <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Blood Group</label>
                   <select id="reg-blood-group" name="blood_group" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
-                    <option value="" ${!d.blood_group ? 'selected disabled' : ''}>-- Select Blood Group --</option>
+                    <option value="" ${!d.blood_group ? 'selected' : ''}>-- Select Blood Group --</option>
                     <option value="Unknown" ${d.blood_group === 'Unknown' ? 'selected' : ''}>Unknown</option>
                     <option value="A+" ${d.blood_group === 'A+' ? 'selected' : ''}>A+</option>
                     <option value="A-" ${d.blood_group === 'A-' ? 'selected' : ''}>A-</option>
@@ -2588,7 +2590,7 @@ function viewNewRegistration() {
                 <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Preferred Language</label>
                   <select id="reg-language" name="preferred_language" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
-                    <option value="" ${!d.preferred_language ? 'selected disabled' : ''}>-- Select Language --</option>
+                    <option value="" ${!d.preferred_language ? 'selected' : ''}>-- Select Language --</option>
                     <option value="English" ${d.preferred_language === 'English' ? 'selected' : ''}>English</option>
                     <option value="Hindi" ${d.preferred_language === 'Hindi' ? 'selected' : ''}>Hindi</option>
                     <option value="Telugu" ${d.preferred_language === 'Telugu' ? 'selected' : ''}>Telugu</option>
@@ -2609,7 +2611,7 @@ function viewNewRegistration() {
                 <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">ID Proof Type (Optional)</label>
                   <select id="reg-id-type" name="id_proof_type" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
-                    <option value="" ${!d.id_proof_type ? 'selected disabled' : ''}>-- Select ID Proof Type --</option>
+                    <option value="" ${!d.id_proof_type ? 'selected' : ''}>-- Select ID Proof Type --</option>
                     <option value="Aadhaar" ${d.id_proof_type === 'Aadhaar' ? 'selected' : ''}>Aadhaar Card</option>
                     <option value="Passport" ${d.id_proof_type === 'Passport' ? 'selected' : ''}>Passport</option>
                     <option value="Driving License" ${d.id_proof_type === 'Driving License' ? 'selected' : ''}>Driving License</option>
@@ -2690,7 +2692,7 @@ function viewNewRegistration() {
                     Relationship ${val.isMinor ? '*' : ''}
                   </label>
                   <select id="reg-relationship" name="relationship" ${val.isMinor ? 'required' : ''} style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
-                    <option value="" ${!d.relationship ? 'selected disabled' : ''}>-- Select Relationship --</option>
+                    <option value="" ${!d.relationship ? 'selected' : ''}>-- Select Relationship --</option>
                     <option value="Parent" ${d.relationship === 'Parent' ? 'selected' : ''}>Parent</option>
                     <option value="Spouse" ${d.relationship === 'Spouse' ? 'selected' : ''}>Spouse</option>
                     <option value="Child" ${d.relationship === 'Child' ? 'selected' : ''}>Child / Offspring</option>
@@ -2733,7 +2735,7 @@ function viewNewRegistration() {
                 <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Referral Source *</label>
                   <select id="reg-referral-source" name="referral_source" required style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
-                    <option value="" ${!d.referral_source ? 'selected disabled' : ''}>-- Select Referral Source --</option>
+                    <option value="" ${!d.referral_source ? 'selected' : ''}>-- Select Referral Source --</option>
                     <option value="Doctor referral" ${d.referral_source === 'Doctor referral' ? 'selected' : ''}>Doctor referral</option>
                     <option value="Self / Walk-in" ${d.referral_source === 'Self / Walk-in' ? 'selected' : ''}>Self / Walk-in</option>
                     <option value="Online" ${d.referral_source === 'Online' ? 'selected' : ''}>Online / Website</option>
@@ -2988,7 +2990,7 @@ function viewNewRegistration() {
                     </label>
                     ${d.payment_option === 'Paid now' ? `
                       <select id="reg-pay-mode" name="payment_mode" required style="padding:6px 10px;border-radius:6px;border:1px solid #cbd5e1;font-size:12.5px;">
-                        <option value="" ${!d.payment_mode ? 'selected disabled' : ''}>-- Select Payment Mode --</option>
+                        <option value="" ${!d.payment_mode ? 'selected' : ''}>-- Select Payment Mode --</option>
                         <option value="Cash" ${d.payment_mode === 'Cash' ? 'selected' : ''}>Cash</option>
                         <option value="UPI" ${d.payment_mode === 'UPI' ? 'selected' : ''}>UPI / QR</option>
                         <option value="Card" ${d.payment_mode === 'Card' ? 'selected' : ''}>Credit/Debit Card</option>
@@ -3036,7 +3038,7 @@ function viewNewRegistration() {
                   <div>
                     <label style="font-size:12px;color:#64748b;display:block;margin-bottom:4px;">Preferred Time Window</label>
                     <select id="reg-pref-time" name="preferred_time" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;">
-                      <option value="" ${!d.preferred_time ? 'selected disabled' : ''}>-- Select Time Window --</option>
+                      <option value="" ${!d.preferred_time ? 'selected' : ''}>-- Select Time Window --</option>
                       <option value="Morning" ${d.preferred_time === 'Morning' ? 'selected' : ''}>Morning (09:00 AM - 01:00 PM)</option>
                       <option value="Afternoon" ${d.preferred_time === 'Afternoon' ? 'selected' : ''}>Afternoon (01:00 PM - 05:00 PM)</option>
                       <option value="Evening" ${d.preferred_time === 'Evening' ? 'selected' : ''}>Evening (05:00 PM - 08:00 PM)</option>
@@ -3045,7 +3047,7 @@ function viewNewRegistration() {
                   <div>
                     <label style="font-size:12px;color:#64748b;display:block;margin-bottom:4px;">Preferred Therapist / Doctor</label>
                     <select id="reg-pref-therapist" name="preferred_therapist" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;">
-                      <option value="" ${!d.preferred_therapist ? 'selected disabled' : ''}>-- Select Specialist (Optional) --</option>
+                      <option value="" ${!d.preferred_therapist ? 'selected' : ''}>-- Select Specialist (Optional) --</option>
                       ${therapists.map(t => `<option value="${t.id}" ${d.preferred_therapist === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
                     </select>
                   </div>
@@ -3057,7 +3059,7 @@ function viewNewRegistration() {
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                   <label style="font-size:13px;font-weight:600;">Attach Clinical Documents & Referral Letters</label>
                   <select id="reg-doc-category" style="font-size:12px;padding:4px 8px;border-radius:6px;border:1px solid #cbd5e1;">
-                    <option value="" selected disabled>-- Select Category --</option>
+                    <option value="" selected>-- Select Category --</option>
                     <option value="Referral letter">Category: Referral letter</option>
                     <option value="ID proof">Category: ID proof</option>
                     <option value="X-ray or MRI">Category: X-ray or MRI</option>
@@ -4166,7 +4168,7 @@ function viewNewAdmission() {
             <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
               Patient to Admit <span style="color:#ef4444;">*</span>
               <select name="patient" required class="input" id="adm-patient-select" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
-                <option value="" ${!selected ? 'selected disabled' : ''}>-- Select Registered Patient --</option>
+                <option value="" ${!selected ? 'selected' : ''}>-- Select Registered Patient --</option>
                 ${allPatients.map(p => {
                   const pCode = p?.data?.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase());
                   return `<option value="${p.id}" ${p.id === selected ? 'selected' : ''}>${esc(p.name)} (${esc(pCode)}) - ${esc(p.phone)}</option>`;
@@ -4177,14 +4179,14 @@ function viewNewAdmission() {
             <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
               Admitting Doctor / Clinical Lead <span style="color:#ef4444;">*</span>
               <select name="admitting_doctor" required class="input" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
-                <option value="" selected disabled>-- Select Admitting Doctor --</option>
+                <option value="" selected>-- Select Admitting Doctor --</option>
                 ${allStaff.map(st => `<option value="${st.id}">Dr. ${esc(st.name)} (${esc(roleLabels[st.role] || st.role)})</option>`).join('')}
               </select>
             </label>
 
             <label style="grid-column:1/-1;display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
               Primary Admission Reason / Diagnosis <span style="color:#ef4444;">*</span>
-              <input type="text" name="reason" required class="input" placeholder="e.g. Intensive Post-Stroke Neuro Rehab, Post-TKR Subacute Rehab..." value="Intensive Post-Stroke Rehabilitation" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+              <input type="text" name="reason" required class="input" placeholder="e.g. Intensive Post-Stroke Neuro Rehab, Post-TKR Subacute Rehab..." value="" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
             </label>
           </div>
         </div>
@@ -4200,7 +4202,7 @@ function viewNewAdmission() {
             <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
               Select Sanitised Bed <span style="color:#ef4444;">*</span>
               <select name="bed" required class="input" id="adm-bed-select" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
-                <option value="" selected disabled>-- Select Sanitised Bed --</option>
+                <option value="" selected>-- Select Sanitised Bed --</option>
                 ${availableBeds.length > 0 ? availableBeds.map(b => {
                   const bNum = parseInt(b.id.replace(/\D/g, ''), 10) || 0;
                   const wName = bNum <= 10 ? 'Rehab Ward A' : 'Rehab Ward B';
@@ -4673,7 +4675,7 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
             <label style="font-size:13px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:8px;">
               Select Patient for Discharge:
               <select id="ds-patient-picker" class="input" style="font-size:13.5px;padding:6px 12px;border:1px solid #cbd5e1;border-radius:6px;min-width:260px;">
-                <option value="" ${!selectedPt.id ? 'selected disabled' : ''}>-- Select Patient for Discharge --</option>
+                <option value="" ${!selectedPt.id ? 'selected' : ''}>-- Select Patient for Discharge --</option>
                 ${allPatients.map(p => `
                   <option value="${p.id}" ${p.id === selectedPt.id ? 'selected' : ''}>
                     ${esc(p.name)} (${esc(p?.data?.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase()))})
@@ -4721,7 +4723,7 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
             <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
               Primary Discharge Reason <span style="color:#ef4444;">*</span>
               <select name="reason" required class="input" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
-                <option value="" selected disabled>-- Select Discharge Reason --</option>
+                <option value="" selected>-- Select Discharge Reason --</option>
                 <option value="Goals met">Goals met (Rehabilitation protocol completed)</option>
                 <option value="Patient request">Patient request (Early home discharge)</option>
                 <option value="Referred">Referred to tertiary medical centre</option>
@@ -4731,7 +4733,7 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
 
             <label style="grid-column:1/-1;display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
               Final Clinical Diagnosis & Mobility Status <span style="color:#ef4444;">*</span>
-              <input type="text" name="final_diagnosis" required class="input" value="${esc(selectedPt.data?.diagnosis || 'Post-Op Knee Arthroscopy Rehab - Independent Ambulation')}" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+              <input type="text" name="final_diagnosis" required class="input" value="${esc(selectedPt.data?.diagnosis || '')}" placeholder="e.g. Independent Ambulation with quad cane" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
             </label>
           </div>
         </div>
@@ -5512,7 +5514,7 @@ function viewNewAssessment() {
         <div>
           <label style="font-size:11px;font-weight:600;color:#64748b;display:block;margin-bottom:2px;">Select Patient</label>
           <select id="ast-patient-picker" data-action="ast-switch-patient" style="padding:6px 10px;font-size:12.5px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;">
-            <option value="" ${!p ? 'selected disabled' : ''}>-- Select Patient --</option>
+            <option value="" ${!p ? 'selected' : ''}>-- Select Patient --</option>
             ${allPatients.map(pt => `
               <option value="${pt.id}" ${pt.id === p.id ? 'selected' : ''}>
                 ${esc(pt.name)} (${(pt.data && pt.data.patient_id) || pt.id.slice(0, 4)})
@@ -6927,7 +6929,7 @@ function empty(text) {
 function patientPicker() {
   const pts = s?.patients || [];
   return `<select id="patient-picker" aria-label="Select patient">
-    <option value="" ${!selected ? 'selected disabled' : ''}>-- Select Patient --</option>
+    <option value="" ${!selected ? 'selected' : ''}>-- Select Patient --</option>
     ${pts.map(p => `<option value="${p.id}" ${p.id === selected ? 'selected' : ''}>${esc(p.name)} · ${p.id}</option>`).join('')}
   </select>`;
 }
@@ -6969,7 +6971,7 @@ function select(label, key, opts, value = '', required = true) {
     return v !== '' && v !== null && v !== undefined;
   });
   return `<label>${label}<select name="${key}" ${required ? 'required' : ''}>
-    <option value="" ${!value ? 'selected disabled' : ''}>-- Select ${cleanLabel} --</option>
+    <option value="" ${!value ? 'selected' : ''}>-- Select ${cleanLabel} --</option>
     ${cleanOpts.map(o => {
       const [v, l] = Array.isArray(o) ? o : [o, o];
       return `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`;
@@ -7661,6 +7663,15 @@ document.addEventListener('click', async e => {
     }
     else if (a === 'nav') {
       if (v) {
+        if (v !== page || v === 'New Registration' || page === 'New Registration') {
+          if (!enquiryDraft) {
+            regDraft = getDefaultRegDraft();
+            regDraftSavedTime = null;
+            regSuccessPatient = null;
+            dupOverride = false;
+            try { localStorage.removeItem('rehab_reg_draft'); } catch (_) {}
+          }
+        }
         page = v;
         syncNavGroupForPage(v);
       }
@@ -8198,7 +8209,7 @@ document.addEventListener('click', async e => {
         <div class="wide" style="padding:4px 0 8px;">
           <label style="font-size:12.5px;font-weight:600;display:block;margin-bottom:6px;">Select Reason for Lost Lead *</label>
           <select id="lost-reason-select" style="width:100%;padding:8px;border-radius:6px;border:1px solid #cbd5e1;margin-bottom:12px;">
-            <option value="" selected disabled>-- Select Reason --</option>
+            <option value="" selected>-- Select Reason --</option>
             <option value="Distance / Location">Distance / Location too far</option>
             <option value="Fees / Pricing">Fees / Budget constraints</option>
             <option value="Went to Competitor / Other Clinic">Went to Competitor / Other Clinic</option>
@@ -9321,7 +9332,7 @@ document.addEventListener('click', async e => {
           <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
             Select New Sanitised Bed <span style="color:#ef4444;">*</span>
             <select name="new_bed" required class="input" style="font-size:13px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;">
-              <option value="" selected disabled>-- Select New Bed --</option>
+              <option value="" selected>-- Select New Bed --</option>
               ${freeBeds.length > 0 ? freeBeds.map(b => `<option value="${b.id}">${b.id} (Ready & Sanitised)</option>`).join('') : '<option value="">No other beds currently ready</option>'}
             </select>
           </label>
@@ -9441,7 +9452,7 @@ document.addEventListener('click', async e => {
           <label style="font-size:13px;font-weight:600;color:#334155;display:flex;flex-direction:column;gap:6px;">
             Preferred Slot
             <select id="resched-slot-input" class="input" style="font-size:13px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;">
-              <option value="" selected disabled>-- Select Time Slot --</option>
+              <option value="" selected>-- Select Time Slot --</option>
               <option value="10:00">10:00 AM (Morning)</option>
               <option value="11:30">11:30 AM (Midday)</option>
               <option value="15:00">03:00 PM (Afternoon)</option>
@@ -10858,7 +10869,7 @@ function viewProgressOutcomes() {
             <div style="grid-column:1 / -1;">
               <label style="font-size:12px;font-weight:600;display:block;margin-bottom:3px;">Clinical Decision *</label>
               <select id="rv-decision" style="width:100%;padding:7px 10px;font-size:12.5px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;font-weight:600;">
-                <option value="" selected disabled>-- Select Clinical Decision --</option>
+                <option value="" selected>-- Select Clinical Decision --</option>
                 <option value="Continue">Continue Current Care Plan</option>
                 <option value="Change plan">Change Plan / Protocol Alteration</option>
                 <option value="Ready for discharge">Ready for Discharge</option>
@@ -11521,16 +11532,15 @@ document.addEventListener('input', e => {
   }
 });
 
-// Auto-save draft every 30 seconds
+// Auto-save draft in memory every 30 seconds
 setInterval(() => {
   if (page === 'New Registration' && !regSuccessPatient && regDraft && (regDraft.name || regDraft.phone)) {
     try {
       syncRegDraftFromDOM();
-      localStorage.setItem('rehab_reg_draft', JSON.stringify(regDraft));
       const now = new Date();
       regDraftSavedTime = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       const statusEl = document.getElementById('reg-draft-status');
-      if (statusEl) statusEl.textContent = 'Draft saved ' + regDraftSavedTime;
+      if (statusEl) statusEl.textContent = 'Active draft ' + regDraftSavedTime;
     } catch (_) {}
   }
 }, 30000);
@@ -11542,12 +11552,11 @@ window.addEventListener('keydown', e => {
       e.preventDefault();
       try {
         syncRegDraftFromDOM();
-        localStorage.setItem('rehab_reg_draft', JSON.stringify(regDraft));
         const now = new Date();
         regDraftSavedTime = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         const statusEl = document.getElementById('reg-draft-status');
-        if (statusEl) statusEl.textContent = 'Draft saved ' + regDraftSavedTime;
-        toast('Draft saved ' + regDraftSavedTime);
+        if (statusEl) statusEl.textContent = 'Active draft ' + regDraftSavedTime;
+        toast('Draft kept in memory ' + regDraftSavedTime);
       } catch (_) {}
     }
   }
