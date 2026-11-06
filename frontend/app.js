@@ -1378,7 +1378,7 @@ function viewUsersAndRoles() {
               </div>
               <div class="ur-form-group">
                 <label class="ur-label">Role *</label>
-                <select name="role" class="ur-select">
+                <select name="role" class="ur-select" required>
                   <option value="" selected disabled>-- Select Role --</option>
                   ${roles.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}
                 </select>
@@ -2542,8 +2542,8 @@ function viewNewRegistration() {
 
                 <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Gender *</label>
-                  <select id="reg-sex" name="sex" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
-                    <option value="" ${!d.sex ? 'selected' : ''}>-- Select Gender --</option>
+                  <select id="reg-sex" name="sex" required style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
+                    <option value="" ${!d.sex ? 'selected disabled' : ''}>-- Select Gender --</option>
                     <option value="Female" ${d.sex === 'Female' ? 'selected' : ''}>Female</option>
                     <option value="Male" ${d.sex === 'Male' ? 'selected' : ''}>Male</option>
                     <option value="Other" ${d.sex === 'Other' ? 'selected' : ''}>Other</option>
@@ -2554,7 +2554,7 @@ function viewNewRegistration() {
                 <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Blood Group</label>
                   <select id="reg-blood-group" name="blood_group" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
-                    <option value="" ${!d.blood_group ? 'selected' : ''}>-- Select Blood Group --</option>
+                    <option value="" ${!d.blood_group ? 'selected disabled' : ''}>-- Select Blood Group --</option>
                     <option value="Unknown" ${d.blood_group === 'Unknown' ? 'selected' : ''}>Unknown</option>
                     <option value="A+" ${d.blood_group === 'A+' ? 'selected' : ''}>A+</option>
                     <option value="A-" ${d.blood_group === 'A-' ? 'selected' : ''}>A-</option>
@@ -2570,7 +2570,7 @@ function viewNewRegistration() {
                 <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Preferred Language</label>
                   <select id="reg-language" name="preferred_language" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
-                    <option value="" ${!d.preferred_language ? 'selected' : ''}>-- Select Language --</option>
+                    <option value="" ${!d.preferred_language ? 'selected disabled' : ''}>-- Select Language --</option>
                     <option value="English" ${d.preferred_language === 'English' ? 'selected' : ''}>English</option>
                     <option value="Hindi" ${d.preferred_language === 'Hindi' ? 'selected' : ''}>Hindi</option>
                     <option value="Telugu" ${d.preferred_language === 'Telugu' ? 'selected' : ''}>Telugu</option>
@@ -2591,7 +2591,7 @@ function viewNewRegistration() {
                 <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">ID Proof Type (Optional)</label>
                   <select id="reg-id-type" name="id_proof_type" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
-                    <option value="" ${!d.id_proof_type ? 'selected' : ''}>-- Select ID Proof Type --</option>
+                    <option value="" ${!d.id_proof_type ? 'selected disabled' : ''}>-- Select ID Proof Type --</option>
                     <option value="Aadhaar" ${d.id_proof_type === 'Aadhaar' ? 'selected' : ''}>Aadhaar Card</option>
                     <option value="Passport" ${d.id_proof_type === 'Passport' ? 'selected' : ''}>Passport</option>
                     <option value="Driving License" ${d.id_proof_type === 'Driving License' ? 'selected' : ''}>Driving License</option>
@@ -2671,8 +2671,8 @@ function viewNewRegistration() {
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">
                     Relationship ${val.isMinor ? '*' : ''}
                   </label>
-                  <select id="reg-relationship" name="relationship" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
-                    <option value="" ${!d.relationship ? 'selected' : ''}>-- Select Relationship --</option>
+                  <select id="reg-relationship" name="relationship" ${val.isMinor ? 'required' : ''} style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
+                    <option value="" ${!d.relationship ? 'selected disabled' : ''}>-- Select Relationship --</option>
                     <option value="Parent" ${d.relationship === 'Parent' ? 'selected' : ''}>Parent</option>
                     <option value="Spouse" ${d.relationship === 'Spouse' ? 'selected' : ''}>Spouse</option>
                     <option value="Child" ${d.relationship === 'Child' ? 'selected' : ''}>Child / Offspring</option>
@@ -2714,8 +2714,8 @@ function viewNewRegistration() {
               <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:14px;margin-bottom:18px;">
                 <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Referral Source *</label>
-                  <select id="reg-referral-source" name="referral_source" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
-                    <option value="" ${!d.referral_source ? 'selected' : ''}>-- Select Referral Source --</option>
+                  <select id="reg-referral-source" name="referral_source" required style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
+                    <option value="" ${!d.referral_source ? 'selected disabled' : ''}>-- Select Referral Source --</option>
                     <option value="Doctor referral" ${d.referral_source === 'Doctor referral' ? 'selected' : ''}>Doctor referral</option>
                     <option value="Self / Walk-in" ${d.referral_source === 'Self / Walk-in' ? 'selected' : ''}>Self / Walk-in</option>
                     <option value="Online" ${d.referral_source === 'Online' ? 'selected' : ''}>Online / Website</option>
@@ -2969,8 +2969,8 @@ function viewNewRegistration() {
                       Paid now
                     </label>
                     ${d.payment_option === 'Paid now' ? `
-                      <select id="reg-pay-mode" name="payment_mode" style="padding:6px 10px;border-radius:6px;border:1px solid #cbd5e1;font-size:12.5px;">
-                        <option value="" ${!d.payment_mode ? 'selected' : ''}>-- Select Payment Mode --</option>
+                      <select id="reg-pay-mode" name="payment_mode" required style="padding:6px 10px;border-radius:6px;border:1px solid #cbd5e1;font-size:12.5px;">
+                        <option value="" ${!d.payment_mode ? 'selected disabled' : ''}>-- Select Payment Mode --</option>
                         <option value="Cash" ${d.payment_mode === 'Cash' ? 'selected' : ''}>Cash</option>
                         <option value="UPI" ${d.payment_mode === 'UPI' ? 'selected' : ''}>UPI / QR</option>
                         <option value="Card" ${d.payment_mode === 'Card' ? 'selected' : ''}>Credit/Debit Card</option>
@@ -3018,7 +3018,7 @@ function viewNewRegistration() {
                   <div>
                     <label style="font-size:12px;color:#64748b;display:block;margin-bottom:4px;">Preferred Time Window</label>
                     <select id="reg-pref-time" name="preferred_time" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;">
-                      <option value="" ${!d.preferred_time ? 'selected' : ''}>-- Select Time Window --</option>
+                      <option value="" ${!d.preferred_time ? 'selected disabled' : ''}>-- Select Time Window --</option>
                       <option value="Morning" ${d.preferred_time === 'Morning' ? 'selected' : ''}>Morning (09:00 AM - 01:00 PM)</option>
                       <option value="Afternoon" ${d.preferred_time === 'Afternoon' ? 'selected' : ''}>Afternoon (01:00 PM - 05:00 PM)</option>
                       <option value="Evening" ${d.preferred_time === 'Evening' ? 'selected' : ''}>Evening (05:00 PM - 08:00 PM)</option>
@@ -3027,7 +3027,7 @@ function viewNewRegistration() {
                   <div>
                     <label style="font-size:12px;color:#64748b;display:block;margin-bottom:4px;">Preferred Therapist / Doctor</label>
                     <select id="reg-pref-therapist" name="preferred_therapist" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;">
-                      <option value="">Any Available Specialist</option>
+                      <option value="" ${!d.preferred_therapist ? 'selected disabled' : ''}>-- Select Specialist (Optional) --</option>
                       ${therapists.map(t => `<option value="${t.id}" ${d.preferred_therapist === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
                     </select>
                   </div>
@@ -4230,10 +4230,10 @@ function viewNewAdmission() {
             <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
               Patient to Admit <span style="color:#ef4444;">*</span>
               <select name="patient" required class="input" id="adm-patient-select" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
-                <option value="">Select registered patient...</option>
+                <option value="" ${!selected ? 'selected disabled' : ''}>-- Select Registered Patient --</option>
                 ${allPatients.map(p => {
                   const pCode = p?.data?.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase());
-                  return `<option value="${p.id}">${esc(p.name)} (${esc(pCode)}) - ${esc(p.phone)}</option>`;
+                  return `<option value="${p.id}" ${p.id === selected ? 'selected' : ''}>${esc(p.name)} (${esc(pCode)}) - ${esc(p.phone)}</option>`;
                 }).join('')}
               </select>
             </label>
@@ -4289,7 +4289,7 @@ function viewNewAdmission() {
             <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
               Active Care Plan Link
               <select name="care_plan" class="input" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
-                <option value="">Auto-create during inpatient stay</option>
+                <option value="" selected>-- Select Care Plan (Optional) --</option>
                 ${(s?.plans || []).map(pl => `<option value="${pl.id}">${getPlanDisplayCode(pl)} - ${esc(name(pl.patient))} (${pl.sessions || 10} sessions)</option>`).join('')}
               </select>
             </label>
@@ -4737,6 +4737,7 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
             <label style="font-size:13px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:8px;">
               Select Patient for Discharge:
               <select id="ds-patient-picker" class="input" style="font-size:13.5px;padding:6px 12px;border:1px solid #cbd5e1;border-radius:6px;min-width:260px;">
+                <option value="" ${!selectedPt.id ? 'selected disabled' : ''}>-- Select Patient for Discharge --</option>
                 ${allPatients.map(p => `
                   <option value="${p.id}" ${p.id === selectedPt.id ? 'selected' : ''}>
                     ${esc(p.name)} (${esc(p?.data?.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase()))})
@@ -5519,14 +5520,14 @@ function viewNewAssessment() {
       temperature: aData.temperature || '98.4',
       weight: aData.weight || pData.weight || '68',
       rom_table: aData.rom_table || JSON.parse(JSON.stringify(STANDARD_ROM_NORMS)).map(r => ({ ...r, left: r.normal - 15, right: r.normal - 10 })),
-      strength_grades: aData.strength_grades || { 'Knee Extensors': 'Grade 4', 'Hip Abductors': 'Grade 3+', 'Ankle Dorsiflexors': 'Grade 5' },
+      strength_grades: aData.strength_grades || curAst?.strength_grades || {},
       posture_gait: aData.posture_gait || ['Antalgic Gait', 'Reduced Lumbar Lordosis'],
       special_tests: aData.special_tests || { 'Straight Leg Raise (SLR)': 'Positive', 'Slump Test': 'Positive', 'Faber Test': 'Negative' },
-      provisional_diagnosis: aData.provisional_diagnosis || curAst?.diagnosis || 'L4-L5 Lumbar Disc Bulge with Radiculopathy',
-      icd_code: aData.icd_code || 'M54.5',
-      icd_name: aData.icd_name || 'Low back pain / Lumbar radiculopathy',
+      provisional_diagnosis: aData.provisional_diagnosis || curAst?.diagnosis || '',
+      icd_code: aData.icd_code || curAst?.icd_code || '',
+      icd_name: aData.icd_name || curAst?.icd_name || '',
       red_flags: aData.red_flags || ['No bowel/bladder incontinence', 'No saddle anesthesia', 'No unexplained weight loss'],
-      recommended_care_setting: aData.recommended_care_setting || curAst?.care_setting || pData.care_setting || 'OPD',
+      recommended_care_setting: aData.recommended_care_setting || curAst?.care_setting || '',
       recommended_sessions: aData.recommended_sessions || 12,
       signed_by: curAst?.signed_by || aData.signed_by || '',
       signed_at: curAst?.signed_at || aData.signed_at || ''
@@ -5575,6 +5576,7 @@ function viewNewAssessment() {
         <div>
           <label style="font-size:11px;font-weight:600;color:#64748b;display:block;margin-bottom:2px;">Select Patient</label>
           <select id="ast-patient-picker" data-action="ast-switch-patient" style="padding:6px 10px;font-size:12.5px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;">
+            <option value="" ${!p ? 'selected disabled' : ''}>-- Select Patient --</option>
             ${allPatients.map(pt => `
               <option value="${pt.id}" ${pt.id === p.id ? 'selected' : ''}>
                 ${esc(pt.name)} (${(pt.data && pt.data.patient_id) || pt.id.slice(0, 4)})
@@ -7026,16 +7028,20 @@ const realGuardian = p => (p.guardian && p.guardian !== 'None on file') ? p.guar
 
 function select(label, key, opts, value = '', required = true) {
   const cleanLabel = label.replace(/[*:]/g, '').trim();
+  const cleanOpts = opts.filter(o => {
+    const v = Array.isArray(o) ? o[0] : o;
+    return v !== '' && v !== null && v !== undefined;
+  });
   return `<label>${label}<select name="${key}" ${required ? 'required' : ''}>
     <option value="" ${!value ? 'selected disabled' : ''}>-- Select ${cleanLabel} --</option>
-    ${opts.map(o => {
+    ${cleanOpts.map(o => {
       const [v, l] = Array.isArray(o) ? o : [o, o];
       return `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`;
     }).join('')}</select></label>`;
 }
 function pfield(ptId) {
-  const cur = ptId || selected || (s?.patients && s.patients[0]?.id) || '';
-  return select('Patient *', 'patient', (s?.patients || []).map(p => [p.id, p.name + ' · ' + (p.data?.patient_id || p.id.slice(0, 8))]), cur);
+  const cur = ptId || selected || '';
+  return select('Patient *', 'patient', (s?.patients || []).map(p => [p.id, p.name + ' · ' + (p.data?.patient_id || p.id.slice(0, 8))]), cur, true);
 }
 
 function modal(title, body, form = '', extra = {}, submitLabel = 'Save record', submitClass = 'primary') {
@@ -7189,8 +7195,21 @@ document.addEventListener('click', async e => {
         const temp = $('#ast-temp')?.value || astDraft?.temperature || '98.6';
         const weight = $('#ast-weight')?.value || astDraft?.weight || '70';
         const diag = $('#ast-provisional-diagnosis')?.value || astDraft?.provisional_diagnosis || 'Musculoskeletal impairment';
-        const icd = $('#ast-icd-select')?.value || astDraft?.icd_code || 'M54.5';
-        const careSetting = $('#ast-care-setting')?.value || astDraft?.recommended_care_setting || 'OPD';
+        const icd = $('#ast-icd-select')?.value || astDraft?.icd_code || '';
+        const careSetting = $('#ast-care-setting')?.value || astDraft?.recommended_care_setting || '';
+
+        if (status === 'Signed' || status === 'Pending review') {
+          if (!careSetting) {
+            toast('Please select a recommended care setting.', 'error');
+            b.disabled = false;
+            return;
+          }
+          if (!icd) {
+            toast('Please select an ICD-10 diagnosis code.', 'error');
+            b.disabled = false;
+            return;
+          }
+        }
         const recSessions = parseInt($('#ast-rec-sessions')?.value) || astDraft?.recommended_sessions || 12;
 
         const payload = {
@@ -7362,7 +7381,11 @@ document.addEventListener('click', async e => {
         const rate = parseInt($('#plan-rate')?.value) || planDraft?.rate_per_session || 750;
         const disc = parseInt($('#plan-discount-pct')?.value) || planDraft?.discount_pct || 10;
         const ins = parseInt($('#plan-insurance-pct')?.value) || planDraft?.insurance_cover_pct || 0;
-        const setting = $('#plan-setting')?.value || planDraft?.care_setting || 'OPD';
+        const setting = $('#plan-setting')?.value || planDraft?.care_setting || '';
+        if (!setting) {
+          toast('Please select a care setting for this care plan.', 'error');
+          return;
+        }
         const shortGoals = $('#plan-short-goals')?.value || planDraft?.short_term_goals || '';
         const longGoals = $('#plan-long-goals')?.value || planDraft?.long_term_goals || '';
 
@@ -7414,7 +7437,11 @@ document.addEventListener('click', async e => {
         const rate = parseInt($('#plan-rate')?.value) || planDraft?.rate_per_session || 750;
         const disc = parseInt($('#plan-discount-pct')?.value) || planDraft?.discount_pct || 10;
         const ins = parseInt($('#plan-insurance-pct')?.value) || planDraft?.insurance_cover_pct || 0;
-        const setting = $('#plan-setting')?.value || planDraft?.care_setting || 'OPD';
+        const setting = $('#plan-setting')?.value || planDraft?.care_setting || '';
+        if (!setting) {
+          toast('Please select a care setting for this care plan.', 'error');
+          return;
+        }
         const shortGoals = $('#plan-short-goals')?.value || planDraft?.short_term_goals || '';
         const longGoals = $('#plan-long-goals')?.value || planDraft?.long_term_goals || '';
         const perWeek = parseInt($('#plan-sessions-per-week')?.value) || 3;
@@ -7632,7 +7659,12 @@ document.addEventListener('click', async e => {
       try {
         const pId = b.dataset.patient;
         const planId = b.dataset.plan;
-        const dec = $('#rv-decision')?.value || 'Continue';
+        const dec = $('#rv-decision')?.value;
+        if (!dec) {
+          toast('Please select a clinical decision.', 'error');
+          b.disabled = false;
+          return;
+        }
         const pain = parseInt($('#rv-pain')?.value) || 3;
         const func = parseInt($('#rv-functional')?.value) || 62;
         const rom = $('#rv-rom')?.value || '55 deg';
@@ -8063,6 +8095,9 @@ document.addEventListener('click', async e => {
       syncRegDraftFromDOM();
       const isBooking = b.dataset.book === 'true';
 
+      const regForm = document.getElementById('single-page-reg-form');
+      if (regForm && !regForm.reportValidity()) return;
+
       // Check exact phone duplicate block
       const cleanPhone = (regDraft.phone || '').replace(/\D/g, '');
       const existingWithPhone = (s?.patients || []).find(p => (p.phone || '').replace(/\D/g, '') === cleanPhone);
@@ -8078,7 +8113,10 @@ document.addEventListener('click', async e => {
         // Focus first invalid element
         if (!regDraft.name) document.getElementById('reg-name')?.focus();
         else if (!regDraft.phone) document.getElementById('reg-phone')?.focus();
+        else if (!regDraft.sex) document.getElementById('reg-sex')?.focus();
+        else if (!regDraft.referral_source) document.getElementById('reg-referral-source')?.focus();
         else if (val.isMinor && !regDraft.guardian) document.getElementById('reg-guardian')?.focus();
+        else if (val.isMinor && !regDraft.relationship) document.getElementById('reg-relationship')?.focus();
         else if (!regDraft.concern) document.getElementById('reg-concern')?.focus();
         else if (!regDraft.treatment_consent) document.getElementById('reg-treat-consent')?.focus();
         return;
@@ -8235,7 +8273,11 @@ document.addEventListener('click', async e => {
       const submitBtn = dlg?.querySelector('.btn-modal-submit');
       if (submitBtn) {
         submitBtn.onclick = async () => {
-          const reason = document.getElementById('lost-reason-select')?.value || 'Other';
+          const reason = document.getElementById('lost-reason-select')?.value;
+          if (!reason) {
+            toast('Please select a reason for marking enquiry as lost.', 'error');
+            return;
+          }
           dlg.close();
           try {
             await transact('enquiryStage', { patient: enqId, stage: 'Lost', lost_reason: reason });
@@ -8897,38 +8939,38 @@ document.addEventListener('click', async e => {
     }
     else if (a === 'admit') {
       const beds = (s?.beds || []).filter(b => b.status === 'Ready' && !(s?.admissions || []).some(x => x.bed === b.id && x.status === 'Active'));
-      const ptId = v || selected || (s?.patients && s.patients[0]?.id) || '';
+      const ptId = v || selected || '';
       modal('Inpatient Admission & Bed Allocation', `
         ${pfield(ptId)}
-        ${beds.length > 0 ? select('Available bed *', 'bed', beds.map(b => [b.id, b.id + ' · ' + b.room]), v || beds[0].id) : '<p style="color:#b91c1c;padding:6px 0;">No Ready beds currently available. Clean and release a bed first.</p>'}
+        ${beds.length > 0 ? select('Available bed *', 'bed', beds.map(b => [b.id, b.id + ' · ' + b.room]), '') : '<p style="color:#b91c1c;padding:6px 0;">No Ready beds currently available. Clean and release a bed first.</p>'}
         ${input('Admission date *', 'start', 'date', C.today())}
         ${input('Daily bed rate (₹) *', 'rate', 'number', '1200')}
       `, 'admit', {}, 'Admit Patient', 'primary');
     }
     else if (a === 'book') {
       const therapists = (s?.staff || []).filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
-      const ptId = v || selected || (s?.patients && s.patients[0]?.id) || '';
+      const ptId = v || selected || '';
       const ptPlans = (s?.plans || []).filter(p => p.patient === ptId && p.status === 'Active');
       const planOptions = ptPlans.length > 0 
         ? ptPlans.map(p => [p.id, (p.data?.plan_id || 'Plan') + ' - ' + (p.goal || 'Therapy')])
         : [['auto', 'Initial Assessment & Rehab Plan (Auto-created)']];
       modal('Book Appointment', `
         ${pfield(ptId)}
-        ${select('Care plan *', 'plan', planOptions, planOptions[0][0])}
+        ${select('Care plan *', 'plan', planOptions, '')}
         ${select('Care setting *', 'care_setting', [
           ['OPD', 'OPD (Outpatient Clinic)'],
           ['IPD', 'IPD (Inpatient / Bedside)'],
           ['Home', 'Home Visit / Community Programme']
-        ], 'OPD')}
+        ], '')}
         ${input('Date *', 'date', 'date', scheduleDate || C.today())}
         ${input('Time *', 'time', 'time', '10:00')}
         ${input('Duration (minutes) *', 'duration', 'number', '45')}
-        ${select('Physiotherapist *', 'therapist', therapists.length > 0 ? therapists.map(u => [u.id, u.name]) : [[user.id, user.name]])}
-        ${select('Treatment room *', 'room', ['Therapy 1', 'Therapy 2', 'Neuro gym', 'Bedside', 'Home visit'])}
+        ${select('Physiotherapist *', 'therapist', therapists.length > 0 ? therapists.map(u => [u.id, u.name]) : [[user.id, user.name]], '')}
+        ${select('Treatment room *', 'room', ['Therapy 1', 'Therapy 2', 'Neuro gym', 'Bedside', 'Home visit'], '')}
       `, 'book', {}, 'Book Appointment', 'primary');
     }
     else if (a === 'open-create-invoice') {
-      const ptId = b.dataset.patient || v || selected || (s?.patients && s.patients[0]?.id) || '';
+      const ptId = b.dataset.patient || v || selected || '';
       const plans = (s?.plans || []).filter(p => p.patient === ptId);
       modal('Create Patient Invoice', `
         ${pfield(ptId)}
@@ -8942,18 +8984,18 @@ document.addEventListener('click', async e => {
           ['Pending Pre-Auth', 'Pending Pre-Auth'],
           ['Approved', 'Approved & Documented'],
           ['Claim Submitted', 'Claim Submitted']
-        ], 'None')}
+        ], '')}
       `, 'invoiceCreate', {}, 'Create Invoice', 'primary');
     }
     else if (a === 'open-receive-payment') {
       const invId = b.dataset.invoice || v || '';
       const targetInv = (s?.invoices || []).find(i => i.id === invId);
-      const ptId = b.dataset.patient || targetInv?.patient || selected || (s?.patients && s.patients[0]?.id) || '';
+      const ptId = b.dataset.patient || targetInv?.patient || selected || '';
       const unpaidInvoices = (s?.invoices || []).filter(i => (!ptId || i.patient === ptId) && i.status !== 'Paid');
       const dueBal = targetInv ? (targetInv.total - (targetInv.paid_amount || 0)) / 100 : 1000;
       modal('Receive Payment / Settlement', `
         ${pfield(ptId)}
-        ${unpaidInvoices.length > 0 ? select('Select Invoice to Settle', 'invoice_id', unpaidInvoices.map(i => [i.id, (i.data?.invoice_id || 'INV') + ' · Due: ₹' + ((i.total - (i.paid_amount || 0)) / 100)]), invId || unpaidInvoices[0].id) : ''}
+        ${unpaidInvoices.length > 0 ? select('Select Invoice to Settle', 'invoice_id', unpaidInvoices.map(i => [i.id, (i.data?.invoice_id || 'INV') + ' · Due: ₹' + ((i.total - (i.paid_amount || 0)) / 100)]), invId || '') : ''}
         ${input('Payment Amount (₹) *', 'amount', 'number', String(dueBal > 0 ? dueBal : 500))}
         ${select('Payment Method *', 'method', [
           ['Cash', 'Cash'],
@@ -8961,7 +9003,7 @@ document.addEventListener('click', async e => {
           ['Card', 'Credit / Debit Card'],
           ['Bank transfer', 'Bank Transfer / NEFT'],
           ['Insurance', 'Insurance Settlement']
-        ], 'UPI')}
+        ], '')}
         ${input('Transaction / Reference Note', 'reference', 'text', '', false)}
       `, unpaidInvoices.length > 0 ? 'invoicePay' : 'payment', {}, 'Record Payment', 'primary');
     }
@@ -9000,7 +9042,7 @@ document.addEventListener('click', async e => {
         ['therapist', 'Therapist'],
         ['nurse', 'Nurse'],
         ['accounts', 'Accounts']
-      ], 'therapist')}
+      ], '', true)}
         <label class="wide" style="font-size:12px;font-weight:600;color:#475569;">
           Initial Password (12+ characters) *
           <div class="pw-toggle-wrap" style="margin-top:4px;">
@@ -9477,6 +9519,11 @@ document.addEventListener('click', async e => {
       `, 'reschedFU');
     }
     else if (a === 'submit-reschedule-followup-action') {
+      const slot = document.getElementById('resched-slot-input')?.value;
+      if (!slot) {
+        toast('Please select a preferred time slot.', 'error');
+        return;
+      }
       const newDate = document.getElementById('resched-date-input')?.value || C.today();
       document.getElementById('dialog').close();
       toast(`Follow-up milestone rescheduled to ${newDate}. Reminders updated.`);
@@ -9518,8 +9565,8 @@ document.addEventListener('submit', async e => {
     const deposit = parseFloat(fd.get('deposit') || '0');
     const preauth = fd.get('insurance_preauth') || '';
 
-    if (!patientId || !bedId) {
-      toast('Please select both a patient and an available bed.', 'error');
+    if (!patientId || !bedId || !docId) {
+      toast('Please complete all required fields (patient, doctor, bed).', 'error');
       return;
     }
 
@@ -9546,10 +9593,15 @@ document.addEventListener('submit', async e => {
 
   if (e.target.id === 'discharge-summary-form') {
     e.preventDefault();
+    if (!e.target.reportValidity()) return;
     const fd = new FormData(e.target);
     const ptId = dischargeSelectedPatient;
     const date = fd.get('date') || C.today();
-    const reason = fd.get('reason') || 'Goals met';
+    const reason = fd.get('reason');
+    if (!reason) {
+      toast('Please select a discharge reason.', 'error');
+      return;
+    }
     const finalDiag = fd.get('final_diagnosis') || '';
     const hep = fd.get('home_exercise_plan') || '';
     const precautions = fd.get('precautions') || '';
