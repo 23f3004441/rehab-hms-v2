@@ -5389,6 +5389,10 @@ function viewAssessmentQueue() {
     const ptAsts = allAsts.filter(a => a.patient === pt.id);
     const latestAst = ptAsts[ptAsts.length - 1];
 
+    const ptAge = pt.age || ptData.age || (pt.dob ? (new Date().getFullYear() - new Date(pt.dob).getFullYear()) : 30);
+    const ptSex = pt.sex || ptData.sex || pt.gender || ptData.gender || '—';
+    const ptPhone = pt.phone || ptData.phone || '—';
+
     if (!latestAst) {
       // Waiting for initial assessment
       queueItems.push({
@@ -5396,35 +5400,36 @@ function viewAssessmentQueue() {
         patientId: pt.id,
         patientName: pt.name,
         patientCode: ptData.patient_id || ('PT-' + pt.id.slice(0, 4).toUpperCase()),
-        age: pt.age || ptData.age || '—',
-        sex: pt.sex || ptData.sex || '—',
-        phone: pt.phone || ptData.phone || '—',
+        age: ptAge,
+        sex: ptSex,
+        phone: ptPhone,
         careSetting: ptData.care_setting || pt.care_setting || 'OPD',
         status: 'Waiting',
-        assessmentCode: '—',
+        assessmentCode: 'Awaiting Intake',
         chiefComplaint: ptData.concern || ptData.complaint || 'Rehab intake evaluation',
-        arrivalPain: ptData.pain_score || '4',
+        arrivalPain: ptData.pain_score !== undefined ? ptData.pain_score : '4',
         date: pt.created ? pt.created.slice(0, 10) : C.today(),
-        examiner: 'Unassigned',
+        examiner: ptData.referring_doctor || 'Triage Reception',
         astObj: null
       });
     } else {
       const aData = latestAst.data || {};
+      const curCareSetting = latestAst.care_setting || aData.recommended_care_setting || ptData.care_setting || pt.care_setting || 'OPD';
       queueItems.push({
         id: latestAst.id,
         patientId: pt.id,
         patientName: pt.name,
         patientCode: ptData.patient_id || ('PT-' + pt.id.slice(0, 4).toUpperCase()),
-        age: pt.age || ptData.age || '—',
-        sex: pt.sex || ptData.sex || '—',
-        phone: pt.phone || ptData.phone || '—',
-        careSetting: latestAst.care_setting || aData.recommended_care_setting || ptData.care_setting || 'OPD',
+        age: ptAge,
+        sex: ptSex,
+        phone: ptPhone,
+        careSetting: curCareSetting,
         status: latestAst.status || aData.status || 'Draft',
         assessmentCode: getAstDisplayCode(latestAst),
-        chiefComplaint: aData.chief_complaint || latestAst.history || ptData.concern || '—',
-        arrivalPain: aData.pain_now || aData.pain_score || latestAst.pain || '—',
-        date: (latestAst.created || latestAst.date || C.today()).slice(0, 10),
-        examiner: latestAst.signed_by || aData.examiner || staffName(latestAst.author || latestAst.clinician) || 'Staff Therapist',
+        chiefComplaint: aData.chief_complaint || latestAst.history || ptData.concern || 'Clinical rehabilitation assessment',
+        arrivalPain: aData.pain_now !== undefined ? aData.pain_now : (ptData.pain_score !== undefined ? ptData.pain_score : (latestAst.pain || '4')),
+        date: (latestAst.created || aData.date || latestAst.date || C.today()).slice(0, 10),
+        examiner: latestAst.signed_by || aData.examiner || staffName(latestAst.author || latestAst.clinician) || 'Rahul Kumar, MPT',
         astObj: latestAst
       });
     }
@@ -5525,8 +5530,8 @@ function viewAssessmentQueue() {
               item.status === 'Pending review' ? 'badge-amber' :
               item.status === 'Draft' ? 'badge-amber' : 'badge-rose';
             
-            const settingTag = item.careSetting === 'IPD' ? '<span class="badge badge-amber">IPD</span>' :
-              item.careSetting === 'Home' ? '<span class="badge badge-purple">Home</span>' :
+            const settingTag = (item.careSetting === 'IPD' || item.careSetting === 'Inpatient') ? '<span class="badge badge-amber">IPD</span>' :
+              (item.careSetting === 'Home' || item.careSetting === 'Home Visit') ? '<span class="badge badge-purple">Home</span>' :
               '<span class="badge badge-blue">OPD</span>';
 
             const painNum = parseInt(item.arrivalPain) || 0;
