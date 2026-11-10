@@ -18,11 +18,18 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    with op.batch_alter_table('admissions', schema=None) as batch_op:
-        batch_op.add_column(sa.Column('admission_code', sa.String(length=50), nullable=True))
+    bind = op.get_bind()
+    insp = sa.inspect(bind)
 
-    with op.batch_alter_table('clinical_discharges', schema=None) as batch_op:
-        batch_op.add_column(sa.Column('discharge_code', sa.String(length=50), nullable=True))
+    adm_cols = [c['name'] for c in insp.get_columns('admissions')]
+    if 'admission_code' not in adm_cols:
+        with op.batch_alter_table('admissions', schema=None) as batch_op:
+            batch_op.add_column(sa.Column('admission_code', sa.String(length=50), nullable=True))
+
+    dis_cols = [c['name'] for c in insp.get_columns('clinical_discharges')]
+    if 'discharge_code' not in dis_cols:
+        with op.batch_alter_table('clinical_discharges', schema=None) as batch_op:
+            batch_op.add_column(sa.Column('discharge_code', sa.String(length=50), nullable=True))
 
 
 def downgrade() -> None:

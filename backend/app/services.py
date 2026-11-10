@@ -1,5 +1,5 @@
 """Atomic clinical and financial commands; browser state is never trusted."""
-from datetime import datetime, date
+from datetime import datetime, date, timedelta, time as dt_time
 import hashlib, json
 from zoneinfo import ZoneInfo
 from sqlalchemy import select, text, func, or_, delete, update
@@ -9,6 +9,9 @@ from .security import hasher, verify, revoke_user_sessions
 
 def today() -> str:
     return datetime.now(ZoneInfo('Asia/Kolkata')).date().isoformat()
+
+def now() -> datetime:
+    return datetime.now(ZoneInfo('Asia/Kolkata'))
 
 def require(ok: bool, message: str, status: int = 409):
     if not ok:
@@ -245,6 +248,11 @@ def apply(db, action: str, x, actor: User):
         p_priority = data.get('priority', 'Routine')
         p_gender = getattr(x, 'sex', 'Female')
         p_dob = getattr(x, 'dob', None)
+        if p_dob and isinstance(p_dob, str):
+            try:
+                p_dob = date.fromisoformat(p_dob)
+            except Exception:
+                p_dob = None
 
         p_data = {
             **data,
@@ -332,9 +340,9 @@ def apply(db, action: str, x, actor: User):
             )
             db.add(inv)
             if reg_fee > 0:
-                charge(db, entity.id, int(reg_fee), 'Registration fee', f'reg_fee:{entity.id}', actor)
+                charge(db, entity.id, int(round(reg_fee * 100)), 'Registration fee', f'reg_fee:{entity.id}', actor)
             if paid_amt > 0:
-                db.add(Payment(id=uid(), patient=entity.id, date=today(), amount=int(paid_amt), method=pay_mode or 'Cash', reference=f'reg:{entity.id}', author=actor.id))
+                db.add(Payment(id=uid(), patient=entity.id, date=today(), amount=int(round(paid_amt * 100)), method=pay_mode or 'Cash', reference=f'reg:{entity.id}', author=actor.id))
 
     elif action == 'enquiryStage':
         p = db.get(Patient, x.patient)
@@ -392,12 +400,13 @@ def apply(db, action: str, x, actor: User):
         entity = p
 
     elif action == 'assessment':
+        require(actor.role in ('clinical_lead', 'therapist', 'admin'), 'Reception or unauthorized staff cannot record clinical assessments.', 403)
         aid = data.get('assessment_id')
         entity = None
         req_status = data.get('status', 'Draft')
 
         # Check role permission for signing
-        if req_status == 'Signed' or data.get('doctor_action') == 'approve':
+        if req_status == 'Signed' or data.get('doctor_action') == 'approve' or data.get('signed') is True:
             require(actor.role in ('clinical_lead', 'admin'), 'Only a doctor or clinical lead may sign and finalize an assessment.', 403)
 
         if aid:
@@ -607,7 +616,6 @@ def apply(db, action: str, x, actor: User):
             # B. Automatically create appointment series in Scheduling
             per_week = data.get('sessions_per_week', 3)
             c_setting = data.get('care_setting', 'OPD')
-            from datetime import timedelta
             cur_date = date.today() + timedelta(days=1)
             sessions_scheduled = 0
             therapist_id = actor.id if actor.role == 'therapist' else (db.scalar(select(User.id).where(User.role == 'therapist', User.active == True).limit(1)) or actor.id)
@@ -716,18 +724,24 @@ def apply(db, action: str, x, actor: User):
         data['plan'] = plan.id
         therapist = db.get(User, x.therapist)
         require(therapist and therapist.active and therapist.role in {'therapist', 'clinical_lead'}, 'Select an active therapist.')
-        start = x.time.hour * 60 + x.time.minute
-        require(x.time.second == 0 and start + x.duration <= 1440, 'Invalid session time.')
+        t_val = x.time
+        if isinstance(t_val, str):
+            parts = [int(p) for p in t_val.split(':')]
+            t_val = dt_time(parts[0], parts[1])
+        start = t_val.hour * 60 + t_val.minute
+        require(t_val.second == 0 and start + x.duration <= 1440, 'Invalid session time.')
         for a in db.scalars(select(Appointment).where(Appointment.date == data['date'], Appointment.status.not_in(['Cancelled', 'No-show']))):
             other = int(a.time[:2]) * 60 + int(a.time[3:])
             if a.patient == pid or a.therapist == x.therapist or a.room == x.room:
                 require(not (start < other + a.duration and other < start + x.duration), 'Patient, therapist or room has an overlapping session.')
         appt_dict = {k: v for k, v in data.items() if k in {'patient', 'plan', 'therapist', 'date', 'duration', 'room'}}
-        entity = Appointment(**appt_dict, time=x.time.strftime('%H:%M'), status='Scheduled')
+        entity = Appointment(**appt_dict, time=t_val.strftime('%H:%M'), status='Scheduled')
 
     elif action in {'status', 'complete'}:
         a = db.get(Appointment, x.appointment)
-        require(a and a.patient == pid, 'Appointment not found.')
+        require(a is not None, 'Appointment not found.')
+        if pid:
+            require(a.patient == pid, 'Appointment does not belong to specified patient.')
         if actor.role == 'therapist':
             require(a.therapist == actor.id, 'Only the assigned therapist may document this session.', 403)
         if action == 'status':
@@ -921,7 +935,6 @@ def apply(db, action: str, x, actor: User):
             p.data = p_data
 
         # D. Automatically create 2-week and 6-week follow-up appointments
-        from datetime import timedelta
         f_therapist = data.get('therapist')
         if not f_therapist and data.get('care_plan_id'):
             c_plan = db.get(Plan, data['care_plan_id'])
@@ -1055,6 +1068,7 @@ def apply(db, action: str, x, actor: User):
 
         ds_count = db.scalar(select(func.count(Discharge.id))) or 0
         ds_code = f"DS-{ds_count + 1:04d}"
+        end_d = date.fromisoformat(str(x.end)) if isinstance(x.end, str) else (x.end or date.today())
 
         # 1. Update patient status to Discharged
         pt = db.get(Patient, pid)
@@ -1062,26 +1076,27 @@ def apply(db, action: str, x, actor: User):
             pt.status = 'Discharged'
             p_dict = dict(pt.data or {})
             p_dict['status'] = 'Discharged'
-            p_dict['discharged_date'] = str(data['end'])
+            p_dict['discharged_date'] = end_d.isoformat()
             pt.data = p_dict
 
         # 2. Release active inpatient stay if applicable
         a = db.get(Admission, x.admission) if x.admission else db.scalar(select(Admission).where(Admission.patient == pid, Admission.status == 'Active').limit(1))
         if a and a.status == 'Active':
-            days = max(1, (x.end - date.fromisoformat(a.data.get('start', today()))).days)
+            start_d = date.fromisoformat(str(a.data.get('start', today())))
+            days = max(1, (end_d - start_d).days)
             a.status = 'Discharged'
-            a.data = {**a.data, 'discharge_date': str(data['end']), 'days': days, 'dischargedBy': actor.id}
+            a.data = {**a.data, 'discharge_date': end_d.isoformat(), 'days': days, 'dischargedBy': actor.id}
             b_obj = db.get(Bed, a.bed)
             if b_obj:
                 b_obj.status = 'Cleaning'
-            charge(db, pid, days * (a.data.get('rate') or 250000), f'Inpatient stay charges • {days} day(s)', 'admission:' + a.id, actor, data['end'])
+            charge(db, pid, days * (a.data.get('rate') or 250000), f'Inpatient stay charges • {days} day(s)', 'admission:' + a.id, actor, end_d.isoformat())
 
         # 3. Create clinical discharge summary record
         entity = Discharge(
             patient=pid,
             author=actor.id,
             discharge_code=ds_code,
-            date=str(data['end']),
+            date=end_d.isoformat(),
             reason=data.get('reason', 'Goals met'),
             status='Finalized',
             admin_override=bool(data.get('admin_override', False)),
@@ -1107,7 +1122,7 @@ def apply(db, action: str, x, actor: User):
         therapist_id = actor.id
 
         if data.get('schedule_2wk_followup', True):
-            two_wk_date = (x.end + timedelta(days=14)).isoformat()
+            two_wk_date = (end_d + timedelta(days=14)).isoformat()
             db.add(Appointment(
                 patient=pid,
                 plan=plan_id,
@@ -1120,7 +1135,7 @@ def apply(db, action: str, x, actor: User):
             ))
 
         if data.get('schedule_6wk_followup', True):
-            six_wk_date = (x.end + timedelta(days=42)).isoformat()
+            six_wk_date = (end_d + timedelta(days=42)).isoformat()
             db.add(Appointment(
                 patient=pid,
                 plan=plan_id,
