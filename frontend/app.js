@@ -18,7 +18,7 @@ let s = null, user = null, csrf = '', page = 'Dashboard', selected = '', search 
   openNavGroups = {},
   usersRolesTab = 'users', selectedRoleConfigId = 'therapist', userSearch = '', localRoleDraft = null, userMenuOpen = false, userRoleFilter = 'All', schedView = 'daily',
   enquiryStageFilter = 'All', regStep = 1, dirQuickFilter = 'All', dirTherapistFilter = 'All', dirMoreFiltersOpen = false,
-  dirPageSize = 10, dirPageNum = 1, profileSubTab = 'Overview', enquiryDraft = null, regDraft = {}, regDraftSavedTime = null, regSuccessPatient = null, dupOverride = false, dupSearchQuery = '', activeRegSection = '', regExtractedSummary = '', isExtractingDoc = false, pendingExtractionReview = null,
+  dirPageSize = 10, dirPageNum = 1, profileSubTab = 'Overview', enquiryDraft = null, regDraft = {}, regDraftSavedTime = null, regSuccessPatient = null, selectedSuccessSlot = '10:00', successAssessmentBooked = false, dupOverride = false, dupSearchQuery = '', activeRegSection = '', regExtractedSummary = '', isExtractingDoc = false, pendingExtractionReview = null,
   liveQueueTab = 'All', carePlanFilter = 'All', therapySessionFilter = 'All',
   homeVisitFilter = 'All', billingTab = 'invoices', inventoryFilter = 'All',
   astQueueFilter = 'All', astQueueSearch = '', astActiveTab = 'history', astViewMode = 'form', astSavedSuccess = null, planSuccessActivated = null, sessionSuccessCompleted = null,
@@ -59,7 +59,6 @@ const allNavSections = [
         subItems: [
           { id: 'New Registration', label: 'New Registration', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>` },
           { id: 'Patient Directory', label: 'Patient Directory', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>` },
-          { id: 'Enquiries', label: 'Enquiries', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>` },
           { id: 'Profile & Contacts', label: 'Profile and Contacts', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`, action: 'open-profile-overview' }
         ]
       },
@@ -144,7 +143,7 @@ function getGroupIdForPage(targetPage) {
         if (item.id === p) return item.id;
         for (const sub of item.subItems) {
           if (sub.id === p) return item.id;
-          if ((p === 'Patient Registration' || p === 'Patient Management' || p === 'Patient Directory' || p === 'New Registration' || p === 'Enquiries' || p === 'Profile & Contacts' || p === 'Patient Profile') && (item.id === 'Patient Registration' || item.id === 'Patient Management')) return item.id;
+          if ((p === 'Patient Registration' || p === 'Patient Management' || p === 'Patient Directory' || p === 'New Registration' || p === 'Profile & Contacts' || p === 'Patient Profile') && (item.id === 'Patient Registration' || item.id === 'Patient Management')) return item.id;
           if ((p === 'Staff & Security' || p === 'Users & Roles' || p === 'Audit History') && (item.id === 'Staff & Security' || item.id === 'Users & Roles')) return item.id;
           if (p === 'Clinical Assessment' && item.id === 'Clinical Assessment') return item.id;
           if (p === 'Care Planning' && item.id === 'Care Planning') return item.id;
@@ -2376,12 +2375,113 @@ function getRegValidationState(d) {
   };
 }
 
+function openRegistrationFormModal(p) {
+  const pData = p.data || {};
+  const patientCode = pData.patient_id || p.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase());
+  const regDate = p.created ? p.created.slice(0, 10) : C.today();
+  const staffList = s?.staff || s?.users || [];
+  const therapistList = staffList.filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
+  const preferredTherapistName = pData.preferred_therapist ? (therapistList.find(t => t.id === pData.preferred_therapist)?.name || pData.preferred_therapist) : 'Any Available Physiotherapist';
+
+  modal('Official Patient Registration & Intake Form', `
+    <div style="max-width:640px;margin:0 auto;text-align:left;">
+      <div id="printable-reg-form" style="background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:24px;color:#0f172a;box-shadow:0 4px 15px rgba(0,0,0,0.06);font-family:system-ui,-apple-system,sans-serif;">
+        <!-- Header -->
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f766e;padding-bottom:14px;margin-bottom:16px;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <img src="/assets/hospai-cross.svg" style="width:34px;height:34px;" alt="Logo">
+            <div>
+              <div style="font-size:16px;font-weight:800;color:#0f766e;letter-spacing:-0.3px;">HospAI Rehabilitation & Physiotherapy</div>
+              <div style="font-size:11.5px;color:#64748b;">Patient Intake & Official Registration Record</div>
+            </div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:13px;font-weight:700;color:#0f172a;font-family:monospace;">${esc(patientCode)}</div>
+            <div style="font-size:11px;color:#64748b;">Date: ${esc(regDate)}</div>
+          </div>
+        </div>
+
+        <!-- Section 1: Demographics & QR -->
+        <div style="display:grid;grid-template-columns:1fr 100px;gap:16px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #e2e8f0;">
+          <div>
+            <div style="font-size:15px;font-weight:700;color:#0f172a;margin-bottom:4px;">${esc(p.name)}</div>
+            <div style="font-size:12.5px;color:#475569;line-height:1.6;">
+              <div><strong>Age / Gender:</strong> ${pData.age ? `${pData.age} Yrs` : 'N/A'} • ${esc(pData.sex || 'N/A')} • <strong>Blood:</strong> ${esc(pData.blood_group || 'Unknown')}</div>
+              <div><strong>Primary Mobile:</strong> +91 ${esc(p.phone)}</div>
+              <div><strong>Emergency / Caregiver:</strong> ${esc(pData.caregiver_name || 'N/A')} (${esc(pData.emergency_phone || pData.caregiver_phone || 'None')})</div>
+              <div><strong>Care Setting:</strong> ${esc(pData.care_setting || 'Outpatient')} • <strong>Priority:</strong> ${esc(pData.priority || 'Routine')}</div>
+              <div><strong>Address:</strong> ${esc(pData.address || '')}${pData.city ? `, ${esc(pData.city)}` : ''}${pData.pincode ? ` - ${esc(pData.pincode)}` : ''}</div>
+            </div>
+          </div>
+          <div style="text-align:center;">
+            <img src="/api/patients/${esc(p.id)}/qr" style="width:84px;height:84px;display:block;margin:0 auto 4px;border:1px solid #cbd5e1;padding:2px;border-radius:4px;" alt="QR" />
+            <div style="font-size:9px;color:#64748b;font-weight:600;">Scan to Verify</div>
+          </div>
+        </div>
+
+        <!-- Section 2: Clinical Concern & Medical Profile -->
+        <div style="margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #e2e8f0;font-size:12.5px;">
+          <div style="font-weight:700;color:#0f766e;text-transform:uppercase;font-size:11px;letter-spacing:0.5px;margin-bottom:6px;">Clinical Presentation & Intake Notes</div>
+          <div><strong>Primary Concern / Diagnosis:</strong> ${esc(pData.concern || pData.notes || 'Rehabilitation consultation')}</div>
+          ${pData.allergies ? `<div style="color:#b91c1c;margin-top:4px;"><strong>Allergies:</strong> ${esc(pData.allergies)}</div>` : ''}
+          ${pData.past_surgeries ? `<div style="margin-top:4px;"><strong>Surgical History:</strong> ${esc(pData.past_surgeries)}</div>` : ''}
+          ${pData.safety_recent_fall || pData.safety_numbness_weakness || pData.safety_pregnant ? `
+            <div style="color:#c2410c;margin-top:4px;"><strong>Safety Alerts:</strong> ${[
+              pData.safety_recent_fall ? 'Recent Fall' : null,
+              pData.safety_numbness_weakness ? 'Numbness / Weakness' : null,
+              pData.safety_pregnant ? 'Pregnancy Reported' : null
+            ].filter(Boolean).join(', ')}</div>
+          ` : ''}
+          <div style="margin-top:4px;"><strong>Assigned / Preferred Clinician:</strong> ${esc(preferredTherapistName)}</div>
+          ${pData.referring_doctor ? `<div style="margin-top:4px;"><strong>Referred By:</strong> Dr. ${esc(pData.referring_doctor)} (${esc(pData.referral_center || pData.referral_source || 'Doctor Referral')})</div>` : ''}
+        </div>
+
+        <!-- Section 3: Consent & Authorization -->
+        <div style="margin-bottom:16px;font-size:11.5px;color:#475569;background:#f8fafc;padding:10px 12px;border-radius:6px;border:1px solid #e2e8f0;">
+          <div style="font-weight:700;color:#0f172a;margin-bottom:4px;">Informed Consent & Data Privacy</div>
+          <div>✓ Treatment Consent: Confirmed and agreed by patient/guardian.</div>
+          <div>✓ Privacy & Medical Records Release: Authorized for direct care and institutional continuity.</div>
+          <div style="margin-top:6px;display:flex;justify-content:space-between;padding-top:8px;border-top:1px dashed #cbd5e1;">
+            <span>Authorized Signature: <strong>${esc(pData.guardian ? pData.guardian + ' (Guardian)' : p.name)}</strong></span>
+            <span>Recorded: <strong>${esc(regDate)}</strong></span>
+          </div>
+        </div>
+
+        <!-- Footer Sign-off -->
+        <div style="display:flex;justify-content:space-between;margin-top:20px;padding-top:12px;border-top:1px solid #cbd5e1;font-size:11px;color:#64748b;">
+          <div>Intake Officer: ${esc(user?.name || 'Reception Desk')}</div>
+          <div>Clinician Signature: _________________________</div>
+        </div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div style="display:flex;gap:10px;margin-top:16px;">
+        <button type="button" class="primary" onclick="window.print()" style="flex:1;justify-content:center;gap:6px;">
+          🖨️ Print Intake Form
+        </button>
+        <button type="button" class="light" onclick="document.getElementById('dialog').close()" style="flex:1;justify-content:center;">
+          Close
+        </button>
+      </div>
+    </div>
+  `, '', {}, '', '');
+}
+
 function viewRegistrationSuccess(p) {
   const pData = p.data || {};
   const patientCode = pData.patient_id || p.id.slice(0, 8);
   const staffList = s?.staff || s?.users || [];
   const therapistList = staffList.filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
   const preferredTherapistName = pData.preferred_therapist ? (therapistList.find(t => t.id === pData.preferred_therapist)?.name || pData.preferred_therapist) : 'Any Available Physiotherapist';
+
+  // Evaluation slot list and currently selected slot
+  const evalSlots = [
+    { id: '10:00', label: '10:00 AM – 10:45 AM (Recommended)', start: '10:00', end: '10:45', timeDisplay: '10:00 AM' },
+    { id: '11:30', label: '11:30 AM – 12:15 PM', start: '11:30', end: '12:15', timeDisplay: '11:30 AM' },
+    { id: '15:30', label: '03:30 PM – 04:15 PM', start: '15:30', end: '16:15', timeDisplay: '03:30 PM' }
+  ];
+  const activeSlotId = selectedSuccessSlot || '10:00';
+  const activeSlot = evalSlots.find(sl => sl.id === activeSlotId) || evalSlots[0];
 
   // Medical flags for carried to profile
   const flags = [];
@@ -2393,12 +2493,17 @@ function viewRegistrationSuccess(p) {
   if (pData.past_surgeries) flags.push({ label: `Surgical History: ${pData.past_surgeries}`, color: '#2563eb', bg: '#eff6ff' });
 
   // Still to do
+  const hasBookedAssessment = successAssessmentBooked || (s?.appointments || []).some(ap => ap.patient === p.id);
   const todos = [
-    { text: 'Initial assessment slot confirmed', done: false },
-    { text: 'Signed treatment & privacy consent archived', done: !!pData.signature_image || pData.treatment_consent },
+    { text: 'Initial assessment slot confirmed', done: hasBookedAssessment },
+    { text: 'Signed treatment & privacy consent archived', done: !!pData.signature_image || !!pData.treatment_consent },
     { text: 'ID Proof verified', done: !!(pData.id_proof_number || pData.documents?.some(d => d.category === 'ID proof')) },
     { text: 'Insurance Pre-authorization', done: pData.payer_type !== 'Insurance' }
   ];
+
+  // Clean phone number for WhatsApp URL
+  const rawPhone = (p.phone || '').toString().replace(/\D/g, '');
+  const waPhone = rawPhone.startsWith('91') && rawPhone.length > 10 ? rawPhone : ('91' + rawPhone);
 
   return `
     <div style="max-width:1100px;margin:0 auto;padding-bottom:40px;">
@@ -2417,8 +2522,8 @@ function viewRegistrationSuccess(p) {
           <button type="button" class="primary" data-action="success-start-assessment" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 18px;font-weight:700;background:#168F88;color:#FFFFFF;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(22,143,136,0.3);">
             ▶ Start Initial Assessment →
           </button>
-          <button type="button" class="light" data-action="success-reset-reg" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;">+ Register Another</button>
-          <button type="button" class="light" data-action="success-open-profile" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;">Full Profile</button>
+          <button type="button" class="light" data-action="success-reset-reg" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;">+ Register Another</button>
+          <button type="button" class="light" data-action="success-open-profile" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;">Full Profile</button>
         </div>
       </div>
 
@@ -2469,19 +2574,19 @@ function viewRegistrationSuccess(p) {
 
           <!-- Quick Action Buttons -->
           <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:10px;">
-            <button type="button" class="primary" data-action="print-id-card" style="width:100%;justify-content:center;gap:8px;">
+            <button type="button" class="primary" data-action="open-patient-idcard-modal" data-patient="${esc(p.id)}" style="width:100%;justify-content:center;gap:8px;">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
               Print ID Card
             </button>
-            <button type="button" class="light" data-action="print-reg-form" style="width:100%;justify-content:center;gap:8px;">
+            <button type="button" class="light" data-action="open-reg-form-modal" data-patient="${esc(p.id)}" style="width:100%;justify-content:center;gap:8px;">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
               Print Registration Form
             </button>
-            <a href="https://wa.me/91${esc(p.phone)}?text=${encodeURIComponent(`Dear ${p.name}, welcome to HospAI Physiotherapy & Rehabilitation. Your official Patient ID is ${patientCode}. Our team is ready to assist your recovery.`)}" target="_blank" class="light btn-action-link" style="width:100%;justify-content:center;gap:8px;text-decoration:none;display:inline-flex;align-items:center;padding:8px 14px;border-radius:6px;font-size:13px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-weight:600;">
+            <a href="https://wa.me/${esc(waPhone)}?text=${encodeURIComponent(`Dear ${p.name}, welcome to HospAI Physiotherapy & Rehabilitation. Your official Patient ID is ${patientCode}. Our team is ready to assist your recovery.`)}" target="_blank" class="light btn-action-link" style="width:100%;justify-content:center;gap:8px;text-decoration:none;display:inline-flex;align-items:center;padding:8px 14px;border-radius:6px;font-size:13px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-weight:600;">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
               Send Welcome WhatsApp
             </a>
-            <button type="button" class="light" data-action="nav" data-value="Patient Directory" style="width:100%;justify-content:center;gap:8px;">
+            <button type="button" class="light" data-action="success-back-directory" style="width:100%;justify-content:center;gap:8px;">
               ← Back to Patient Directory
             </button>
           </div>
@@ -2516,18 +2621,26 @@ function viewRegistrationSuccess(p) {
 
             <div style="font-size:12.5px;font-weight:600;color:#334155;margin-bottom:8px;">Suggested Available Evaluation Slots:</div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
-              <button type="button" class="cond-chip active" style="font-size:13px;padding:8px 14px;">10:00 AM – 10:45 AM (Recommended)</button>
-              <button type="button" class="cond-chip" style="font-size:13px;padding:8px 14px;">11:30 AM – 12:15 PM</button>
-              <button type="button" class="cond-chip" style="font-size:13px;padding:8px 14px;">03:30 PM – 04:15 PM</button>
+              ${evalSlots.map(sl => `
+                <button type="button" class="cond-chip ${sl.id === activeSlotId ? 'active' : ''}" data-action="success-select-slot" data-slot="${sl.id}" style="font-size:13px;padding:8px 14px;cursor:pointer;border-radius:20px;">
+                  ${esc(sl.label)}
+                </button>
+              `).join('')}
             </div>
 
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
               <button type="button" class="primary" data-action="success-start-assessment" data-patient="${esc(p.id)}" style="font-size:13.5px;padding:9px 20px;font-weight:700;background:#168F88;color:#FFFFFF;border:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(22,143,136,0.3);">
                 ▶ Conduct Initial Assessment Now →
               </button>
-              <button type="button" class="btn-outline-primary" data-action="success-confirm-assessment" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;font-weight:600;border:1.5px solid #168F88;color:#168F88;background:#fff;border-radius:8px;cursor:pointer;">
-                📅 Book Slot for Later (10:00 AM)
-              </button>
+              ${hasBookedAssessment ? `
+                <button type="button" class="btn-outline-primary" data-action="success-open-scheduling" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;font-weight:600;border:1.5px solid #10b981;color:#047857;background:#ecfdf5;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+                  ✓ Slot Confirmed (${esc(activeSlot.timeDisplay)}) • View Calendar
+                </button>
+              ` : `
+                <button type="button" class="btn-outline-primary" data-action="success-confirm-assessment" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;font-weight:600;border:1.5px solid #168F88;color:#168F88;background:#fff;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+                  📅 Book Slot for Later (${esc(activeSlot.timeDisplay)})
+                </button>
+              `}
               <button type="button" class="light" data-action="success-open-scheduling" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 14px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;">
                 Calendar
               </button>
@@ -9423,19 +9536,63 @@ document.addEventListener('click', async e => {
         toast('Registration failed: ' + err.message, 'error');
       }
     }
+    else if (a === 'success-start-assessment') {
+      const pid = b.dataset.patient || regSuccessPatient?.id || selected;
+      selected = pid;
+      astSelectedPatient = pid;
+      astDraft = null;
+      astSavedSuccess = null;
+      astViewMode = 'form';
+      assessmentTab = 'form';
+      regSuccessPatient = null;
+      page = 'Clinical Assessment';
+      syncNavGroupForPage('Clinical Assessment');
+      render();
+      window.scrollTo(0, 0);
+    }
     else if (a === 'success-reset-reg') {
       regSuccessPatient = null;
       regDraft = getDefaultRegDraft();
       dupOverride = false;
+      selectedSuccessSlot = '10:00';
+      successAssessmentBooked = false;
+      page = 'New Registration';
+      syncNavGroupForPage('New Registration');
       render();
       window.scrollTo(0, 0);
     }
     else if (a === 'success-open-profile') {
-      const pid = b.dataset.patient || v;
+      const pid = b.dataset.patient || regSuccessPatient?.id || selected;
       selected = pid;
       regSuccessPatient = null;
-      page = 'Profile and Contacts';
+      page = 'Profile & Contacts';
+      profileTab = 'Overview';
+      profileSubTab = 'Overview';
+      syncNavGroupForPage('Profile & Contacts');
       render();
+      window.scrollTo(0, 0);
+    }
+    else if (a === 'success-back-directory') {
+      regSuccessPatient = null;
+      selectedSuccessSlot = '10:00';
+      successAssessmentBooked = false;
+      page = 'Patient Directory';
+      syncNavGroupForPage('Patient Directory');
+      render();
+      window.scrollTo(0, 0);
+    }
+    else if (a === 'success-select-slot') {
+      selectedSuccessSlot = b.dataset.slot || '10:00';
+      render();
+    }
+    else if (a === 'open-reg-form-modal' || a === 'print-reg-form') {
+      const pid = b.dataset.patient || v || selected;
+      const p = (s?.patients || []).find(pt => pt.id === pid) || (typeof patient === 'function' ? patient(pid) : null) || regSuccessPatient;
+      if (!p) {
+        toast('Patient record not found.', 'error');
+        return;
+      }
+      openRegistrationFormModal(p);
     }
     else if (a === 'open-patient-idcard-modal' || a === 'open-patient-qr-modal') {
       const pid = b.dataset.patient || v || selected;
@@ -9526,16 +9683,27 @@ document.addEventListener('click', async e => {
         </div>
       `, '', {}, '', '');
     }
-    else if (a === 'print-id-card' || a === 'print-reg-form') {
+    else if (a === 'print-id-card') {
       window.print();
     }
     else if (a === 'success-confirm-assessment') {
-      const pid = b.dataset.patient;
+      const pid = b.dataset.patient || regSuccessPatient?.id || selected;
       const p = (s?.patients || []).find(pt => pt.id === pid) || regSuccessPatient;
+      if (!p) {
+        toast('Patient record not found.', 'error');
+        return;
+      }
       const pData = p.data || {};
       const staffList = s?.staff || s?.users || [];
       const therapistList = staffList.filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
       const assignedTherapist = pData.preferred_therapist || therapistList[0]?.id || user.id;
+
+      const evalSlots = [
+        { id: '10:00', label: '10:00 AM – 10:45 AM', start: '10:00', end: '10:45', timeDisplay: '10:00 AM' },
+        { id: '11:30', label: '11:30 AM – 12:15 PM', start: '11:30', end: '12:15', timeDisplay: '11:30 AM' },
+        { id: '15:30', label: '03:30 PM – 04:15 PM', start: '15:30', end: '16:15', timeDisplay: '03:30 PM' }
+      ];
+      const slot = evalSlots.find(sl => sl.id === selectedSuccessSlot) || evalSlots[0];
 
       try {
         await transact('book', {
@@ -9544,14 +9712,12 @@ document.addEventListener('click', async e => {
           type: 'Initial assessment',
           therapist: assignedTherapist,
           date: pData.preferred_date || C.today(),
-          start: '10:00',
-          end: '10:45',
-          notes: 'Initial clinical assessment booked at registration'
+          start: slot.start,
+          end: slot.end,
+          notes: 'Initial clinical assessment booked at registration confirmation'
         });
-        toast('Initial assessment successfully booked for 10:00 AM!');
-        selected = p.id;
-        regSuccessPatient = null;
-        page = 'Scheduling';
+        successAssessmentBooked = true;
+        toast(`Initial assessment successfully booked for ${slot.timeDisplay}!`);
         await refresh();
         render();
       } catch (err) {
@@ -9559,11 +9725,13 @@ document.addEventListener('click', async e => {
       }
     }
     else if (a === 'success-open-scheduling') {
-      const pid = b.dataset.patient;
+      const pid = b.dataset.patient || regSuccessPatient?.id || selected;
       selected = pid;
       regSuccessPatient = null;
       page = 'Scheduling';
+      syncNavGroupForPage('Scheduling');
       render();
+      window.scrollTo(0, 0);
     }
     else if (a === 'open-new-enquiry') {
       modal('Add New Patient Enquiry', `

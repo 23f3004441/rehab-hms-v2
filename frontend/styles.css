@@ -3573,11 +3573,14 @@ button.danger-solid:hover {
   .printable-card-area,
   .printable-card-area *,
   #printable-id-card,
-  #printable-id-card * {
+  #printable-id-card *,
+  #printable-reg-form,
+  #printable-reg-form * {
     visibility: visible;
   }
   .printable-card-area,
-  #printable-id-card {
+  #printable-id-card,
+  #printable-reg-form {
     position: absolute;
     left: 20px;
     top: 20px;
