@@ -12621,6 +12621,11 @@ function poDirectionText(def) {
   return 'No improvement direction is defined for this measure.';
 }
 
+function poPid(x) {
+  if (!x) return '';
+  return x.patient_code || x.patient_id || x.data?.patient_code || x.data?.patient_id || (x.id && x.id.length > 8 ? ('PT-' + x.id.slice(0, 4).toUpperCase()) : (x.id || ''));
+}
+
 function poContext() {
   const pts = s?.patients || [];
   const plansOf = pid => (s?.plans || []).filter(pl => pl.patient === pid)
@@ -12633,10 +12638,12 @@ function poContext() {
   const plans = p ? plansOf(p.id) : [];
   const chosen = plans.find(pl => pl.id === poPlan);
   let plan = chosen || plans.find(pl => pl.status === 'Active') || plans[0] || null;
-  if (!chosen && plan && plans.length > 1) {
+  if (!poAutoNote && plan) {
+    const code = getPlanDisplayCode(plan);
+    const diag = plan.diagnosis || plan.data?.diagnosis || 'Rehab Program';
     poAutoNote = plan.status === 'Active'
-      ? `Active episode selected automatically · ${plans.length} episodes`
-      : `Most recent episode selected · ${plans.length} episodes, none active`;
+      ? `⚡ Active care episode ${code} (${diag}) autofilled automatically · ${plans.length} total episode${plans.length === 1 ? '' : 's'}`
+      : `⚡ Care episode ${code} (${plan.status} · ${diag}) autofilled automatically · ${plans.length} total episode${plans.length === 1 ? '' : 's'}`;
   }
   poPatient = p ? p.id : null;
   poPlan = plan ? plan.id : null;
@@ -12837,31 +12844,40 @@ function poStatCard(icon, title, value, sub, action = '', target = '', hint = ''
 // --- EpisodeContext ----------------------------------------------------------------------------------
 function poEpisodeContext({ p, plans, plan, sm }) {
   const pts = s?.patients || [];
-  const idOf = x => x.patient_id || x.data?.patient_id || x.id.slice(0, 8);
+  const idOf = x => poPid(x);
   const label = x => `${x.name} · ${idOf(x)}`;
   const ast = (s?.assessments || []).filter(a => a.patient === p.id && (a.status === 'Signed' || a.data?.status === 'Signed'))
     .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
   // The full name is repeated in text only when it is likely to be cut off inside the field.
   const longLabel = label(p).length > 34;
+  const statusClass = plan ? (plan.status === 'Active' ? 'teal' : (plan.status === 'Completed' ? 'gray' : 'amber')) : '';
   const row1 = `
     <div class="po-context-row">
       <div class="po-field po-combo">
-        <label for="po-patient-search" id="po-patient-label">Patient</label>
+        <div class="po-field-header">
+          <label for="po-patient-search" id="po-patient-label">Patient</label>
+          <span class="po-search-shortcut-hint" title="Type to search patients or care episodes">Search name, UHID, or episode</span>
+        </div>
         <div class="po-combo-box">
-          ${poIcon('search')}
+          <span class="po-combo-icon" aria-hidden="true">${poIcon('search')}</span>
           <input id="po-patient-search" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="po-patient-listbox" aria-labelledby="po-patient-label"
-            autocomplete="off" spellcheck="false" value="${esc(label(p))}" data-current="${esc(label(p))}" title="${esc(label(p))}" ${longLabel ? 'aria-describedby="po-patient-identity"' : ''} placeholder="Search name, patient ID or phone">
-          <button type="button" class="po-combo-clear" data-combo="clear" aria-label="Clear patient search" tabindex="-1">×</button>
+            autocomplete="off" spellcheck="false" value="${esc(label(p))}" data-current="${esc(label(p))}" title="${esc(label(p))}" ${longLabel ? 'aria-describedby="po-patient-identity"' : ''} placeholder="Search patient name, UHID (PT-xxxx), phone, or episode (CP-xxxx)...">
+          <button type="button" class="po-combo-clear" data-combo="clear" aria-label="Clear patient search" tabindex="-1" title="Clear search">×</button>
         </div>
         <ul id="po-patient-listbox" class="po-combo-list" role="listbox" aria-label="Matching patients" hidden></ul>
         ${longLabel ? `<span class="po-field-hint" id="po-patient-identity">${esc(p.name)} · ${esc(idOf(p))}</span>` : ''}
       </div>
-      <div class="po-field">
-        <label for="po-plan-select">Care episode</label>
-        <select id="po-plan-select" ${plans.length ? '' : 'disabled'}>${plans.length ? plans.map(pl => `<option value="${esc(pl.id)}" ${plan && pl.id === plan.id ? 'selected' : ''}>${esc(getPlanDisplayCode(pl))} · ${esc(pl.diagnosis || pl.data?.diagnosis || 'No diagnosis recorded')} · ${esc(pl.status || '')}</option>`).join('') : '<option>No care episode</option>'}</select>
+      <div class="po-field po-episode-field">
+        <div class="po-field-header">
+          <label for="po-plan-select">Care episode</label>
+          ${plans.length > 1 ? `<span class="po-episode-count-pill">${plans.length} episodes on file</span>` : ''}
+        </div>
+        <div class="po-episode-select-wrap">
+          <select id="po-plan-select" ${plans.length ? '' : 'disabled'}>${plans.length ? plans.map(pl => `<option value="${esc(pl.id)}" ${plan && pl.id === plan.id ? 'selected' : ''}>${esc(getPlanDisplayCode(pl))} · ${esc(pl.diagnosis || pl.data?.diagnosis || 'No diagnosis recorded')} · ${esc(pl.status || '')}</option>`).join('') : '<option>No care episode</option>'}</select>
+        </div>
         ${poAutoNote ? `<span class="po-field-hint po-auto-note" role="status">${esc(poAutoNote)}</span>` : ''}
       </div>
-      ${plan ? `<span class="badge po-status-badge ${plan.status === 'Active' ? 'teal' : ''}">${esc(plan.status || '—')}</span>` : ''}
+      ${plan ? `<span class="badge po-status-badge ${statusClass}">${esc(plan.status || '—')}</span>` : ''}
     </div>`;
   if (!plan || !sm) return `<section class="card po-context" aria-label="Patient and care episode">${row1}</section>`;
   const complaint = p.concern || p.data?.concern || ast?.chief_complaint || ast?.data?.chief_complaint || '';
@@ -13932,27 +13948,58 @@ document.addEventListener('keydown', e => {
   document.querySelector(`.po-tabs [data-value="${poTab}"]`)?.focus();
 });
 
-// ---------------------------------------------------------------- Patient search combobox
-// WAI-ARIA 1.2 combobox: type to filter by name, patient ID or phone; arrows + Enter to choose;
-// Escape restores the current patient. Choosing a patient auto-selects its episode (active first).
+// ---------------------------------------------------------------- Patient search combobox & Autofill
+// WAI-ARIA 1.2 combobox: type to filter by name, patient ID, phone, care episode code or diagnosis.
+// Automatically selects the patient and autofills their active/latest care episode.
 var poCombo = { items: [], active: -1 };
-const poPid = x => x.patient_id || x.data?.patient_id || x.id.slice(0, 8);
 
 function poComboMatches(q) {
   const t = (q || '').trim().toLowerCase();
   const digits = t.replace(/\D/g, '');
   return (s?.patients || []).map(x => {
-    const id = poPid(x).toLowerCase(), name = (x.name || '').toLowerCase(), phone = String(x.phone || '');
+    const id = poPid(x).toLowerCase();
+    const rawId = (x.id || '').toLowerCase();
+    const name = (x.name || '').toLowerCase();
+    const phone = String(x.phone || '');
+    const cs = (x.care_setting || x.data?.care_setting || '').toLowerCase();
+    const ptPlans = (s?.plans || []).filter(pl => pl.patient === x.id);
+    const hasActive = ptPlans.some(pl => pl.status === 'Active');
+    
     let score = -1;
-    if (!t) score = 1;
-    else if (id === t) score = 100;
-    else if (name.startsWith(t)) score = 80;
-    else if (name.split(/\s+/).some(w => w.startsWith(t))) score = 60;
-    else if (name.includes(t)) score = 40;
-    else if (id.includes(t)) score = 30;
-    else if (digits.length >= 3 && phone.includes(digits)) score = 20;
-    return { x, score };
-  }).filter(r => r.score >= 0).sort((a, b) => b.score - a.score || a.x.name.localeCompare(b.x.name)).map(r => r.x);
+    if (!t) {
+      // Empty query shows all patients, prioritizing those with active episodes
+      score = hasActive ? 10 : (ptPlans.length ? 5 : 1);
+    } else if (id === t || rawId === t) {
+      score = 250;
+    } else if (ptPlans.some(pl => getPlanDisplayCode(pl).toLowerCase() === t || pl.id.toLowerCase() === t)) {
+      score = 220; // Exact care episode code match
+    } else if (name === t) {
+      score = 200;
+    } else if (name.startsWith(t)) {
+      score = 150;
+    } else if (name.split(/\s+/).some(w => w.startsWith(t))) {
+      score = 120;
+    } else if (id.startsWith(t) || rawId.startsWith(t)) {
+      score = 110;
+    } else if (ptPlans.some(pl => getPlanDisplayCode(pl).toLowerCase().startsWith(t))) {
+      score = 100;
+    } else if (ptPlans.some(pl => (pl.diagnosis || pl.data?.diagnosis || '').toLowerCase().includes(t))) {
+      score = 90; // Diagnosis match (e.g. stroke, knee, acl)
+    } else if (name.includes(t)) {
+      score = 70;
+    } else if (id.includes(t) || rawId.includes(t)) {
+      score = 60;
+    } else if (ptPlans.some(pl => getPlanDisplayCode(pl).toLowerCase().includes(t))) {
+      score = 55;
+    } else if (digits.length >= 3 && phone.includes(digits)) {
+      score = 50;
+    } else if (cs.includes(t)) {
+      score = 40;
+    }
+    return { x, score, ptPlans, hasActive };
+  }).filter(r => r.score >= 0)
+    .sort((a, b) => b.score - a.score || (b.hasActive ? 1 : 0) - (a.hasActive ? 1 : 0) || a.x.name.localeCompare(b.x.name))
+    .map(r => r.x);
 }
 
 function poMark(text, q) {
@@ -13965,23 +14012,105 @@ function poMark(text, q) {
 function poComboRender(input, q) {
   const list = document.getElementById('po-patient-listbox');
   if (!list) return;
-  const all = poComboMatches(q), items = all.slice(0, 8);
+  const all = poComboMatches(q);
+  const items = all.slice(0, 8);
   poCombo.items = items;
   poCombo.active = items.length ? 0 : -1;
-  list.innerHTML = items.length ? items.map((x, i) => {
-    const plans = (s?.plans || []).filter(pl => pl.patient === x.id);
-    const act = plans.filter(pl => pl.status === 'Active').sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
-    const who = [x.sex ? String(x.sex).charAt(0) : '', x.age !== undefined && x.age !== null && x.age !== '' ? x.age : ''].join(' ').trim();
-    const eps = plans.length ? `${plans.length} episode${plans.length === 1 ? '' : 's'}${act ? ' · active ' + getPlanDisplayCode(act) : ''}` : 'No care episode';
-    const phone = q && /\d{3,}/.test(q) && String(x.phone || '').includes(q.replace(/\D/g, '')) ? ' · ' + poMark(x.phone, q.replace(/\D/g, '')) : '';
-    return `<li role="option" id="po-opt-${i}" class="po-option${i === 0 ? ' is-active' : ''}${x.id === poPatient ? ' is-current' : ''}" aria-selected="${i === 0}" data-pid="${esc(x.id)}">
-      <span class="po-option-name">${poMark(x.name, q)}${x.id === poPatient ? ' <span class="po-option-current">Current</span>' : ''}</span>
-      <span class="po-option-meta">${poMark(poPid(x), q)}${who ? ' · ' + esc(who) : ''}${phone} · ${esc(eps)}</span></li>`;
-  }).join('') + (all.length > items.length ? `<li class="po-option-more" role="presentation">Showing ${items.length} of ${all.length} — keep typing to narrow</li>` : '')
-    : `<li class="po-option-empty" role="presentation">No patient matches “${esc(q)}”</li>`;
+  
+  if (!items.length) {
+    list.innerHTML = `
+      <li class="po-option-empty" role="presentation">
+        <div class="po-empty-icon">🔍</div>
+        <div class="po-empty-title">No patient matches “${esc(q)}”</div>
+        <div class="po-empty-sub">Search by patient name, UHID (PT-xxxx), phone, or episode (CP-xxxx).</div>
+      </li>`;
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    input.removeAttribute('aria-activedescendant');
+    return;
+  }
+  
+  const headerHtml = `
+    <li class="po-combo-header" role="presentation">
+      <span>Matching Patients & Episodes (${all.length})</span>
+      <span class="po-combo-hint">Press ↵ or Tab to autofill episode</span>
+    </li>`;
+
+  const itemsHtml = items.map((x, i) => {
+    const plans = (s?.plans || []).filter(pl => pl.patient === x.id)
+      .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    const act = plans.find(pl => pl.status === 'Active') || plans[0] || null;
+    const isCur = x.id === poPatient;
+    
+    // Initials
+    const inits = (x.name || 'PT').split(/\s+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase() || 'PT';
+    
+    // Demographics
+    const sexChar = x.sex ? String(x.sex).charAt(0).toUpperCase() : '';
+    const ageVal = (x.age !== undefined && x.age !== null && x.age !== '') ? `${x.age}y` : '';
+    const demo = [ageVal, sexChar].filter(Boolean).join(' · ');
+    
+    // Care setting
+    const cs = x.care_setting || x.data?.care_setting || 'OPD';
+    
+    // Phone
+    const phoneDigits = q ? q.replace(/\D/g, '') : '';
+    const phoneMatched = phoneDigits.length >= 3 && String(x.phone || '').includes(phoneDigits);
+    const phoneHtml = x.phone ? `<span class="po-opt-phone">${phoneMatched ? poMark(x.phone, phoneDigits) : esc(x.phone)}</span>` : '';
+    
+    // Care Episode line to autofill
+    let episodeHtml = '';
+    if (act) {
+      const code = getPlanDisplayCode(act);
+      const diag = act.diagnosis || act.data?.diagnosis || 'Rehab Program';
+      const statusBadge = act.status === 'Active' 
+        ? '<span class="badge-active-pill">Active</span>' 
+        : `<span class="badge-subtle-pill">${esc(act.status)}</span>`;
+      episodeHtml = `
+        <div class="po-opt-ep-preview" title="Autofills this care episode on selection">
+          <span class="po-opt-ep-icon">↳</span>
+          <span class="po-opt-ep-label">Autofill:</span>
+          <strong class="po-opt-ep-code">${poMark(code, q)}</strong>
+          ${statusBadge}
+          <span class="po-opt-ep-diag">${poMark(diag, q)}</span>
+          ${plans.length > 1 ? `<span class="po-opt-ep-more">+${plans.length - 1} more</span>` : ''}
+        </div>`;
+    } else {
+      episodeHtml = `
+        <div class="po-opt-ep-preview po-opt-no-ep">
+          <span class="po-opt-ep-icon">ℹ</span>
+          <span class="po-opt-ep-muted">No care episode created yet</span>
+        </div>`;
+    }
+    
+    return `
+      <li role="option" id="po-opt-${i}" class="po-option${i === 0 ? ' is-active' : ''}${isCur ? ' is-current' : ''}" aria-selected="${i === 0}" data-pid="${esc(x.id)}">
+        <div class="po-opt-avatar">${esc(inits)}</div>
+        <div class="po-opt-content">
+          <div class="po-opt-primary-row">
+            <span class="po-opt-name">${poMark(x.name, q)}</span>
+            <span class="po-opt-uhid">${poMark(poPid(x), q)}</span>
+            ${demo ? `<span class="po-opt-pill">${esc(demo)}</span>` : ''}
+            <span class="po-opt-setting">${esc(cs)}</span>
+            ${isCur ? '<span class="po-opt-current-tag">Selected</span>' : ''}
+          </div>
+          ${episodeHtml}
+        </div>
+        <div class="po-opt-side">
+          ${phoneHtml}
+          <span class="po-opt-action-cue">Select & Autofill ↵</span>
+        </div>
+      </li>`;
+  }).join('');
+
+  const footerHtml = all.length > items.length 
+    ? `<li class="po-combo-footer" role="presentation">Showing top ${items.length} of ${all.length} matching patients — continue typing to narrow</li>` 
+    : '';
+
+  list.innerHTML = headerHtml + itemsHtml + footerHtml;
   list.hidden = false;
   input.setAttribute('aria-expanded', 'true');
-  if (items.length) input.setAttribute('aria-activedescendant', 'po-opt-0'); else input.removeAttribute('aria-activedescendant');
+  input.setAttribute('aria-activedescendant', 'po-opt-0');
 }
 
 function poComboClose(input, restore = true) {
@@ -14004,16 +14133,54 @@ function poComboMove(input, delta) {
   input.setAttribute('aria-activedescendant', 'po-opt-' + poCombo.active);
 }
 
-function poComboPick(pid) {
-  if (!patient(pid)) return;
+function poComboPick(pid, triggerEpisodePulse = true) {
+  const p = patient(pid);
+  if (!p) return;
   const changed = pid !== poPatient;
-  poPatient = pid; poPlan = null; poTrendTm = null; poMeasureQuery = ''; poAutoNote = '';
+  poPatient = pid;
+  
+  // Find all care plans for this patient
+  const plans = (s?.plans || []).filter(pl => pl.patient === pid)
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  
+  // Automatically select the active plan, or the most recent plan if none active
+  const activePlan = plans.find(pl => pl.status === 'Active');
+  const targetPlan = activePlan || plans[0] || null;
+  
+  poPlan = targetPlan ? targetPlan.id : null;
+  poTrendTm = null;
+  poMeasureQuery = '';
+  
+  // Set informative auto-fill feedback note
+  if (targetPlan) {
+    const code = getPlanDisplayCode(targetPlan);
+    const diag = targetPlan.diagnosis || targetPlan.data?.diagnosis || 'Rehab Program';
+    if (activePlan) {
+      poAutoNote = `⚡ Active care episode ${code} (${diag}) autofilled automatically · ${plans.length} total episode${plans.length === 1 ? '' : 's'}`;
+    } else {
+      poAutoNote = `⚡ Care episode ${code} (${targetPlan.status} · ${diag}) autofilled automatically · ${plans.length} total episode${plans.length === 1 ? '' : 's'}`;
+    }
+  } else {
+    poAutoNote = 'No care episodes found for this patient.';
+  }
+  
   render();
-  // Hand focus to the next logical control so keyboard users can confirm/change the episode.
-  document.getElementById('po-plan-select')?.focus();
+  
+  // Visual pulse on the care episode dropdown so the clinician immediately notices the autofill
+  if (triggerEpisodePulse) {
+    const sel = document.getElementById('po-plan-select');
+    if (sel) {
+      sel.classList.add('po-autofill-pulse');
+      setTimeout(() => sel.classList.remove('po-autofill-pulse'), 1200);
+    }
+  }
+  
   if (changed) {
-    const ctx = poContext();
-    toast(ctx.plan ? `${ctx.p.name}: ${getPlanDisplayCode(ctx.plan)} selected` : `${ctx.p.name}: no care episode yet`);
+    if (targetPlan) {
+      toast(`✓ ${p.name}: Episode ${getPlanDisplayCode(targetPlan)} autofilled`);
+    } else {
+      toast(`${p.name}: No care episode yet`);
+    }
   }
 }
 
@@ -14022,32 +14189,89 @@ document.addEventListener('focusin', e => {
   e.target.select();
   poComboRender(e.target, '');
 });
+
 document.addEventListener('input', e => {
-  if (e.target.id === 'po-patient-search') poComboRender(e.target, e.target.value);
+  if (e.target.id === 'po-patient-search') {
+    poComboRender(e.target, e.target.value);
+  }
 });
+
 document.addEventListener('keydown', e => {
   const input = e.target;
   if (input.id !== 'po-patient-search') return;
   const open = input.getAttribute('aria-expanded') === 'true';
-  if (e.key === 'ArrowDown') { e.preventDefault(); if (!open) poComboRender(input, input.value === input.dataset.current ? '' : input.value); else poComboMove(input, 1); }
-  else if (e.key === 'ArrowUp') { e.preventDefault(); if (open) poComboMove(input, -1); }
-  else if (e.key === 'Enter') { if (open && poCombo.active >= 0) { e.preventDefault(); poComboPick(poCombo.items[poCombo.active].id); } }
-  else if (e.key === 'Escape') { if (open) { e.preventDefault(); e.stopPropagation(); poComboClose(input, true); input.select(); } }
-  else if (e.key === 'Tab') { poComboClose(input, true); }
+  
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    if (!open) {
+      poComboRender(input, input.value === input.dataset.current ? '' : input.value);
+    } else {
+      poComboMove(input, 1);
+    }
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (open) poComboMove(input, -1);
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (open && poCombo.items.length) {
+      const idx = (poCombo.active >= 0 && poCombo.active < poCombo.items.length) ? poCombo.active : 0;
+      poComboPick(poCombo.items[idx].id);
+    } else {
+      const matches = poComboMatches(input.value);
+      if (matches.length) {
+        poComboPick(matches[0].id);
+      }
+    }
+  } else if (e.key === 'Escape') {
+    if (open) {
+      e.preventDefault();
+      e.stopPropagation();
+      poComboClose(input, true);
+      input.select();
+    }
+  } else if (e.key === 'Tab') {
+    // If user typed a search query and pressed Tab, autofill with top match
+    if (open && poCombo.items.length && input.value.trim() && input.value.trim() !== input.dataset.current) {
+      const idx = (poCombo.active >= 0 && poCombo.active < poCombo.items.length) ? poCombo.active : 0;
+      poComboPick(poCombo.items[idx].id);
+    } else {
+      poComboClose(input, false);
+    }
+  }
 });
+
 document.addEventListener('mousedown', e => {
   const opt = e.target.closest && e.target.closest('#po-patient-listbox .po-option');
-  if (opt) { e.preventDefault(); poComboPick(opt.dataset.pid); return; }
+  if (opt) {
+    e.preventDefault();
+    poComboPick(opt.dataset.pid);
+    return;
+  }
   const clear = e.target.closest && e.target.closest('[data-combo="clear"]');
   if (clear) {
     e.preventDefault();
     const input = document.getElementById('po-patient-search');
-    input.value = ''; input.focus(); poComboRender(input, '');
+    if (input) {
+      input.value = '';
+      input.focus();
+      poComboRender(input, '');
+    }
+    return;
+  }
+  if (!e.target.closest('#po-patient-search') && !e.target.closest('#po-patient-listbox')) {
+    const input = document.getElementById('po-patient-search');
+    if (input) poComboClose(input, true);
   }
 });
+
 document.addEventListener('focusout', e => {
   if (e.target.id !== 'po-patient-search') return;
-  setTimeout(() => { const i = document.getElementById('po-patient-search'); if (i && document.activeElement !== i) poComboClose(i, true); }, 120);
+  setTimeout(() => {
+    const i = document.getElementById('po-patient-search');
+    if (i && document.activeElement !== i && !document.getElementById('po-patient-listbox')?.matches(':hover')) {
+      poComboClose(i, true);
+    }
+  }, 180);
 });
 
 boot();
