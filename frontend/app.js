@@ -697,16 +697,24 @@ function render() {
 
   // 3. Restore Focused Element and Cursor Position
   if (focusInfo) {
-    let el = null;
-    if (focusInfo.id) el = document.getElementById(focusInfo.id);
-    else if (focusInfo.name) el = document.querySelector(`[name="${focusInfo.name}"]`);
-    if (el) {
-      try {
-        el.focus();
-        if (focusInfo.selStart !== null && focusInfo.selEnd !== null && typeof el.setSelectionRange === 'function') {
-          el.setSelectionRange(focusInfo.selStart, focusInfo.selEnd);
-        }
-      } catch (_) {}
+    if (focusInfo.id === 'po-patient-search' && (typeof poSuppressAutoOpen !== 'undefined' && poSuppressAutoOpen)) {
+      // Do not re-focus the search combobox if we just picked a patient
+      const planSel = document.getElementById('po-plan-select');
+      if (planSel) {
+        try { planSel.focus(); } catch (_) {}
+      }
+    } else {
+      let el = null;
+      if (focusInfo.id) el = document.getElementById(focusInfo.id);
+      else if (focusInfo.name) el = document.querySelector(`[name="${focusInfo.name}"]`);
+      if (el) {
+        try {
+          el.focus();
+          if (focusInfo.selStart !== null && focusInfo.selEnd !== null && typeof el.setSelectionRange === 'function') {
+            el.setSelectionRange(focusInfo.selStart, focusInfo.selEnd);
+          }
+        } catch (_) {}
+      }
     }
   }
 
@@ -14113,13 +14121,19 @@ function poComboRender(input, q) {
   input.setAttribute('aria-activedescendant', 'po-opt-0');
 }
 
+var poSuppressAutoOpen = false;
+
 function poComboClose(input, restore = true) {
   const list = document.getElementById('po-patient-listbox');
-  if (list) list.hidden = true;
+  if (list) {
+    list.hidden = true;
+    list.innerHTML = '';
+  }
+  if (!input) input = document.getElementById('po-patient-search');
   if (!input) return;
   input.setAttribute('aria-expanded', 'false');
   input.removeAttribute('aria-activedescendant');
-  if (restore) input.value = input.dataset.current || '';
+  if (restore && input.dataset.current) input.value = input.dataset.current;
 }
 
 function poComboMove(input, delta) {
@@ -14164,15 +14178,43 @@ function poComboPick(pid, triggerEpisodePulse = true) {
     poAutoNote = 'No care episodes found for this patient.';
   }
   
+  // Suppress automatic dropdown reopening & close immediately
+  poSuppressAutoOpen = true;
+  poCombo.items = [];
+  poCombo.active = -1;
+  const curSearch = document.getElementById('po-patient-search');
+  if (curSearch) {
+    poComboClose(curSearch, false);
+    try { curSearch.blur(); } catch (_) {}
+  }
+  
   render();
   
+  // Explicitly ensure the dropdown is closed after re-render
+  const list = document.getElementById('po-patient-listbox');
+  if (list) {
+    list.hidden = true;
+    list.innerHTML = '';
+  }
+  const afterSearch = document.getElementById('po-patient-search');
+  if (afterSearch) {
+    afterSearch.setAttribute('aria-expanded', 'false');
+    afterSearch.removeAttribute('aria-activedescendant');
+    try { afterSearch.blur(); } catch (_) {}
+  }
+  
+  // Focus the care episode select so user can see it autofilled
+  const sel = document.getElementById('po-plan-select');
+  if (sel) {
+    try { sel.focus(); } catch (_) {}
+  }
+  
+  setTimeout(() => { poSuppressAutoOpen = false; }, 350);
+  
   // Visual pulse on the care episode dropdown so the clinician immediately notices the autofill
-  if (triggerEpisodePulse) {
-    const sel = document.getElementById('po-plan-select');
-    if (sel) {
-      sel.classList.add('po-autofill-pulse');
-      setTimeout(() => sel.classList.remove('po-autofill-pulse'), 1200);
-    }
+  if (triggerEpisodePulse && sel) {
+    sel.classList.add('po-autofill-pulse');
+    setTimeout(() => sel.classList.remove('po-autofill-pulse'), 1200);
   }
   
   if (changed) {
@@ -14184,10 +14226,13 @@ function poComboPick(pid, triggerEpisodePulse = true) {
   }
 }
 
-document.addEventListener('focusin', e => {
-  if (e.target.id !== 'po-patient-search') return;
-  e.target.select();
-  poComboRender(e.target, '');
+// User explicitly clicks into patient search bar to open directory
+document.addEventListener('click', e => {
+  if (e.target.id === 'po-patient-search') {
+    if (poSuppressAutoOpen) return;
+    e.target.select();
+    poComboRender(e.target, '');
+  }
 });
 
 document.addEventListener('input', e => {
@@ -14244,12 +14289,14 @@ document.addEventListener('mousedown', e => {
   const opt = e.target.closest && e.target.closest('#po-patient-listbox .po-option');
   if (opt) {
     e.preventDefault();
+    e.stopPropagation();
     poComboPick(opt.dataset.pid);
     return;
   }
   const clear = e.target.closest && e.target.closest('[data-combo="clear"]');
   if (clear) {
     e.preventDefault();
+    e.stopPropagation();
     const input = document.getElementById('po-patient-search');
     if (input) {
       input.value = '';
