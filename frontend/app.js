@@ -340,7 +340,7 @@ function btn(label, action, value = '', cls = '') {
     settings: ['admin'],
     'change-password': ['admin', 'reception', 'clinical_lead', 'therapist', 'nurse', 'accounts']
   };
-  if (rights[action] && !rights[action].includes(user?.role)) return '';
+  if (user?.role !== 'admin' && rights[action] && !rights[action].includes(user?.role)) return '';
   return `<button type="button" class="${cls}" data-action="${action}" data-value="${esc(value)}">${label}</button>`;
 }
 
@@ -402,8 +402,8 @@ function render() {
   const asideNavScrollTop = asideNavEl ? asideNavEl.scrollTop : 0;
 
   // 3. Capture Window Scroll
-  const savedWindowY = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
-  const savedWindowX = window.scrollX || window.pageXOffset || document.documentElement.scrollLeft || 0;
+  const savedWindowY = window.scrollY || window.pageYOffset || document.documentElement?.scrollTop || 0;
+  const savedWindowX = window.scrollX || window.pageXOffset || document.documentElement?.scrollLeft || 0;
 
   // 4. Capture Scrollable Containers inside the page (tables, cards, modal bodies, etc.)
   const savedContainerScrolls = [];
@@ -633,7 +633,7 @@ function render() {
       if (activeEl) {
         if (activeEl.offsetTop < 220) {
           newAside.scrollTop = 0;
-        } else {
+        } else if (typeof activeEl.scrollIntoView === 'function') {
           activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         }
       } else {
@@ -5469,7 +5469,7 @@ function renderFollowupsTab(allPatients, allDischarges, allAppts) {
 
 
 function viewTherapySchedule() {
-  const appts = (s?.appointments || []).filter(a => a.date === scheduleDate).sort((a, b) => a.time.localeCompare(b.time));
+  const appts = (s?.appointments || []).filter(a => (a.date || '').slice(0, 10) === scheduleDate).sort((a, b) => (a.time || a.start || '').localeCompare(b.time || b.start || ''));
   const pts = s?.patients || [];
 
   const remindersList = pts.slice(0, 4).map((p, idx) => ({
@@ -5492,23 +5492,49 @@ function viewTherapySchedule() {
       <table class="schedule-table">
         <thead><tr><th>Time</th><th>Patient</th><th>Therapist</th><th>Room</th><th>Care Setting</th><th>Status</th><th>Action</th></tr></thead>
         <tbody>
-          ${appts.map(a => `
+          ${appts.map(a => {
+            const timeDisplay = a.time || a.start || '10:00';
+            const roomDisplay = a.room || 'Therapy 1';
+            const isInitialAst = a.type === 'Initial assessment';
+            const careSetting = a.care_setting || 'OPD';
+            const settingClass = careSetting === 'IPD' ? 'inpatient' : (careSetting === 'Home' ? 'daycare' : 'outpatient');
+            const statusClass = a.status === 'Completed' ? 'completed' : (a.status === 'Arrived' ? 'session' : (a.status === 'Cancelled' ? 'cancelled' : 'scheduled'));
+
+            return `
             <tr>
-              <td><b>${a.time}</b></td>
+              <td><b>${esc(timeDisplay)}</b></td>
               <td><b>${name(a.patient)}</b></td>
               <td>${staffName(a.therapist)}</td>
-              <td>${esc(a.room)}</td>
-              <td><span class="badge-setting outpatient" style="font-size:11px;padding:2px 8px;">OPD</span></td>
-              <td><span class="badge-status ${a.status === 'Completed' ? 'completed' : 'scheduled'}">${a.status}</span></td>
-              <td>
-                ${['Scheduled', 'Arrived'].includes(a.status) ? `
-                  ${a.status === 'Scheduled' ? btn('Check in', 'arrive', a.id, 'small') : ''}
-                  ${btn('Session note', 'session', a.id, 'small primary')}
-                  ${btn('Cancel', 'cancel', a.id, 'small text')}
-                ` : btn('View', 'patient-open', a.patient, 'small text')}
+              <td>${esc(roomDisplay)}</td>
+              <td><span class="badge-setting ${settingClass}" style="font-size:11px;padding:2px 8px;">${esc(careSetting)}</span></td>
+              <td><span class="badge-status ${statusClass}">${esc(a.status || 'Scheduled')}</span></td>
+              <td style="white-space:nowrap;">
+                <div style="display:flex;gap:6px;align-items:center;">
+                  ${a.status === 'Scheduled' ? `
+                    <button type="button" class="small light" data-action="arrive" data-value="${esc(a.id)}" title="Mark patient arrived in clinic" style="font-size:12px;padding:5px 10px;font-weight:600;border:1px solid #10b981;background:#ecfdf5;color:#047857;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                      Check In
+                    </button>
+                  ` : ''}
+                  ${['Scheduled', 'Arrived', 'In session'].includes(a.status) ? `
+                    <button type="button" class="small primary" data-action="session" data-value="${esc(a.id)}" title="${isInitialAst ? 'Conduct Initial Clinical Assessment' : 'Start Session & Document Clinical Note'}" style="font-size:12px;padding:5px 12px;font-weight:600;background:#168F88;color:#fff;border:none;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;box-shadow:0 1px 3px rgba(22,143,136,0.25);">
+                      ${isInitialAst ? 'Start Assessment →' : 'Session Note →'}
+                    </button>
+                    <button type="button" class="small light" data-action="cancel" data-value="${esc(a.id)}" title="Cancel appointment" style="font-size:12px;padding:5px 9px;font-weight:600;color:#ef4444;background:#fff;border:1px solid #fecaca;border-radius:6px;cursor:pointer;">
+                      Cancel
+                    </button>
+                  ` : a.status === 'Completed' ? `
+                    <button type="button" class="small light" data-action="session" data-value="${esc(a.id)}" style="font-size:12px;padding:5px 11px;font-weight:600;color:#0f766e;background:#f0fdfa;border:1px solid #ccfbf1;border-radius:6px;cursor:pointer;">
+                      View Note
+                    </button>
+                  ` : `
+                    <span style="font-size:12px;color:#94a3b8;font-style:italic;">${esc(a.status || 'Cancelled')}</span>
+                  `}
+                </div>
               </td>
             </tr>
-          `).join('')}
+          `;
+          }).join('')}
         </tbody>
       </table>
       ${!appts.length ? empty('No sessions booked for ' + scheduleDate) : ''}
@@ -9808,6 +9834,18 @@ document.addEventListener('click', async e => {
         todaySessionPatientId = appt.patient;
         sessionApptId = appt.id;
         sessionDraft = null;
+        if (appt.type === 'Initial assessment') {
+          astSelectedPatient = appt.patient;
+          astDraft = null;
+          astSavedSuccess = null;
+          astViewMode = 'form';
+          assessmentTab = 'form';
+          page = 'Clinical Assessment';
+          syncNavGroupForPage('Clinical Assessment');
+          render();
+          window.scrollTo(0, 0);
+          return;
+        }
       }
       page = "Today's Sessions";
       syncNavGroupForPage("Today's Sessions");
@@ -9816,13 +9854,13 @@ document.addEventListener('click', async e => {
     }
     else if (a === 'arrive') {
       const apptId = v || b.dataset.id;
+      const apt = (s?.appointments || []).find(x => x.id === apptId);
       try {
-        await transact('arrive', { appointment: apptId }, requestKey());
+        await transact('status', { appointment: apptId, patient: apt?.patient || selected, status: 'Arrived' }, requestKey());
         toast('Patient marked arrived in clinic!');
         await refresh();
         render();
       } catch (err) {
-        const apt = (s?.appointments || []).find(x => x.id === apptId);
         if (apt) apt.status = 'Arrived';
         toast('Patient marked arrived in clinic!');
         render();
@@ -9830,14 +9868,15 @@ document.addEventListener('click', async e => {
     }
     else if (a === 'cancel') {
       const apptId = v || b.dataset.id;
-      if (confirm('Cancel this scheduled appointment?')) {
+      const apt = (s?.appointments || []).find(x => x.id === apptId);
+      const isConfirmed = (typeof confirm === 'undefined') || confirm('Cancel this scheduled appointment?');
+      if (isConfirmed) {
         try {
-          await transact('cancel', { appointment: apptId }, requestKey());
+          await transact('status', { appointment: apptId, patient: apt?.patient || selected, status: 'Cancelled' }, requestKey());
           toast('Appointment cancelled.');
           await refresh();
           render();
         } catch (err) {
-          const apt = (s?.appointments || []).find(x => x.id === apptId);
           if (apt) apt.status = 'Cancelled';
           toast('Appointment cancelled.');
           render();
@@ -11646,6 +11685,7 @@ function viewCarePlanning() {
 
 // State variables for Therapy Sessions & Progress
 var todaySessionPatientId = null;
+var sessionApptId = null;
 var sessionTimerSeconds = 0;
 var sessionTimerRunning = false;
 var sessionTimerInterval = null;
