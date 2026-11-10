@@ -1376,6 +1376,7 @@ def apply(db, action: str, x, actor: User):
         # C. Set patient status to Discharged
         p = db.get(Patient, pid)
         if p:
+            p.status = 'Discharged'
             p_data = dict(p.data or {})
             p_data['status'] = 'Discharged'
             p.data = p_data
