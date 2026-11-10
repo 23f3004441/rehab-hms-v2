@@ -118,6 +118,8 @@ async def extract_document(
         "success": True,
         "filename": filename,
         "document_type": structured_result.get("document_type", "Clinical Document"),
+        "is_synthetic_test_data": structured_result.get("is_synthetic_test_data", False),
+        "roles": structured_result.get("roles", {}),
         "fields": structured_result.get("fields", {}),
         "extracted": structured_result.get("flat_extracted", {}),
         "warnings": structured_result.get("warnings", []),

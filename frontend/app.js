@@ -2606,7 +2606,9 @@ function formatFieldLabel(key) {
     age: 'Age (Years)',
     sex: 'Gender',
     dob: 'Date of Birth',
+    marital_status: 'Marital Status',
     phone: 'Primary Mobile Number',
+    email: 'Email Address',
     blood_group: 'Blood Group',
     concern: 'Primary Diagnosis / Chief Complaint',
     referring_doctor: 'Referring Doctor',
@@ -2615,7 +2617,11 @@ function formatFieldLabel(key) {
     address: 'Residential Address',
     city: 'City',
     pincode: 'PIN Code',
-    guardian: 'Caregiver / Guardian',
+    guardian: 'Caregiver / Guardian Name',
+    relationship: 'Caregiver Relationship',
+    caregiver_phone: 'Caregiver / Emergency Phone',
+    emergency_contact: 'Emergency Contact Name',
+    emergency_phone: 'Emergency Contact Phone',
     care_setting: 'Care Setting',
     priority: 'Priority Level',
     known_conditions: 'Chronic Conditions',
@@ -2627,8 +2633,8 @@ function formatFieldLabel(key) {
 }
 
 function getFieldCategory(key) {
-  if (['name', 'age', 'sex', 'dob', 'blood_group', 'treatment_consent', 'privacy_consent'].includes(key)) return 'Demographics';
-  if (['phone', 'address', 'city', 'pincode', 'guardian'].includes(key)) return 'Contact';
+  if (['name', 'age', 'sex', 'dob', 'blood_group', 'marital_status', 'treatment_consent', 'privacy_consent'].includes(key)) return 'Demographics';
+  if (['phone', 'email', 'address', 'city', 'pincode', 'guardian', 'relationship', 'caregiver_phone', 'emergency_contact', 'emergency_phone'].includes(key)) return 'Contact';
   return 'Clinical';
 }
 
@@ -2650,8 +2656,8 @@ function openExtractionReviewModal() {
   const selectedCount = Object.entries(p.selected).filter(([k, v]) => v && !['treatment_consent', 'privacy_consent'].includes(k)).length;
 
   const categories = [
-    { id: 'Demographics', title: '👤 Patient Demographics', keys: ['name', 'age', 'sex', 'dob', 'blood_group'] },
-    { id: 'Contact', title: '📞 Contact & Address', keys: ['phone', 'address', 'city', 'pincode', 'guardian'] },
+    { id: 'Demographics', title: '👤 Patient Demographics', keys: ['name', 'age', 'sex', 'dob', 'blood_group', 'marital_status'] },
+    { id: 'Contact', title: '📞 Contact & Address', keys: ['phone', 'email', 'address', 'city', 'pincode', 'guardian', 'relationship', 'caregiver_phone'] },
     { id: 'Clinical', title: '🩺 Clinical & Referral', keys: ['concern', 'referring_doctor', 'referral_center', 'referral_source', 'care_setting', 'priority', 'known_conditions', 'pain_score'] }
   ];
 
@@ -2659,21 +2665,35 @@ function openExtractionReviewModal() {
   $('#dialog').innerHTML = `
     <div class="modal-head" style="margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:flex-start;">
       <div>
-        <span class="eyebrow" style="color:var(--teal);font-size:10.5px;font-weight:700;letter-spacing:0.5px;">VERIFIED ASSISTED DATA ENTRY</span>
+        <span class="eyebrow" style="color:var(--teal);font-size:10.5px;font-weight:700;letter-spacing:0.5px;">DOCUMENT-ASSISTED REGISTRATION</span>
         <h2 style="margin:4px 0 0;font-size:19px;color:#0f172a;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <span>Review Extracted Patient Details</span>
           <span class="badge" style="background:#ccfbf1;color:#0f766e;font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:6px;">
             📄 ${esc(p.document_type || 'Clinical Document')}
           </span>
+          ${p.is_synthetic_test_data ? `
+            <span class="badge" style="background:#fef2f2;color:#991b1b;border:1px solid #fecaca;font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:6px;">
+              🧪 Synthetic Test Data
+            </span>
+          ` : ''}
         </h2>
         <div style="font-size:12.5px;color:#64748b;margin-top:4px;">
-          Source: <strong>${esc(p.filename || 'Document')}</strong> • Verify, edit, and select fields before applying to registration.
+          Source: <strong>${esc(p.filename || 'Document')}</strong> • Review, edit, and confirm fields before applying to registration.
         </div>
       </div>
       <button type="button" class="icon" data-action="extract-cancel" title="Discard extraction" style="cursor:pointer;font-size:20px;border:none;background:#f1f5f9;width:32px;height:32px;border-radius:6px;">×</button>
     </div>
 
     <div style="max-height:60vh;overflow-y:auto;padding-right:6px;">
+      ${p.is_synthetic_test_data ? `
+        <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:12.5px;color:#1e40af;">
+          <div style="font-weight:700;margin-bottom:2px;display:flex;align-items:center;gap:6px;">
+            <span style="font-size:14px;">🧪</span> <span>Synthetic / Fictional Test Document</span>
+          </div>
+          <div>This document contains synthetic test data and dummy non-dialable numbers. Non-dialable dummy numbers are flagged in red and excluded until a valid phone number is entered.</div>
+        </div>
+      ` : ''}
+
       ${p.warnings && p.warnings.length > 0 ? `
         <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:12.5px;color:#92400e;">
           <div style="font-weight:700;margin-bottom:4px;display:flex;align-items:center;gap:6px;">
@@ -2690,7 +2710,7 @@ function openExtractionReviewModal() {
           <span id="extract-selected-count-label">${selectedCount} of ${totalCount} fields selected</span>
         </div>
         <div style="display:flex;gap:8px;">
-          <button type="button" class="light small" data-action="extract-select-all" style="font-size:11.5px;padding:4px 10px;border-radius:4px;cursor:pointer;">Select All</button>
+          <button type="button" class="light small" data-action="extract-select-all" style="font-size:11.5px;padding:4px 10px;border-radius:4px;cursor:pointer;">Select All Valid</button>
           <button type="button" class="light small" data-action="extract-deselect-all" style="font-size:11.5px;padding:4px 10px;border-radius:4px;cursor:pointer;">Deselect All</button>
         </div>
       </div>
@@ -2711,25 +2731,43 @@ function openExtractionReviewModal() {
                   const hasCurrentVal = currentFormVal !== undefined && currentFormVal !== null && currentFormVal !== '' && currentFormVal !== false;
                   const isConflict = hasCurrentVal && String(currentFormVal).trim().toLowerCase() !== String(f.value).trim().toLowerCase();
                   const isSelected = !!p.selected[key];
-                  const editedVal = p.edits[key] !== undefined ? p.edits[key] : f.value;
+                  const isInvalid = f.status === 'invalid';
+                  const isNeedsReview = f.status === 'needs_review';
+                  const editedVal = p.edits[key] !== undefined ? p.edits[key] : (isInvalid ? '' : f.value);
 
-                  const confBadge = f.confidence === 'high' 
-                    ? '<span class="badge" style="background:#ecfdf5;color:#065f46;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:4px;">✓ High</span>'
-                    : (f.confidence === 'medium'
-                      ? '<span class="badge" style="background:#fef3c7;color:#92400e;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:4px;">⚡ Med</span>'
-                      : '<span class="badge" style="background:#fee2e2;color:#991b1b;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:4px;">⚠ Low</span>');
+                  let statusBadge = '';
+                  if (isInvalid) {
+                    statusBadge = '<span class="badge" style="background:#fee2e2;color:#991b1b;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:4px;">✕ Action Required</span>';
+                  } else if (isNeedsReview) {
+                    statusBadge = '<span class="badge" style="background:#fef3c7;color:#92400e;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:4px;">⚡ Needs Review</span>';
+                  } else {
+                    statusBadge = '<span class="badge" style="background:#ecfdf5;color:#065f46;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:4px;">✓ Supported</span>';
+                  }
+
+                  const cardBorderColor = isInvalid ? '#f87171' : (isSelected ? (isConflict ? '#f59e0b' : '#14b8a6') : '#e2e8f0');
+                  const cardBgColor = isInvalid ? '#fef2f2' : (isSelected ? (isConflict ? '#fffbeb' : '#f0fdfa') : '#fafafa');
 
                   return `
-                    <div id="extract-card-${key}" style="border:1.5px solid ${isSelected ? (isConflict ? '#f59e0b' : '#14b8a6') : '#e2e8f0'};background:${isSelected ? (isConflict ? '#fffbeb' : '#f0fdfa') : '#fafafa'};border-radius:6px;padding:10px;display:flex;gap:10px;align-items:flex-start;">
+                    <div id="extract-card-${key}" style="border:1.5px solid ${cardBorderColor};background:${cardBgColor};border-radius:6px;padding:10px;display:flex;gap:10px;align-items:flex-start;">
                       <div style="padding-top:2px;">
                         <input type="checkbox" data-action="toggle-extract-field" data-field="${key}" ${isSelected ? 'checked' : ''} style="width:17px;height:17px;cursor:pointer;accent-color:#168F88;">
                       </div>
                       <div style="flex:1;min-width:0;">
                         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:6px;">
                           <span style="font-size:12px;font-weight:700;color:#0f172a;">${esc(f.label || formatFieldLabel(key))}</span>
-                          ${confBadge}
+                          ${statusBadge}
                         </div>
-                        <input type="text" data-action="edit-extract-field" data-field="${key}" value="${esc(Array.isArray(editedVal) ? editedVal.join(', ') : editedVal)}" style="width:100%;padding:6px 10px;font-size:12.5px;border:1px solid #cbd5e1;border-radius:5px;background:#fff;box-sizing:border-box;">
+                        <input type="text" data-action="edit-extract-field" data-field="${key}" value="${esc(Array.isArray(editedVal) ? editedVal.join(', ') : editedVal)}" placeholder="${isInvalid ? 'Please enter valid value...' : ''}" style="width:100%;padding:6px 10px;font-size:12.5px;border:1px solid ${isInvalid ? '#f87171' : '#cbd5e1'};border-radius:5px;background:#fff;box-sizing:border-box;">
+                        ${isInvalid && f.review_reason ? `
+                          <div style="font-size:11px;color:#b91c1c;margin-top:4px;font-weight:600;">
+                            ⚠️ ${esc(f.review_reason)}
+                          </div>
+                        ` : ''}
+                        ${isNeedsReview && f.review_reason ? `
+                          <div style="font-size:11px;color:#b45309;margin-top:4px;font-weight:600;">
+                            ⚠️ ${esc(f.review_reason)}
+                          </div>
+                        ` : ''}
                         ${isConflict ? `
                           <div style="font-size:11px;color:#b45309;margin-top:4px;font-weight:600;">
                             ⚠️ Current form has: "<strong>${esc(Array.isArray(currentFormVal) ? currentFormVal.join(', ') : currentFormVal)}</strong>"
@@ -2751,7 +2789,7 @@ function openExtractionReviewModal() {
       </div>
     </div>
 
-    <div class="modal-foot" style="margin-top:16px;padding-top:14px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+    <div class="modal-foot" style="margin-top:16px;padding-top:14px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;flex-wrap:gap:10px;">
       <button type="button" class="btn-modal-cancel" data-action="extract-cancel" style="cursor:pointer;padding:8px 16px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;color:#475569;font-weight:600;font-size:13px;">
         Discard Extraction
       </button>
@@ -2822,6 +2860,7 @@ async function handleSmartDocumentExtract(inputData, isText = false) {
     pendingExtractionReview = {
       filename: res.filename || (isText ? 'Pasted Referral Text' : 'Medical Document'),
       document_type: res.document_type || 'Clinical Document',
+      is_synthetic_test_data: !!res.is_synthetic_test_data,
       summary: res.summary || '',
       warnings: res.warnings || [],
       attachment: res.attachment,
@@ -2840,6 +2879,7 @@ async function handleSmartDocumentExtract(inputData, isText = false) {
           label: formatFieldLabel(k),
           value: val,
           confidence: 'medium',
+          status: 'supported',
           source_snippet: 'Document text',
           category: getFieldCategory(k)
         };
@@ -2849,14 +2889,22 @@ async function handleSmartDocumentExtract(inputData, isText = false) {
     // Initialize selections and editable values
     for (const [k, f] of Object.entries(pendingExtractionReview.fields)) {
       if (['treatment_consent', 'privacy_consent'].includes(k)) continue;
-      pendingExtractionReview.edits[k] = (f.value !== undefined && f.value !== null) ? f.value : '';
-      const isValEmpty = f.value === undefined || f.value === null || f.value === '';
-      pendingExtractionReview.selected[k] = !isValEmpty;
+      const isInvalid = f.status === 'invalid';
+      pendingExtractionReview.edits[k] = (f.value !== undefined && f.value !== null) ? (isInvalid ? '' : f.value) : '';
+      const isValEmpty = !pendingExtractionReview.edits[k];
+      pendingExtractionReview.selected[k] = !isValEmpty && !isInvalid;
     }
 
     isExtractingDoc = false;
     render();
     openExtractionReviewModal();
+  } catch (err) {
+    console.error('Smart Document Extraction failed:', err);
+    toast('Document extraction error: ' + err.message, 'error');
+    isExtractingDoc = false;
+    render();
+  }
+}
   } catch (err) {
     console.error('Smart Document Extraction failed:', err);
     toast('Document extraction error: ' + err.message, 'error');
@@ -2974,33 +3022,33 @@ function viewNewRegistration() {
         </div>
       ` : ''}
 
-      <!-- SMART DOCUMENT AUTO-FILL HERO CARD -->
-      <div class="card" id="smart-autofill-banner" style="padding:18px 22px;margin-bottom:18px;border:2px dashed #168F88;background:#f0fdfa;border-radius:10px;box-shadow:0 1px 3px rgba(13,148,136,0.1);">
+      <!-- DOCUMENT-ASSISTED INTAKE HERO CARD -->
+      <div class="card" id="smart-autofill-banner" style="padding:18px 22px;margin-bottom:18px;border:1.5px solid #168F88;background:#f0fdfa;border-radius:10px;box-shadow:0 1px 3px rgba(13,148,136,0.1);">
         ${isExtractingDoc ? `
           <div style="display:flex;align-items:center;justify-content:center;gap:12px;padding:24px 0;">
             <div class="spinner" style="width:26px;height:26px;border:3px solid #ccfbf1;border-top-color:#168F88;border-radius:50%;animation:spin 0.8s linear infinite;"></div>
-            <div style="font-size:14px;font-weight:600;color:#0f766e;">Reading document & extracting clinical details...</div>
+            <div style="font-size:14px;font-weight:600;color:#0f766e;">Analyzing medical document & extracting patient details...</div>
           </div>
         ` : `
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
             <div style="display:flex;align-items:center;gap:14px;">
               <div style="width:46px;height:46px;border-radius:10px;background:#168F88;color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;">
-                ⚡
+                📋
               </div>
               <div>
                 <div style="font-size:14.5px;font-weight:700;color:#0f766e;display:flex;align-items:center;gap:8px;">
-                  <span>Instant Auto-Fill from Hospital Document or Prescription</span>
-                  <span class="badge" style="background:#168F88;color:#fff;font-size:10.5px;padding:2px 8px;font-weight:700;">No Manual Typing</span>
+                  <span>Document-Assisted Intake</span>
+                  <span class="badge" style="background:#ccfbf1;color:#0f766e;font-size:10.5px;padding:2px 8px;font-weight:700;">Assisted Entry</span>
                 </div>
                 <div style="font-size:12px;color:#134e4a;margin-top:2px;">
-                  Upload a discharge summary, referral letter, prescription, or MRI report (PDF/Photo) to auto-fill this form in 1 second!
+                  Upload a referral letter, discharge summary, or prescription (PDF / image) to extract available details for verification.
                 </div>
               </div>
             </div>
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-                            <button type="button" class="primary" data-action="trigger-smart-upload" id="btn-smart-upload" style="cursor:pointer;font-size:13px;padding:9px 18px;border-radius:6px;display:inline-flex;align-items:center;gap:7px;font-weight:600;background:#168F88;color:#fff;box-shadow:0 2px 4px rgba(13,148,136,0.2);border:none;">
+              <button type="button" class="primary" data-action="trigger-smart-upload" id="btn-smart-upload" style="cursor:pointer;font-size:13px;padding:9px 18px;border-radius:6px;display:inline-flex;align-items:center;gap:7px;font-weight:600;background:#168F88;color:#fff;box-shadow:0 2px 4px rgba(13,148,136,0.2);border:none;">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                <span>Upload Document (PDF / Photo)</span>
+                <span>Upload Document (PDF / Image)</span>
               </button>
               <input type="file" id="smart-doc-input" accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp" style="position:fixed;top:-1000px;left:-1000px;opacity:0;">
               <button type="button" class="light" data-action="open-smart-paste-modal" style="font-size:13px;padding:9px 16px;border-radius:6px;border:1px solid #99f6e4;background:#fff;color:#0f766e;font-weight:600;">
@@ -3010,6 +3058,13 @@ function viewNewRegistration() {
           </div>
           ${regExtractedSummary ? `
             <div style="margin-top:14px;padding:10px 14px;background:#ecfdf5;border:1px solid #10b981;border-radius:6px;font-size:12.5px;color:#065f46;display:flex;justify-content:space-between;align-items:center;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="font-size:16px;">✓</span>
+                <span><strong>Document Intake:</strong> ${esc(regExtractedSummary)}</span>
+              </div>
+              <button type="button" class="light small" data-action="clear-extracted-badge" style="font-size:11px;padding:2px 8px;color:#065f46;">Dismiss</button>
+            </div>
+          ` : ''}
               <div style="display:flex;align-items:center;gap:8px;">
                 <span style="font-size:16px;">✓</span>
                 <span><strong>Auto-Fill Complete:</strong> ${esc(regExtractedSummary)}</span>
@@ -9334,7 +9389,9 @@ document.addEventListener('click', async e => {
     }
     else if (a === 'extract-select-all') {
       if (pendingExtractionReview) {
-        for (const k of Object.keys(pendingExtractionReview.fields)) {
+        for (const [k, f] of Object.entries(pendingExtractionReview.fields)) {
+          if (['treatment_consent', 'privacy_consent'].includes(k)) continue;
+          if (f.status === 'invalid' && !pendingExtractionReview.edits[k]) continue;
           pendingExtractionReview.selected[k] = true;
         }
         openExtractionReviewModal();
@@ -9370,7 +9427,25 @@ document.addEventListener('click', async e => {
       for (const [key, isSel] of Object.entries(pendingExtractionReview.selected)) {
         if (isSel) {
           const editedVal = pendingExtractionReview.edits[key];
-          if (key === 'sex') {
+          if (key === 'phone') {
+            const cleanP = String(editedVal).replace(/\D/g, '');
+            if (!/^[6-9]\d{9}$/.test(cleanP)) {
+              toast(`Phone number "${editedVal}" is non-dialable or invalid. Please enter a valid 10-digit mobile starting with 6-9.`, 'warning');
+              continue;
+            }
+            regDraft.phone = cleanP;
+          } else if (key === 'caregiver_phone') {
+            const cleanP = String(editedVal).replace(/\D/g, '');
+            if (/^[6-9]\d{9}$/.test(cleanP)) {
+              regDraft.caregiver_phone = cleanP;
+              regDraft.emergency_phone = cleanP;
+            }
+          } else if (key === 'guardian') {
+            regDraft.guardian = editedVal;
+            regDraft.emergency_contact = editedVal;
+          } else if (key === 'relationship') {
+            regDraft.relationship = editedVal;
+          } else if (key === 'sex') {
             const sLower = String(editedVal).toLowerCase();
             if (sLower.startsWith('m')) regDraft.sex = 'Male';
             else if (sLower.startsWith('f')) regDraft.sex = 'Female';
@@ -9399,8 +9474,8 @@ document.addEventListener('click', async e => {
       $('#dialog').close();
       const docName = pendingExtractionReview.filename;
       pendingExtractionReview = null;
-      regExtractedSummary = `Verified & applied ${appliedCount} fields from ${docName}`;
-      toast(`✨ Successfully applied ${appliedCount} verified fields!`, 'success');
+      regExtractedSummary = `Imported ${appliedCount} fields from ${docName}`;
+      toast(`Applied ${appliedCount} fields to registration draft.`, 'success');
       render();
     }
     else if (a === 'reg-remove-doc') {

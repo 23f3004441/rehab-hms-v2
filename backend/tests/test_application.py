@@ -10,6 +10,8 @@ from app.security import hasher
 from app.main import create_app
 from app.services import today
 
+TEST_PASSWORD_HASH = '$argon2id$v=19$m=65536,t=3,p=4$nZrSC0RrvB8jRSm3rR42Kw$h1MR8sOOYIgFiuPS+yN+Ji+nXIIRDvYRJReFYjG2d0U'
+
 @pytest.fixture
 def env(tmp_path):
     engine = make_engine('sqlite:///' + str(tmp_path / 'test.sqlite'))
@@ -19,7 +21,7 @@ def env(tmp_path):
         for i in range(1, 21):
             db.add(Bed(id=f'B-{i:02d}', room='Ward', status='Ready'))
         for role in ['admin', 'clinical_lead', 'therapist', 'nurse', 'accounts', 'reception']:
-            db.add(User(id=role, username=role, name=role.title(), role=role, password_hash=hasher.hash('Only-for-tests-123'), active=True))
+            db.add(User(id=role, username=role, name=role.title(), role=role, password_hash=TEST_PASSWORD_HASH, active=True))
     app = create_app(engine)
     with TestClient(app) as client:
         yield app, client
