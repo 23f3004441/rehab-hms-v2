@@ -34,7 +34,7 @@ def get_patient(db, value: str) -> Patient:
     return p
 
 def get_nurse_wards(db, actor: User) -> set[str]:
-    curr = date.fromisoformat(today())
+    curr = today()
     stmt = select(WardAssignment.ward).where(
         WardAssignment.staff == actor.id,
         WardAssignment.start_date <= curr,
@@ -192,7 +192,7 @@ def get_authorized_patient_ids(db, actor: User) -> set[str] | None:
 
     if scope == 'all' or actor.role in {'admin', 'reception', 'clinical_lead', 'accounts'}:
         return None
-    curr = date.fromisoformat(today())
+    curr = today()
     if scope == 'assigned' or actor.role == 'therapist':
         assigned = set(db.scalars(
             select(PatientAssignment.patient).where(
@@ -219,6 +219,452 @@ def get_authorized_patient_ids(db, actor: User) -> set[str] | None:
                 patient_ids.add(adm.patient)
         return patient_ids
     return set()
+
+# ===========================================================================
+# PROGRESS & OUTCOMES — configurable episode measures (see outcome_measures.py)
+# A care episode is a care plan. Every rule below keeps records inside one
+# patient + one episode and never derives values that were not recorded.
+# ===========================================================================
+from . import outcome_measures as OM
+
+OUTCOME_ACTIONS = {'measureTrack', 'measureUpdate', 'measureRetire', 'measureReorder',
+                   'measureSuggestionDismiss', 'outcomeReview', 'outcomeReviewUpdate'}
+
+
+def _episode(db, pid, plan_id):
+    plan = db.get(Plan, plan_id)
+    require(plan is not None and plan.patient == pid, 'Care episode not found for this patient.', 404)
+    return plan
+
+
+def _tracked(db, pid, tm_id):
+    tm = db.get(EpisodeMeasure, tm_id)
+    require(tm is not None and tm.patient == pid, 'Tracked measure not found for this patient.', 404)
+    return tm
+
+
+MAX_SUMMARY_MEASURES = 3   # summary cards per episode; all other measures stay in Outcome measures
+
+
+def _primary_count(db, plan_id) -> int:
+    return db.scalar(select(func.count(EpisodeMeasure.id)).where(
+        EpisodeMeasure.plan == plan_id, EpisodeMeasure.status == 'Active', EpisodeMeasure.is_primary.is_(True))) or 0
+
+
+def _is_signed_assessment(ast) -> bool:
+    return ast.status == 'Signed' or (ast.data or {}).get('status') == 'Signed'
+
+
+def _assessment_value(defn: dict, ad: dict):
+    """Value from a signed assessment, only where the mapping is unambiguous."""
+    if defn['id'] == 'nprs':
+        raw = ad.get('pain')
+    else:
+        tool = str(ad.get('outcome_tool') or '').lower()
+        names = {defn['short'].lower(), defn['name'].lower(), defn['id'].lower()}
+        if not tool or not any(n in tool for n in names):
+            return None
+        version = str(ad.get('outcome_version') or '').lower().lstrip('v')
+        if version and not version.startswith(defn['version'].lower()):
+            return None
+        raw = str(ad.get('outcome_score') or '').strip()
+        if '/' in raw:
+            score, _, out_of = raw.partition('/')
+            try:
+                if float(out_of) != float(defn['max']):
+                    return None
+            except ValueError:
+                return None
+            raw = score
+    if raw in (None, ''):
+        return None
+    try:
+        return OM.validate_value(defn, raw)
+    except ValueError:
+        return None
+
+
+def _review_is_draft(review) -> bool:
+    return (review.data or {}).get('review_status') == 'Draft'
+
+
+def _pin_baseline(db, tm):
+    """Pin the first counting recorded observation as baseline so later back-dated
+    entries never silently move it. Clinicians can change it via measureUpdate."""
+    if tm.baseline_observation:
+        cur = db.get(MeasureObservation, tm.baseline_observation)
+        if cur is not None and not cur.superseded_by and cur.status == 'Recorded':
+            return
+        tm.baseline_observation = None
+    for o in db.scalars(select(MeasureObservation).where(MeasureObservation.episode_measure == tm.id)
+                        .order_by(MeasureObservation.recorded_on, MeasureObservation.created_at)):
+        if o.superseded_by or o.status != 'Recorded' or o.value is None:
+            continue
+        if o.review:
+            rv = db.get(Review, o.review)
+            if rv is not None and _review_is_draft(rv):
+                continue
+        tm.baseline_observation = o.id
+        return
+
+
+def _validate_review_payload(db, pid, plan, x):
+    require(x.review_date <= date.fromisoformat(today()), 'Review date cannot be in the future.', 422)
+    signed = x.review_status == 'Signed'
+    require(not signed or x.attest, 'Confirm the attestation to sign this review.', 422)
+    require(bool(x.observations or x.goal_reviews or (x.notes or '').strip()),
+            'Record at least one measure, goal review or note.', 422)
+    rows_out, seen = [], set()
+    for ob in x.observations:
+        require(ob.tracked_measure not in seen, 'Each measure can be recorded once per review.', 422)
+        seen.add(ob.tracked_measure)
+        tm = _tracked(db, pid, ob.tracked_measure)
+        require(tm.plan == plan.id, 'That measure belongs to a different care episode.', 409)
+        require(tm.status == 'Active', f'{OM.measure_label(tm)} is retired; it cannot take new results.', 409)
+        defn = OM.definition(tm.measure_id)
+        require(defn is not None and defn['version'] == tm.measure_version and defn['unit'] == tm.unit,
+                f'{OM.measure_label(tm)}: definition/version mismatch.', 409)
+        value = None
+        if ob.status == 'Recorded':
+            require(ob.value is not None, f"{defn['short']}: enter a value, or choose why it was not assessed.", 422)
+            try:
+                value = OM.validate_value(defn, ob.value)
+            except ValueError as e:
+                require(False, str(e), 422)
+        else:
+            require(ob.status not in OM.STATUSES_NEEDING_REASON or (ob.reason or '').strip(),
+                    f"{defn['short']}: give a reason for \"{ob.status}\".", 422)
+        rows_out.append((tm, ob, value))
+    plan_goals = OM.parse_goals(plan)
+    for g in x.goal_reviews:
+        require(g.goal in plan_goals, f'Goal "{g.goal[:60]}" is not in this care plan.', 422)
+    return rows_out
+
+
+def _apply_plan_effects(plan, x):
+    """Same plan side-effects as the existing review action, applied only when signed."""
+    if x.decision == 'Ready for discharge':
+        plan.status = 'Completed'
+    elif x.decision == 'Continue':
+        plan.status = 'Active'
+    pd = dict(plan.data or {})
+    if x.next_review:
+        pd['next_review'] = x.next_review.isoformat()
+    if x.goal_reviews:
+        gs = dict(pd.get('goals_status') or {})
+        for g in x.goal_reviews:
+            gs[g.goal] = g.status
+        pd['goals_status'] = gs
+    plan.data = pd
+
+
+def _new_observation(tm, pid, plan, review, ob, value, actor, review_date):
+    return MeasureObservation(
+        patient=pid, plan=plan.id, episode_measure=tm.id, measure_id=tm.measure_id,
+        measure_version=tm.measure_version, unit=tm.unit, value=value, status=ob.status,
+        reason=(ob.reason or '').strip() if ob.status != 'Recorded' else '',
+        recorded_on=review_date, recorded_by=actor.id, source_type='review',
+        source_id=review.id, review=review.id, notes=(ob.notes or '').strip())
+
+
+def apply_outcome_action(db, action, x, data, actor):
+    pid = x.patient
+
+    if action == 'measureTrack':
+        plan = _episode(db, pid, x.plan)
+        defn = OM.definition(x.measure_id)
+        require(defn is not None, 'This measure is not in the supported catalogue.', 422)
+        cfg = {}
+        for field, rule_key, options, label in (('body_region', 'region', OM.REGIONS, 'Body region'),
+                                                 ('side', 'side', OM.SIDES, 'Side')):
+            val = (getattr(x, field) or '').strip()
+            rule = defn[rule_key]
+            if rule == 'none':
+                val = ''
+            require(not (rule == 'required' and not val), f"{defn['short']}: {label} is required.", 422)
+            require(not val or val in options, f"{defn['short']}: unsupported {label.lower()} \"{val}\".", 422)
+            cfg[field] = val
+        movement = (x.movement or '').strip() if defn['movement'] != 'none' else ''
+        require(not (defn['movement'] == 'required' and not movement),
+                f"{defn['short']}: {defn.get('movement_label', 'Movement').lower()} is required.", 422)
+        method = (x.method or '').strip() if defn['method'] != 'none' else ''
+        require(not (defn['method'] == 'required' and not method), f"{defn['short']}: measurement method is required.", 422)
+        require(not method or method in defn['methods'], f"{defn['short']}: unsupported method \"{method}\".", 422)
+        dup = db.scalar(select(EpisodeMeasure.id).where(
+            EpisodeMeasure.plan == plan.id, EpisodeMeasure.status == 'Active',
+            EpisodeMeasure.measure_id == x.measure_id, EpisodeMeasure.measure_version == defn['version'],
+            EpisodeMeasure.body_region == cfg['body_region'], EpisodeMeasure.side == cfg['side'],
+            EpisodeMeasure.movement == movement, EpisodeMeasure.method == method))
+        require(dup is None, 'This measure is already tracked with the same region, side, movement and method.', 409)
+        target = None
+        if x.target_value is not None:
+            try:
+                target = OM.validate_value(defn, x.target_value)
+            except ValueError as e:
+                require(False, 'Target — ' + str(e), 422)
+        if x.is_primary:
+            require(_primary_count(db, plan.id) < MAX_SUMMARY_MEASURES,
+                    f'Up to {MAX_SUMMARY_MEASURES} summary measures per episode. Remove one from the summary first.', 409)
+        last = db.scalar(select(func.max(EpisodeMeasure.sort_order)).where(EpisodeMeasure.plan == plan.id))
+        tm = EpisodeMeasure(
+            patient=pid, plan=plan.id, measure_id=x.measure_id, measure_version=defn['version'],
+            unit=defn['unit'], body_region=cfg['body_region'], side=cfg['side'], movement=movement,
+            method=method, is_primary=bool(x.is_primary), sort_order=(last or 0) + 1,
+            target_value=target, target_note=(x.target_note or '').strip(), status='Active',
+            confirmed_by=actor.id)
+        db.add(tm)
+        db.flush()
+        if x.baseline_assessment:
+            ast = db.get(Assessment, x.baseline_assessment)
+            require(ast is not None and ast.patient == pid, 'Assessment not found for this patient.', 404)
+            require(_is_signed_assessment(ast), 'Only a signed assessment can provide a baseline.', 409)
+            linked = (plan.data or {}).get('assessment_id')
+            require(not linked or linked == ast.id,
+                    'This care episode is linked to a different assessment.', 409)
+            ad = ast.data or {}
+            value = _assessment_value(defn, ad)
+            require(value is not None,
+                    f"The selected assessment has no {defn['short']} value that maps unambiguously to this measure.", 409)
+            recorded_on = str(ad.get('assessment_date') or ad.get('date') or ast.created_at.date().isoformat())[:10]
+            code = ast.assessment_code or ad.get('assessment_code') or ast.id[:8]
+            obs = MeasureObservation(
+                patient=pid, plan=plan.id, episode_measure=tm.id, measure_id=tm.measure_id,
+                measure_version=tm.measure_version, unit=tm.unit, value=value, status='Recorded',
+                recorded_on=recorded_on, recorded_by=ast.author, source_type='assessment', source_id=ast.id,
+                notes=f'Baseline from signed assessment {code}; selected by {actor.name}.')
+            db.add(obs)
+            db.flush()
+            tm.baseline_observation = obs.id
+        return tm
+
+    if action == 'measureUpdate':
+        tm = _tracked(db, pid, x.tracked_measure)
+        require(tm.status == 'Active', 'Retired measures cannot be changed.', 409)
+        defn = OM.definition(tm.measure_id)
+        if x.is_primary is not None:
+            if x.is_primary and not tm.is_primary:
+                require(_primary_count(db, tm.plan) < MAX_SUMMARY_MEASURES,
+                        f'Up to {MAX_SUMMARY_MEASURES} summary measures per episode. Remove one from the summary first.', 409)
+            tm.is_primary = bool(x.is_primary)
+        if x.clear_target:
+            tm.target_value = None
+        elif x.target_value is not None:
+            try:
+                tm.target_value = OM.validate_value(defn, x.target_value)
+            except ValueError as e:
+                require(False, 'Target — ' + str(e), 422)
+        if x.target_note is not None:
+            tm.target_note = x.target_note.strip()
+        if x.baseline_observation:
+            o = db.get(MeasureObservation, x.baseline_observation)
+            require(o is not None and o.episode_measure == tm.id, 'That observation is not part of this measure.', 404)
+            require(o.status == 'Recorded' and o.value is not None and not o.superseded_by,
+                    'Only a current recorded value can be the baseline.', 409)
+            if o.review:
+                rv = db.get(Review, o.review)
+                require(rv is None or not _review_is_draft(rv), 'A value from a draft review cannot be the baseline.', 409)
+            tm.baseline_observation = o.id
+        return tm
+
+    if action == 'measureRetire':
+        tm = _tracked(db, pid, x.tracked_measure)
+        require(tm.status == 'Active', 'This measure is already retired.', 409)
+        tm.status = 'Retired'
+        tm.retired_by = actor.id
+        tm.retired_at = now()
+        tm.retired_reason = x.reason.strip()
+        tm.is_primary = False
+        return tm
+
+    if action == 'measureReorder':
+        plan = _episode(db, pid, x.plan)
+        active = list(db.scalars(select(EpisodeMeasure).where(EpisodeMeasure.plan == plan.id,
+                                                              EpisodeMeasure.status == 'Active')))
+        require(sorted(x.order) == sorted(t.id for t in active) and len(set(x.order)) == len(x.order),
+                'The order must list every active measure of this episode exactly once.', 422)
+        by_id = {t.id: t for t in active}
+        for i, tid in enumerate(x.order, start=1):
+            by_id[tid].sort_order = i
+        return plan
+
+    if action == 'measureSuggestionDismiss':
+        plan = _episode(db, pid, x.plan)
+        require(OM.definition(x.measure_id) is not None, 'Unknown measure.', 422)
+        pd = dict(plan.data or {})
+        dismissed = list(pd.get('dismissed_measure_suggestions') or [])
+        if x.measure_id not in dismissed:
+            dismissed.append(x.measure_id)
+        pd['dismissed_measure_suggestions'] = dismissed
+        plan.data = pd
+        return plan
+
+    if action == 'outcomeReview':
+        plan = _episode(db, pid, x.plan)
+        rows_in = _validate_review_payload(db, pid, plan, x)
+        signed = x.review_status == 'Signed'
+        rv_count = db.scalar(select(func.count(Review.id))) or 0
+        rv_code = f"RV-{rv_count + 1:04d}"
+        review_date = x.review_date.isoformat()
+        review = Review(
+            patient=pid, author=actor.id, plan=plan.id, review_code=rv_code, decision=x.decision,
+            data={
+                'kind': 'outcome_review', 'review_code': rv_code, 'review_status': x.review_status,
+                'date': review_date, 'review_date': review_date, 'reviewer': actor.name, 'reviewer_id': actor.id,
+                'notes': (x.notes or '').strip(), 'decision': x.decision,
+                'next_review': x.next_review.isoformat() if x.next_review else None,
+                'goal_reviews': [g.model_dump() for g in x.goal_reviews],
+                'signed_by': actor.name if signed else None,
+                'signed_at': now().isoformat() if signed else None,
+                'amendments': [],
+            })
+        db.add(review)
+        db.flush()
+        for tm, ob, value in rows_in:
+            db.add(_new_observation(tm, pid, plan, review, ob, value, actor, review_date))
+        db.flush()
+        if signed:
+            _apply_plan_effects(plan, x)
+            for tm, _, _ in rows_in:
+                _pin_baseline(db, tm)
+        return review
+
+    if action == 'outcomeReviewUpdate':
+        plan = _episode(db, pid, x.plan)
+        review = db.get(Review, x.review)
+        require(review is not None and review.patient == pid and review.plan == plan.id
+                and (review.data or {}).get('kind') == 'outcome_review', 'Review not found in this care episode.', 404)
+        require(review.author == actor.id, 'Only the clinician who recorded this review can change it.', 403)
+        rd = dict(review.data or {})
+        was_signed = rd.get('review_status') == 'Signed'
+        if was_signed:
+            require(x.review_status == 'Signed', 'A signed review cannot return to draft.', 409)
+            require((x.amendment_reason or '').strip(), 'Give a reason for amending a signed review.', 422)
+            require(x.review_date.isoformat() == rd.get('review_date'), 'The date of a signed review cannot change.', 409)
+        rows_in = _validate_review_payload(db, pid, plan, x)
+        review_date = x.review_date.isoformat()
+        current = {o.episode_measure: o for o in db.scalars(select(MeasureObservation).where(
+            MeasureObservation.review == review.id, MeasureObservation.superseded_by.is_(None)))}
+        reason = (x.amendment_reason or '').strip() or ('Draft edited' if not was_signed else '')
+        touched = []
+        for tm, ob, value in rows_in:
+            new = _new_observation(tm, pid, plan, review, ob, value, actor, review_date)
+            new.amendment_reason = reason if tm.id in current else ''
+            db.add(new)
+            db.flush()
+            old = current.pop(tm.id, None)
+            if old is not None:
+                old.superseded_by = new.id
+                if tm.baseline_observation == old.id:
+                    tm.baseline_observation = new.id if new.status == 'Recorded' else None
+            touched.append(tm)
+        for tm_id, old in current.items():          # measures removed from the review
+            old.superseded_by = 'withdrawn'
+            old.amendment_reason = reason
+            tm = db.get(EpisodeMeasure, tm_id)
+            if tm is not None:
+                touched.append(tm)
+        signing_now = (not was_signed) and x.review_status == 'Signed'
+        rd.update({
+            'review_status': x.review_status, 'date': review_date, 'review_date': review_date,
+            'notes': (x.notes or '').strip(), 'decision': x.decision,
+            'next_review': x.next_review.isoformat() if x.next_review else None,
+            'goal_reviews': [g.model_dump() for g in x.goal_reviews],
+        })
+        if signing_now:
+            rd['signed_by'] = actor.name
+            rd['signed_at'] = now().isoformat()
+        if was_signed:
+            rd['amendments'] = list(rd.get('amendments') or []) + [
+                {'at': now().isoformat(), 'by': actor.name, 'reason': reason}]
+        review.data = rd
+        review.decision = x.decision
+        db.flush()
+        if x.review_status == 'Signed':
+            _apply_plan_effects(plan, x)
+            for tm in touched:
+                _pin_baseline(db, tm)
+        return review
+
+    raise HTTPException(404, 'Unknown action.')
+
+
+def episode_summary(db, plan, staff_names: dict | None = None) -> dict:
+    """Everything the Progress & Outcomes screen and export show for one episode."""
+    staff_names = staff_names or {u.id: u.name for u in rows(db, User)}
+    patient = db.get(Patient, plan.patient)
+    tms = list(db.scalars(select(EpisodeMeasure).where(EpisodeMeasure.plan == plan.id)))
+    tms.sort(key=lambda t: (t.status != 'Active', t.sort_order, str(t.confirmed_at)))
+    obs = list(db.scalars(select(MeasureObservation).where(MeasureObservation.plan == plan.id)))
+    reviews = list(db.scalars(select(Review).where(Review.plan == plan.id)))
+    reviews_by_id = {r.id: r for r in reviews}
+
+    measures = []
+    for tm in tms:
+        sm = OM.summarize_measure(tm, obs, reviews_by_id)
+        for key in ('baseline', 'latest', 'last_entry'):
+            if sm[key]:
+                sm[key]['recorded_by_name'] = staff_names.get(sm[key]['recorded_by'], '')
+        for h in sm['history'] + sm['series']:
+            h['recorded_by_name'] = staff_names.get(h['recorded_by'], '')
+        sm.update({
+            'status': tm.status, 'is_primary': tm.is_primary, 'sort_order': tm.sort_order,
+            'body_region': tm.body_region, 'side': tm.side, 'movement': tm.movement, 'method': tm.method,
+            'confirmed_by': staff_names.get(tm.confirmed_by, ''), 'confirmed_at': tm.confirmed_at.isoformat() if tm.confirmed_at else None,
+            'retired_by': staff_names.get(tm.retired_by, '') if tm.retired_by else '',
+            'retired_at': tm.retired_at.isoformat() if tm.retired_at else None, 'retired_reason': tm.retired_reason or '',
+            'baseline_pinned': bool(tm.baseline_observation),
+        })
+        measures.append(sm)
+
+    pdata = (patient.data or {}) if patient else {}
+    texts = [('chief complaint', pdata.get('concern') or ''), ('care-plan diagnosis', plan.diagnosis or (plan.data or {}).get('diagnosis') or '')]
+    for a in db.scalars(select(Assessment).where(Assessment.patient == plan.patient)):
+        ad = a.data or {}
+        if _is_signed_assessment(a):
+            texts.append(('signed assessment', ' '.join(str(ad.get(k) or '') for k in ('chief_complaint', 'provisional_diagnosis', 'pain_site'))))
+    active_ids = {t.measure_id for t in tms if t.status == 'Active'}
+    dismissed = set((plan.data or {}).get('dismissed_measure_suggestions') or [])
+    suggestions = OM.suggest(texts, active_ids, dismissed)
+
+    appts = list(db.scalars(select(Appointment).where(Appointment.plan == plan.id)))
+    attendance = {
+        'completed': sum(1 for a in appts if a.status == 'Completed'),
+        'cancelled': sum(1 for a in appts if a.status == 'Cancelled'),
+        'no_show': sum(1 for a in appts if a.status == 'No-show'),
+        'planned': plan.total_sessions if plan.total_sessions else None,
+    }
+
+    signed_outcome = sorted([r for r in reviews if (r.data or {}).get('kind') == 'outcome_review' and not _review_is_draft(r)],
+                            key=lambda r: ((r.data or {}).get('review_date') or '', str(r.created_at)))
+    latest_goal_status = {}
+    for r in signed_outcome:
+        for g in (r.data or {}).get('goal_reviews') or []:
+            latest_goal_status[g['goal']] = {'status': g['status'], 'note': g.get('note', ''),
+                                             'date': (r.data or {}).get('review_date'), 'by': (r.data or {}).get('reviewer'),
+                                             'review': r.id, 'code': r.review_code}
+    legacy_status = (plan.data or {}).get('goals_status') or {}
+    goals = []
+    for text_ in OM.parse_goals(plan):
+        st = latest_goal_status.get(text_)
+        if st is None and text_ in legacy_status:
+            st = {'status': 'Met' if legacy_status[text_] == 'Achieved' else legacy_status[text_], 'note': '', 'date': None, 'by': None}
+        goals.append({'goal': text_, 'status': (st or {}).get('status') or 'Active', 'reviewed': st is not None,
+                      'last_review_date': (st or {}).get('date'), 'last_reviewed_by': (st or {}).get('by'),
+                      'last_review': (st or {}).get('review'), 'last_review_code': (st or {}).get('code'),
+                      'note': (st or {}).get('note', '')})
+    all_reviews = sorted(reviews, key=lambda r: ((r.data or {}).get('review_date') or (r.data or {}).get('date') or '', str(r.created_at)))
+    last = all_reviews[-1] if all_reviews else None
+    return {
+        'plan': plan.id, 'patient': plan.patient,
+        'measures': measures, 'suggestions': suggestions, 'attendance': attendance,
+        'goals': goals, 'goals_met': sum(1 for g in goals if g['status'] == 'Met'), 'goals_total': len(goals),
+        'last_review': ({'date': (last.data or {}).get('review_date') or (last.data or {}).get('date'),
+                         'by': (last.data or {}).get('reviewer') or staff_names.get(last.author, ''),
+                         'status': (last.data or {}).get('review_status') or 'Signed',
+                         'code': last.review_code} if last else None),
+        'confirmed_by': sorted({m['confirmed_by'] for m in measures if m['status'] == 'Active' and m['confirmed_by']}),
+    }
+
 
 def apply(db, action: str, x, actor: User):
     data = x.model_dump(mode='json')
@@ -1421,6 +1867,9 @@ def apply(db, action: str, x, actor: User):
         h.acknowledged_at = now()
         entity = h
 
+    elif action in OUTCOME_ACTIONS:
+        entity = apply_outcome_action(db, action, x, data, actor)
+
     else:
         raise HTTPException(404, 'Unknown action.')
 
@@ -1461,6 +1910,8 @@ TABLES = {
     'inventoryItems': InventoryItem,
     'inventoryUsageLogs': UsageLog,
     'exercises': Exercise,
+    'episodeMeasures': EpisodeMeasure,
+    'measureObservations': MeasureObservation,
 }
 
 def serialize(obj):
@@ -1522,7 +1973,7 @@ def state(db, actor: User):
 
     for key, cls in TABLES.items():
         # A. Clinical therapy records (Physiotherapy notes, plans, assessments)
-        if key in {'assessments', 'notes', 'reviews', 'signoffs', 'amendments'}:
+        if key in {'assessments', 'notes', 'reviews', 'signoffs', 'amendments', 'episodeMeasures', 'measureObservations'}:
             if not clinical_priv:
                 output[key] = []
                 continue
@@ -1649,5 +2100,16 @@ def state(db, actor: User):
 
         # Default fallback
         output[key] = [serialize(o) for o in rows(db, cls)]
+
+    # Progress & Outcomes: catalogue + server-computed summaries (single source of truth)
+    output['measureCatalogue'] = OM.public_catalogue() if clinical_priv else []
+    output['measureOptions'] = {'regions': OM.REGIONS, 'sides': OM.SIDES, 'statuses': OM.OBSERVATION_STATUSES}
+    output['outcomeSummaries'] = {}
+    if clinical_priv:
+        names = {u.id: u.name for u in rows(db, User)}
+        for pl in rows(db, Plan):
+            if scoped_patient_ids is not None and pl.patient not in scoped_patient_ids:
+                continue
+            output['outcomeSummaries'][pl.id] = episode_summary(db, pl, names)
 
     return output

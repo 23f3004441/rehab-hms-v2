@@ -384,3 +384,61 @@ class Exercise(Base):
     default_sets: Mapped[int] = mapped_column(Integer, default=3)
     default_reps: Mapped[str] = mapped_column(String(50), default='10-12')
     data: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class EpisodeMeasure(Base):
+    """A measure confirmed by a clinician for one patient's care episode (care plan).
+    Measure, version, unit, region, side, movement and method are fixed for the
+    lifetime of the row, so all of its observations are comparable."""
+    __tablename__ = 'episode_measures'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    patient: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
+    plan: Mapped[str] = mapped_column(ForeignKey('care_plans.id'), index=True)
+    measure_id: Mapped[str] = mapped_column(String(50))
+    measure_version: Mapped[str] = mapped_column(String(20))
+    unit: Mapped[str] = mapped_column(String(20))
+    body_region: Mapped[str] = mapped_column(String(50), default='')
+    side: Mapped[str] = mapped_column(String(20), default='')
+    movement: Mapped[str] = mapped_column(String(100), default='')
+    method: Mapped[str] = mapped_column(String(100), default='')
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    target_value: Mapped[float | None] = mapped_column(nullable=True)
+    target_note: Mapped[str] = mapped_column(String(500), default='')
+    status: Mapped[str] = mapped_column(String(20), default='Active')
+    baseline_observation: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    confirmed_by: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    retired_by: Mapped[str | None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    retired_reason: Mapped[str] = mapped_column(String(500), default='')
+    __table_args__ = (CheckConstraint("status IN ('Active','Retired')", name='episode_measure_status'),)
+
+
+class MeasureObservation(Base):
+    """One recorded result (or documented absence of a result) for a tracked measure.
+    Amendments add a new row and point the old one at it via superseded_by."""
+    __tablename__ = 'measure_observations'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    patient: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
+    plan: Mapped[str] = mapped_column(ForeignKey('care_plans.id'), index=True)
+    episode_measure: Mapped[str] = mapped_column(ForeignKey('episode_measures.id'), index=True)
+    measure_id: Mapped[str] = mapped_column(String(50))
+    measure_version: Mapped[str] = mapped_column(String(20))
+    unit: Mapped[str] = mapped_column(String(20))
+    value: Mapped[float | None] = mapped_column(nullable=True)
+    status: Mapped[str] = mapped_column(String(30), default='Recorded')
+    reason: Mapped[str] = mapped_column(String(500), default='')
+    recorded_on: Mapped[str] = mapped_column(String(10), index=True)
+    recorded_by: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    source_type: Mapped[str] = mapped_column(String(20))
+    source_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    review: Mapped[str | None] = mapped_column(ForeignKey('progress_reviews.id'), nullable=True, index=True)
+    notes: Mapped[str] = mapped_column(String(2000), default='')
+    superseded_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    amendment_reason: Mapped[str] = mapped_column(String(1000), default='')
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        CheckConstraint("status IN ('Recorded','Not recorded','Not applicable','Unable to assess','Declined')", name='measure_observation_status'),
+        CheckConstraint("source_type IN ('assessment','review','manual')", name='measure_observation_source'),
+    )

@@ -10,6 +10,7 @@ from .routes.actions import router as actions_router
 from .routes.audit import router as audit_router
 from .routes.document_ai import router as document_ai_router
 from .routes.patient_qr import router as patient_qr_router
+from .routes.outcomes import router as outcomes_router
 
 api_router = APIRouter(prefix="/api")
 api_router.include_router(health_router)
@@ -19,4 +20,5 @@ api_router.include_router(actions_router)
 api_router.include_router(audit_router)
 api_router.include_router(document_ai_router)
 api_router.include_router(patient_qr_router)
+api_router.include_router(outcomes_router)
 

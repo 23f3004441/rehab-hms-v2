@@ -393,6 +393,73 @@ class ReviewInput(PatientRef):
     notes: str = ''
     goals_status: dict | None = None 
 
+
+# --- Progress & Outcomes: configurable episode measures ------------------------
+ObservationStatus = Literal['Recorded', 'Not recorded', 'Not applicable', 'Unable to assess', 'Declined']
+GoalStatus = Literal['Active', 'Partial', 'Met', 'Not met']
+
+class MeasureTrackInput(PatientRef):
+    plan: Short
+    measure_id: Short
+    body_region: str = Field(default='', max_length=50)
+    side: str = Field(default='', max_length=20)
+    movement: str = Field(default='', max_length=100)
+    method: str = Field(default='', max_length=100)
+    is_primary: bool = False
+    target_value: float | None = None
+    target_note: str = Field(default='', max_length=500)
+    # Explicit clinician choice of a signed assessment whose recorded value becomes the baseline.
+    baseline_assessment: str | None = Field(default=None, max_length=36)
+
+class MeasureUpdateInput(PatientRef):
+    tracked_measure: Short
+    is_primary: bool | None = None
+    target_value: float | None = None
+    clear_target: bool = False
+    target_note: str | None = Field(default=None, max_length=500)
+    baseline_observation: str | None = Field(default=None, max_length=36)
+
+class MeasureRetireInput(PatientRef):
+    tracked_measure: Short
+    reason: Text
+
+class MeasureReorderInput(PatientRef):
+    plan: Short
+    order: list[Short] = Field(min_length=1, max_length=100)
+
+class MeasureSuggestionDismissInput(PatientRef):
+    plan: Short
+    measure_id: Short
+
+class ObservationInput(Input):
+    tracked_measure: Short
+    status: ObservationStatus = 'Recorded'
+    value: float | None = None
+    reason: str = Field(default='', max_length=500)
+    notes: str = Field(default='', max_length=2000)
+
+class GoalReviewInput(Input):
+    goal: str = Field(min_length=1, max_length=500)
+    status: GoalStatus
+    note: str = Field(default='', max_length=1000)
+
+class OutcomeReviewInput(PatientRef):
+    plan: Short
+    review_date: date
+    review_status: Literal['Draft', 'Signed'] = 'Draft'
+    observations: list[ObservationInput] = Field(default_factory=list, max_length=100)
+    goal_reviews: list[GoalReviewInput] = Field(default_factory=list, max_length=50)
+    notes: str = Field(default='', max_length=5000)
+    decision: Literal['Continue', 'Change plan', 'Ready for discharge'] = 'Continue'
+    next_review: date | None = None
+    attest: bool = False
+
+    _blank_dates = field_validator('next_review', mode='before')(blank_to_none)
+
+class OutcomeReviewUpdateInput(OutcomeReviewInput):
+    review: Short
+    amendment_reason: str = Field(default='', max_length=1000)
+
 class PayInput(PatientRef):
     amount: Annotated[int, Field(strict=True, gt=0, le=1_000_000_000)]
     method: Literal['Cash', 'UPI', 'Card', 'Bank transfer']
@@ -693,6 +760,13 @@ SCHEMAS = dict(
     shiftHandoverAck=ShiftHandoverAckInput,
     signNote=SignNoteInput,
     amendNote=AmendNoteInput,
+    measureTrack=MeasureTrackInput,
+    measureUpdate=MeasureUpdateInput,
+    measureRetire=MeasureRetireInput,
+    measureReorder=MeasureReorderInput,
+    measureSuggestionDismiss=MeasureSuggestionDismissInput,
+    outcomeReview=OutcomeReviewInput,
+    outcomeReviewUpdate=OutcomeReviewUpdateInput,
 )
 
 ROLES = {
@@ -706,12 +780,14 @@ ROLES = {
         'enquiryStage', 'enquiryConvert', 'enquiryStage', 'clinicalDischarge', 'homeVisitCreate', 'homeVisitComplete', 'inventoryItem', 'inventoryUsage', 
         'patientUpdate', 'assessment', 'plan', 'book', 'status', 'complete', 'review', 'discharge',
         'signNote', 'amendNote', 'assignPatient', 'unassignPatient',
+        'measureTrack', 'measureUpdate', 'measureRetire', 'measureReorder', 'measureSuggestionDismiss', 'outcomeReview', 'outcomeReviewUpdate',
         'changePassword', 'firstLoginPassword'
     },
     'therapist': {
         'clinicalDischarge', 'homeVisitCreate', 'homeVisitComplete', 'inventoryUsage', 
         'assessment', 'book', 'status', 'complete', 'review',
         'signNote', 'amendNote',
+        'measureTrack', 'measureUpdate', 'measureRetire', 'measureReorder', 'measureSuggestionDismiss', 'outcomeReview', 'outcomeReviewUpdate',
         'changePassword', 'firstLoginPassword'
     },
     'nurse': {

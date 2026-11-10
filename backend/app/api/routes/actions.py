@@ -30,6 +30,13 @@ ACTION_PERMISSIONS = {
     'signNote': ('therapy_sessions', 'sign'),
     'amendNote': ('therapy_sessions', 'sign'),
     'review': ('progress_outcomes', 'create'),
+    'measureTrack': ('progress_outcomes', 'edit'),
+    'measureUpdate': ('progress_outcomes', 'edit'),
+    'measureRetire': ('progress_outcomes', 'edit'),
+    'measureReorder': ('progress_outcomes', 'edit'),
+    'measureSuggestionDismiss': ('progress_outcomes', 'edit'),
+    'outcomeReview': ('progress_outcomes', 'create'),
+    'outcomeReviewUpdate': ('progress_outcomes', 'edit'),
     'admit': ('nursing_ward_care', 'create'),
     'bedReady': ('nursing_ward_care', 'edit'),
     'assignWard': ('staff_security', 'edit'),
@@ -110,7 +117,9 @@ def execute_command(action: str, body: dict, request: Request, db: Session = Dep
                     has_perm = True
 
     # Clinical isolation: Admin alone NEVER has clinical signing authority
-    if user.role == "admin" and action in {"assessment", "plan", "complete", "review", "signNote", "amendNote"}:
+    if user.role == "admin" and action in {"assessment", "plan", "complete", "review", "signNote", "amendNote",
+                                         "measureTrack", "measureUpdate", "measureRetire", "measureReorder",
+                                         "measureSuggestionDismiss", "outcomeReview", "outcomeReviewUpdate"}:
         has_perm = False
 
     # The identity/role lookups above already auto-began a transaction

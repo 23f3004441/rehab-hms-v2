@@ -7895,9 +7895,9 @@ function empty(text) {
 // Shared compact page header: optional breadcrumb, title, one short sentence,
 // and actions aligned right on desktop (they wrap below on small screens).
 // `actions` is trusted HTML built with btn()/static markup; other fields are escaped.
-function pageHeader({ crumbs = [], title, sub = '', actions = '' }) {
+function pageHeader({ crumbs = [], title, sub = '', actions = '', plain = false }) {
   return `
-    <div class="page-header">
+    <div class="page-header${plain ? ' page-header--plain' : ''}">
       <div class="page-header__text">
         ${crumbs.length ? `<div class="page-header__crumbs">${crumbs.map(esc).join('<span>/</span>')}</div>` : ''}
         <h1 class="page-title">${esc(title)}</h1>
@@ -12551,403 +12551,698 @@ function viewSessionHistory() {
 // ----------------------------------------------------------------------------
 // 5. PROGRESS & OUTCOMES MODULE (Single page with 4 tabs: Reviews, Outcome Measures, Trends, Goals)
 // ----------------------------------------------------------------------------
-function viewProgressOutcomes() {
-  const allPatients = s?.patients || [];
-  const allPlans = s?.plans || [];
-  const allAsts = s?.assessments || [];
-  const allNotes = s?.notes || [];
-  const allReviews = s?.reviews || [];
+// ============================================================================
+// PROGRESS & OUTCOMES — patient- and episode-specific, built only from saved records.
+// A care episode is a care plan. All numbers come from s.outcomeSummaries, which the
+// server computes from MeasureObservation rows (see backend/app/outcome_measures.py).
+// The browser never estimates, extrapolates or defaults a clinical value.
+// ============================================================================
+var poPatient = null, poPlan = null, poTab = 'Overview', poTrendTm = null;
+var poReviewDrafts = {}, poReviewDirty = false, poManagePreselect = '';
 
-  let p = patient(progressSelectedPatientId || selected) || allPatients[0];
-  if (!p) {
-    return `
-      <div class="breadcrumb-nav">Clinical Care <span>/</span> <b>Progress & Outcomes</b></div>
-      <div class="card" style="padding:48px 24px;text-align:center;">
-        <h3>No Patients Registered</h3>
-        <p style="color:#64748b;margin:8px 0 20px;">Please register a patient to view recovery outcomes.</p>
-        <button type="button" class="primary" data-action="nav" data-value="New Registration">+ Register Patient</button>
-      </div>
-    `;
-  }
+const PO_TABS = ['Overview', 'Outcome measures', 'Trends', 'Care-plan goals', 'Review history'];
 
-  const pData = p.data || {};
-  const ptAsts = allAsts.filter(a => a.patient === p.id);
-  const initialAst = ptAsts[0] || null;
-  const plan = allPlans.find(pl => pl.patient === p.id && pl.status === 'Active') || allPlans.find(pl => pl.patient === p.id) || {};
-  const ptNotes = allNotes.filter(n => n.patient === p.id);
-  const ptReviews = allReviews.filter(r => r.patient === p.id);
-
-  // Metrics computation
-  const totalSessions = plan.total_sessions || plan.data?.total_sessions || 12;
-  const sessionsDone = plan.sessions_done || plan.data?.sessions_done || ptNotes.length || 0;
-  const sessionPct = Math.min(100, Math.round((sessionsDone / Math.max(1, totalSessions)) * 100));
-
-  const initialPain = initialAst?.pain || pData.pain_score || 7;
-  const latestNote = ptNotes[ptNotes.length - 1];
-  const currentPain = latestNote?.pain_after !== undefined ? latestNote.pain_after : (initialPain - 4);
-  const painDelta = initialPain - currentPain;
-
-  const baselineLEFS = initialAst?.data?.functional_score || 38;
-  const currentLEFS = baselineLEFS + (sessionsDone * 3);
-  const lefsDelta = currentLEFS - baselineLEFS;
-
-  // Goals from plan
-  const planGoalsStr = plan.goals || plan.data?.short_term_goals || 'Restore lumbar flexion | Painless sitting for 45 min | Return to driving';
-  const goalItems = planGoalsStr.split('|').map((g, idx) => {
-    const isMet = idx === 0 && sessionsDone >= 4;
-    const isPartial = idx === 1;
-    return {
-      text: g.trim(),
-      status: isMet ? 'Met' : (isPartial ? 'Partial' : 'Not met'),
-      progress: isMet ? 100 : (isPartial ? 55 : 20)
-    };
-  });
-  const goalsMetCount = goalItems.filter(g => g.status === 'Met').length;
-
-  // Plateau check: alert if last 3 sessions have same pain score
-  let isPlateau = false;
-  if (ptNotes.length >= 3) {
-    const last3 = ptNotes.slice(-3);
-    const p0 = last3[0].pain_after;
-    if (last3.every(n => n.pain_after === p0)) {
-      isPlateau = true;
-    }
-  }
-
-  return `
-    <div class="breadcrumb-nav">
-      Clinical Care <span>/</span> <b>Progress & Outcomes</b>
-    </div>
-
-    <!-- Header Banner & Patient Selector -->
-    <div class="dash-banner" style="margin-bottom:18px;">
-      <div class="dash-title-wrap">
-        <h1>Progress & Clinical Outcomes</h1>
-        <p>Recovery trajectory analysis, milestone reviews, goal attainment, and plateau detection.</p>
-      </div>
-      <div style="display:flex;gap:12px;align-items:center;">
-        <label style="font-size:12px;font-weight:600;color:#64748b;">Active Patient:</label>
-        <select id="progress-patient-picker" data-action="progress-switch-patient" style="padding:8px 12px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;font-weight:600;">
-          ${allPatients.map(pt => `
-            <option value="${pt.id}" ${pt.id === p.id ? 'selected' : ''}>
-              ${esc(pt.name)} (${pt.data?.patient_id || pt.id.slice(0, 4)})
-            </option>
-          `).join('')}
-        </select>
-      </div>
-    </div>
-
-    <!-- KPI Metric Tiles -->
-    <div class="kpi-grid" style="grid-template-columns:repeat(5,1fr);margin-bottom:18px;">
-      <div class="kpi-card">
-        <div class="kpi-label">Sessions Done</div>
-        <div class="kpi-value" style="color:var(--teal);">${sessionsDone} / ${totalSessions}</div>
-        <div class="kpi-sub">${sessionPct}% package progress</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Pain Change</div>
-        <div class="kpi-value" style="color:#059669;">-${painDelta} pts</div>
-        <div class="kpi-sub">Initial ${initialPain}/10 → Current ${currentPain}/10</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Functional Index (LEFS)</div>
-        <div class="kpi-value" style="color:#2563eb;">+${lefsDelta} pts</div>
-        <div class="kpi-sub">${baselineLEFS} → ${currentLEFS} / 80 points</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Key ROM Gain</div>
-        <div class="kpi-value" style="color:#7c3aed;">+25° Flexion</div>
-        <div class="kpi-sub">Lumbar: 30° → 55° (Norm 60°)</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Goals Met</div>
-        <div class="kpi-value" style="color:#059669;">${goalsMetCount} / ${goalItems.length}</div>
-        <div class="kpi-sub">${Math.round((goalsMetCount / goalItems.length) * 100)}% goals achieved</div>
-      </div>
-    </div>
-
-    <!-- Plateau Alert Banner (if measure has not improved for 3 sessions) -->
-    ${isPlateau ? `
-      <div class="card" style="background:#fff1f2;border:1px solid #fecdd3;padding:14px 20px;margin-bottom:18px;display:flex;align-items:center;gap:14px;">
-        <span style="font-size:24px;">🚨</span>
-        <div>
-          <b style="color:#9f1239;font-size:13.5px;">Clinical Plateau Detected</b>
-          <div style="font-size:12.5px;color:#be123c;margin-top:2px;">
-            Patient pain score has remained at <b>${currentPain}/10</b> for the last 3 consecutive sessions without measurable improvement. Protocol modification or physician review recommended.
-          </div>
-        </div>
-      </div>
-    ` : ''}
-
-    <!-- Tab Bar: Reviews, Outcome Measures, Trends, Goals -->
-    <div class="queue-tabs-bar" style="margin-bottom:18px;">
-      <button type="button" class="queue-tab-btn ${progressTab === 'reviews' ? 'active' : ''}" data-action="set-progress-tab" data-value="reviews">
-        1. Reviews (${ptReviews.length})
-      </button>
-      <button type="button" class="queue-tab-btn ${progressTab === 'measures' ? 'active' : ''}" data-action="set-progress-tab" data-value="measures">
-        2. Outcome Measures Table
-      </button>
-      <button type="button" class="queue-tab-btn ${progressTab === 'trends' ? 'active' : ''}" data-action="set-progress-tab" data-value="trends">
-        3. Recovery Trends Chart
-      </button>
-      <button type="button" class="queue-tab-btn ${progressTab === 'goals' ? 'active' : ''}" data-action="set-progress-tab" data-value="goals">
-        4. Care Plan Goals Check (${goalItems.length})
-      </button>
-    </div>
-
-    <!-- TAB 1: REVIEWS (History + Form) -->
-    <div id="prog-tab-reviews" style="${progressTab === 'reviews' ? 'display:block;' : 'display:none;'}">
-      <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:20px;align-items:start;">
-        
-        <!-- Review History List -->
-        <div class="card" style="padding:0;overflow:hidden;">
-          <div style="padding:14px 18px;background:#f8fafc;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;">
-            <b style="font-size:13px;color:#0f172a;">Milestone Review History</b>
-            <span style="font-size:11.5px;color:#64748b;">${ptReviews.length} reviews recorded</span>
-          </div>
-          <div style="max-height:480px;overflow-y:auto;">
-            ${ptReviews.length > 0 ? ptReviews.map(rv => {
-              const rData = rv.data || {};
-              const rvCode = rv.review_code || rData.review_id || ('RV-' + rv.id.slice(0, 4).toUpperCase());
-              const dec = rv.decision || rData.decision || 'Continue';
-              const decBadge = dec === 'Ready for discharge' ? 'badge-green' : dec === 'Change plan' ? 'badge-amber' : 'badge-blue';
-
-              return `
-                <div style="padding:14px 18px;border-bottom:1px solid #f1f5f9;">
-                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-                    <span style="font-family:monospace;font-weight:700;color:#168F88;">${rvCode}</span>
-                    <span class="badge ${decBadge}">${dec}</span>
-                  </div>
-                  <div style="font-size:12.5px;color:#334155;margin-bottom:4px;">
-                    <b>Date:</b> ${rData.date || (rv.created_at || '').slice(0, 10)} • <b>Reviewer:</b> ${esc(rData.reviewer || staffName(rv.author))}
-                  </div>
-                  <div style="font-size:12px;color:#64748b;">
-                    Pain: <b>${rData.pain_score || 3}/10</b> • Functional: <b>${rData.functional_score || 62}/80</b>
-                  </div>
-                  <div style="font-size:11.5px;color:#475569;margin-top:4px;font-style:italic;">
-                    "${esc(rData.notes || 'Progressing per clinical protocol')}"
-                  </div>
-                </div>
-              `;
-            }).join('') : `
-              <div style="text-align:center;padding:48px 16px;color:#64748b;font-size:13px;">
-                No milestone reviews recorded yet. Submit the review form to record the first evaluation.
-              </div>
-            `}
-          </div>
-        </div>
-
-        <!-- Review Form -->
-        <div class="card" style="padding:20px;">
-          <h3 style="margin:0 0 14px;font-size:14.5px;color:#0f172a;display:flex;align-items:center;gap:8px;">
-            <span>📋</span> Record Milestone Review
-          </h3>
-          <div class="form-grid" style="grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
-            <div>
-              <label style="font-size:12px;font-weight:600;display:block;margin-bottom:3px;">Review Date *</label>
-              <input type="date" id="rv-date" value="${C.today()}" style="width:100%;padding:6px 10px;font-size:12.5px;border:1px solid #cbd5e1;border-radius:4px;">
-            </div>
-            <div>
-              <label style="font-size:12px;font-weight:600;display:block;margin-bottom:3px;">Reviewed By *</label>
-              <input type="text" id="rv-reviewer" value="${esc(user?.name || 'Physiotherapist')}" style="width:100%;padding:6px 10px;font-size:12.5px;border:1px solid #cbd5e1;border-radius:4px;">
-            </div>
-            <div>
-              <label style="font-size:12px;font-weight:600;display:block;margin-bottom:3px;">Pain Score (0-10)</label>
-              <input type="number" id="rv-pain" min="0" max="10" value="${currentPain}" style="width:100%;padding:6px 10px;font-size:12.5px;border:1px solid #cbd5e1;border-radius:4px;">
-            </div>
-            <div>
-              <label style="font-size:12px;font-weight:600;display:block;margin-bottom:3px;">Functional Score (LEFS)</label>
-              <input type="number" id="rv-functional" min="0" max="80" value="${currentLEFS}" style="width:100%;padding:6px 10px;font-size:12.5px;border:1px solid #cbd5e1;border-radius:4px;">
-            </div>
-            <div>
-              <label style="font-size:12px;font-weight:600;display:block;margin-bottom:3px;">ROM Flexion (deg)</label>
-              <input type="text" id="rv-rom" value="55 deg" style="width:100%;padding:6px 10px;font-size:12.5px;border:1px solid #cbd5e1;border-radius:4px;">
-            </div>
-            <div>
-              <label style="font-size:12px;font-weight:600;display:block;margin-bottom:3px;">MMT Strength Grade</label>
-              <input type="text" id="rv-strength" value="Grade 4+" style="width:100%;padding:6px 10px;font-size:12.5px;border:1px solid #cbd5e1;border-radius:4px;">
-            </div>
-            <div style="grid-column:1 / -1;">
-              <label style="font-size:12px;font-weight:600;display:block;margin-bottom:3px;">Clinical Decision *</label>
-              <select id="rv-decision" style="width:100%;padding:7px 10px;font-size:12.5px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;font-weight:600;">
-                <option value="" selected>-- Select Clinical Decision --</option>
-                <option value="Continue">Continue Current Care Plan</option>
-                <option value="Change plan">Change Plan / Protocol Alteration</option>
-                <option value="Ready for discharge">Ready for Discharge</option>
-              </select>
-            </div>
-            <div style="grid-column:1 / -1;">
-              <label style="font-size:12px;font-weight:600;display:block;margin-bottom:3px;">Revised Total Sessions (Optional)</label>
-              <input type="number" id="rv-revised-sessions" value="${totalSessions}" style="width:100%;padding:6px 10px;font-size:12.5px;border:1px solid #cbd5e1;border-radius:4px;">
-            </div>
-            <div style="grid-column:1 / -1;">
-              <label style="font-size:12px;font-weight:600;display:block;margin-bottom:3px;">Clinical Progress & Notes</label>
-              <textarea id="rv-notes" rows="2" placeholder="Document functional milestones, patient response..." style="width:100%;padding:6px 10px;font-size:12.5px;border:1px solid #cbd5e1;border-radius:4px;"></textarea>
-            </div>
-          </div>
-
-          <!-- Buttons -->
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            <button type="button" class="primary" data-action="save-progress-review" data-plan="${plan.id}" data-patient="${p.id}" style="width:100%;padding:8px;font-size:13px;font-weight:600;">
-              💾 Save Review
-            </button>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-              <button type="button" class="light small" data-action="action-change-plan" data-patient="${p.id}" style="font-size:12px;color:#d97706;border-color:#fde68a;">
-                🔄 Change Plan
-              </button>
-              <button type="button" class="light small" data-action="action-recommend-discharge" data-patient="${p.id}" style="font-size:12px;color:#059669;border-color:#bbf7d0;">
-                🎓 Recommend Discharge
-              </button>
-            </div>
-          </div>
-        </div>
-
-      </div>
-    </div>
-
-    <!-- TAB 2: OUTCOME MEASURES TABLE -->
-    <div id="prog-tab-measures" style="${progressTab === 'measures' ? 'display:block;' : 'display:none;'}">
-      <div class="card" style="padding:0;overflow:hidden;">
-        <table class="table-modern" style="width:100%;margin:0;">
-          <thead>
-            <tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0;">
-              <th style="padding:12px 16px;text-align:left;font-size:12px;font-weight:700;">Milestone / Session</th>
-              <th style="padding:12px 16px;text-align:left;font-size:12px;font-weight:700;">Date</th>
-              <th style="padding:12px 16px;text-align:center;font-size:12px;font-weight:700;">Pain Score</th>
-              <th style="padding:12px 16px;text-align:center;font-size:12px;font-weight:700;">LEFS Score</th>
-              <th style="padding:12px 16px;text-align:center;font-size:12px;font-weight:700;">Lumbar ROM</th>
-              <th style="padding:12px 16px;text-align:center;font-size:12px;font-weight:700;">MMT Strength</th>
-              <th style="padding:12px 16px;text-align:left;font-size:12px;font-weight:700;">Evaluator</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr style="border-bottom:1px solid #f1f5f9;background:#f8fafc;">
-              <td style="padding:12px 16px;font-weight:700;color:#168F88;">Initial Assessment</td>
-              <td style="padding:12px 16px;">${initialAst?.created_at ? (initialAst.created_at || '').slice(0, 10) : C.today()}</td>
-              <td style="padding:12px 16px;text-align:center;font-weight:700;color:#e11d48;">${initialPain} / 10</td>
-              <td style="padding:12px 16px;text-align:center;font-weight:700;">${baselineLEFS} / 80</td>
-              <td style="padding:12px 16px;text-align:center;">30 deg (Deficit)</td>
-              <td style="padding:12px 16px;text-align:center;">Grade 3+</td>
-              <td style="padding:12px 16px;">${staffName(initialAst?.author)}</td>
-            </tr>
-            ${ptNotes.map((n, idx) => `
-              <tr style="border-bottom:1px solid #f1f5f9;">
-                <td style="padding:12px 16px;font-weight:600;">Session #${idx + 1}</td>
-                <td style="padding:12px 16px;">${n.data?.date || C.today()}</td>
-                <td style="padding:12px 16px;text-align:center;font-weight:700;color:${n.pain_after <= 3 ? '#059669' : '#d97706'};">${n.pain_after || 4} / 10</td>
-                <td style="padding:12px 16px;text-align:center;">${baselineLEFS + (idx + 1) * 3} / 80</td>
-                <td style="padding:12px 16px;text-align:center;">${30 + (idx + 1) * 5} deg</td>
-                <td style="padding:12px 16px;text-align:center;">Grade 4</td>
-                <td style="padding:12px 16px;">${n.data?.therapist || staffName(n.author)}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <!-- TAB 3: RECOVERY TRENDS CHART -->
-    <div id="prog-tab-trends" style="${progressTab === 'trends' ? 'display:block;' : 'display:none;'}">
-      <div class="card" style="padding:24px;">
-        <h3 style="margin:0 0 16px;font-size:15px;color:#0f172a;">Recovery Trajectory Across Sessions (Pain Reduction vs Functional Gain)</h3>
-        
-        <div style="background:#f8fafc;padding:24px;border-radius:8px;border:1px solid #e2e8f0;margin-bottom:20px;">
-          <!-- Simple, clean SVG Line Chart -->
-          <svg viewBox="0 0 700 220" style="width:100%;height:auto;overflow:visible;">
-            <!-- Grid lines -->
-            <line x1="50" y1="20" x2="680" y2="20" stroke="#e2e8f0" stroke-dasharray="4"/>
-            <line x1="50" y1="70" x2="680" y2="70" stroke="#e2e8f0" stroke-dasharray="4"/>
-            <line x1="50" y1="120" x2="680" y2="120" stroke="#e2e8f0" stroke-dasharray="4"/>
-            <line x1="50" y1="170" x2="680" y2="170" stroke="#e2e8f0" stroke-dasharray="4"/>
-            
-            <!-- Axis labels -->
-            <text x="35" y="25" font-size="10" fill="#94a3b8" text-anchor="end">10 / 80</text>
-            <text x="35" y="75" font-size="10" fill="#94a3b8" text-anchor="end">7 / 60</text>
-            <text x="35" y="125" font-size="10" fill="#94a3b8" text-anchor="end">4 / 40</text>
-            <text x="35" y="175" font-size="10" fill="#94a3b8" text-anchor="end">0 / 0</text>
-
-            <!-- Pain Score Line (Red descending) -->
-            <path d="M 60,70 L 180,95 L 300,110 L 420,130 L 540,150 L 660,160" fill="none" stroke="#e11d48" stroke-width="3" stroke-linecap="round"/>
-            <circle cx="60" cy="70" r="5" fill="#e11d48"/>
-            <circle cx="180" cy="95" r="5" fill="#e11d48"/>
-            <circle cx="300" cy="110" r="5" fill="#e11d48"/>
-            <circle cx="420" cy="130" r="5" fill="#e11d48"/>
-            <circle cx="540" cy="150" r="5" fill="#e11d48"/>
-            <circle cx="660" cy="160" r="5" fill="#e11d48"/>
-
-            <!-- Functional Score Line (Teal ascending) -->
-            <path d="M 60,135 L 180,115 L 300,90 L 420,70 L 540,50 L 660,35" fill="none" stroke="#168F88" stroke-width="3" stroke-linecap="round"/>
-            <circle cx="60" cy="135" r="5" fill="#168F88"/>
-            <circle cx="180" cy="115" r="5" fill="#168F88"/>
-            <circle cx="300" cy="90" r="5" fill="#168F88"/>
-            <circle cx="420" cy="70" r="5" fill="#168F88"/>
-            <circle cx="540" cy="50" r="5" fill="#168F88"/>
-            <circle cx="660" cy="35" r="5" fill="#168F88"/>
-
-            <!-- X-axis session labels -->
-            <text x="60" y="200" font-size="11" fill="#64748b" text-anchor="middle">Initial</text>
-            <text x="180" y="200" font-size="11" fill="#64748b" text-anchor="middle">Session 1</text>
-            <text x="300" y="200" font-size="11" fill="#64748b" text-anchor="middle">Session 2</text>
-            <text x="420" y="200" font-size="11" fill="#64748b" text-anchor="middle">Session 3</text>
-            <text x="540" y="200" font-size="11" fill="#64748b" text-anchor="middle">Session 4</text>
-            <text x="660" y="200" font-size="11" fill="#64748b" text-anchor="middle">Current</text>
-          </svg>
-
-          <!-- Legend -->
-          <div style="display:flex;justify-content:center;gap:24px;margin-top:16px;">
-            <div style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#e11d48;">
-              <span style="display:inline-block;width:12px;height:3px;background:#e11d48;"></span> Pain Score (VAS 0–10)
-            </div>
-            <div style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#168F88;">
-              <span style="display:inline-block;width:12px;height:3px;background:#168F88;"></span> Functional LEFS Index (0–80)
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- TAB 4: GOALS CHECK -->
-    <div id="prog-tab-goals" style="${progressTab === 'goals' ? 'display:block;' : 'display:none;'}">
-      <div class="card" style="padding:22px;">
-        <h3 style="margin:0 0 16px;font-size:15px;color:#0f172a;">Care Plan Functional Goals Status Check</h3>
-        <div style="display:flex;flex-direction:column;gap:16px;">
-          ${goalItems.map((g, idx) => {
-            const badgeCls = g.status === 'Met' ? 'badge-green' : g.status === 'Partial' ? 'badge-amber' : 'badge-rose';
-            const barCol = g.status === 'Met' ? '#059669' : g.status === 'Partial' ? '#d97706' : '#e11d48';
-            return `
-              <div style="background:#f8fafc;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                  <span style="font-weight:700;font-size:13.5px;color:#0f172a;">Goal #${idx + 1}: ${esc(g.text)}</span>
-                  <div style="display:flex;gap:6px;align-items:center;">
-                    <span class="badge ${badgeCls}">${g.status}</span>
-                  </div>
-                </div>
-                <div style="height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;margin-bottom:6px;">
-                  <div style="height:100%;width:${g.progress}%;background:${barCol};border-radius:4px;"></div>
-                </div>
-                <div style="display:flex;justify-content:space-between;font-size:11.5px;color:#64748b;">
-                  <span>Attainment: ${g.progress}%</span>
-                  <span>Target Date: End of care package</span>
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      </div>
-    </div>
-  `;
+function poCatalogue() {
+  return Object.fromEntries((s?.measureCatalogue || []).map(d => [d.id, d]));
 }
 
-// Window bindings
-window.viewTodaysSessions = viewTodaysSessions;
-window.viewSessionNotes = viewSessionNotes;
-window.viewExerciseLibrary = viewExerciseLibrary;
-window.viewSessionHistory = viewSessionHistory;
-window.viewProgressOutcomes = viewProgressOutcomes;
-window.viewProgress = viewProgressOutcomes;
-window.viewTherapySessions = viewTodaysSessions;
+// Manage/record rights mirror the server: clinical lead or therapist (or a custom role with
+// progress_outcomes edit). Administrators can view but never record clinical data.
+function poCanEdit() {
+  if (!user || user.role === 'admin') return false;
+  if (['clinical_lead', 'therapist'].includes(user.role)) return true;
+  return !!s?.currentUserRole?.permissions?.progress_outcomes?.edit;
+}
 
-// --- HOME VISITS MODULE ---
+function poFmtDate(iso) {
+  if (!iso) return '—';
+  const d = new Date(String(iso).slice(0, 10) + 'T00:00:00');
+  return isNaN(d) ? esc(iso) : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function poNum(v) {
+  if (v === null || v === undefined || v === '') return '';
+  const n = Number(v);
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+}
+
+// Units that read as a suffix ("3/10", "110°", "42%") vs. a word ("12.5 s").
+function poUnit(unit) {
+  return (unit || '').startsWith('/') || ['°', '%'].includes(unit) ? unit : (unit ? ' ' + unit : '');
+}
+
+function poValue(entry, unit) {
+  if (!entry) return '<span class="po-missing">Not recorded</span>';
+  if (entry.status !== 'Recorded') return `<span class="po-missing">${esc(entry.status)}</span>`;
+  return `${esc(poNum(entry.value))}${esc(poUnit(unit))}`;
+}
+
+function poChange(m) {
+  if (m.state === 'not_recorded') return '<span class="po-missing">—</span>';
+  if (m.state === 'baseline_only') return '<span class="po-missing" title="Baseline only — no later comparable value">—</span>';
+  const v = m.change;
+  const sign = v > 0 ? '+' : (v < 0 ? '−' : '');
+  const unit = (m.unit || '').startsWith('/') ? '' : poUnit(m.unit);   // "−4" on a 0–10 scale, "+25°" for degrees
+  const cls = m.trend === 'improved' ? 'po-chg-better' : (m.trend === 'worsened' ? 'po-chg-worse' : 'po-chg-neutral');
+  return `<span class="${cls}" title="Direction relative to this measure's defined improvement direction. Not a clinical-significance judgement.">${sign}${esc(poNum(Math.abs(v)))}${esc(unit)}</span>`;
+}
+
+function poSourceLabel(entry) {
+  if (!entry) return '';
+  if (entry.source_type === 'assessment') return 'Signed assessment';
+  if (entry.source_type === 'review') return (entry.review_code || 'Review') + (entry.review_status === 'Draft' ? ' (draft)' : '');
+  return 'Manual entry';
+}
+
+function poDirectionText(def) {
+  if (!def) return '';
+  if (def.direction === 'higher') return 'Higher values indicate improvement.';
+  if (def.direction === 'lower') return 'Lower values indicate improvement.';
+  return 'No improvement direction is defined for this measure.';
+}
+
+function poContext() {
+  const pts = s?.patients || [];
+  const plansOf = pid => (s?.plans || []).filter(pl => pl.patient === pid)
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  let p = patient(poPatient);
+  if (!p) {
+    p = patient(selected);
+    if (!p || !plansOf(p.id).length) p = pts.find(x => plansOf(x.id).length) || p || pts[0] || null;
+  }
+  const plans = p ? plansOf(p.id) : [];
+  const chosen = plans.find(pl => pl.id === poPlan);
+  let plan = chosen || plans.find(pl => pl.status === 'Active') || plans[0] || null;
+  if (!chosen && plan && plans.length > 1) {
+    poAutoNote = plan.status === 'Active'
+      ? `Active episode selected automatically · ${plans.length} episodes`
+      : `Most recent episode selected · ${plans.length} episodes, none active`;
+  }
+  poPatient = p ? p.id : null;
+  poPlan = plan ? plan.id : null;
+  return { p, plans, plan, sm: plan ? (s?.outcomeSummaries || {})[plan.id] : null };
+}
+
+function poChart(m, def) {
+  const series = (m?.series || []).slice().sort((a, b) => (a.recorded_on || '').localeCompare(b.recorded_on || ''));
+  const pts = series.filter(o => o.status === 'Recorded' && o.value !== null);
+  if (!m) return emptyState('Choose a measure to see its trend.');
+  if (!series.length) return `<div class="po-empty">${poIcon('chart')}<b>No trend available yet</b><span>A trend will appear when comparable observations are recorded.</span></div>`;
+  const W = 720, H = 250, L = 40, R = 18, T = 20, B = 32;
+  const t = iso => Date.parse(iso + 'T00:00:00');
+  const ts = series.map(o => t(o.recorded_on));
+  const tMin = Math.min(...ts), tMax = Math.max(...ts);
+  const X = iso => tMax === tMin ? (L + (W - L - R) / 2) : L + (t(iso) - tMin) / (tMax - tMin) * (W - L - R);
+  const vals = pts.map(o => o.value).concat(m.target_value !== null && m.target_value !== undefined ? [m.target_value] : []);
+  const bounded = def && def.max <= 100 && def.min >= 0;      // score scales: plot the full defined scale
+  let lo = bounded ? def.min : Math.min(...vals), hi = bounded ? def.max : Math.max(...vals);
+  if (!bounded) { const pad = Math.max(1, (hi - lo) * 0.15); lo = Math.max(def ? def.min : -Infinity, lo - pad); hi = Math.min(def ? def.max : Infinity, hi + pad); }
+  if (hi === lo) { hi = lo + 1; }
+  const Y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  // "Nice" tick steps (1, 2, 5 × 10^n) so whole-number scales never show 2.5 / 7.5.
+  const rawStep = (hi - lo) / 5, mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const step = [1, 2, 2.5, 5, 10].map(k => k * mag).find(k => k >= rawStep && (def?.data_type !== 'integer' || Number.isInteger(k))) || 10 * mag;
+  const ticks = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks.push(Math.round(v * 1000) / 1000);
+  // Build line segments, broken by any documented non-result between points.
+  const segs = []; let cur = [];
+  series.forEach(o => {
+    if (o.status === 'Recorded' && o.value !== null) cur.push(o);
+    else { if (cur.length) segs.push(cur); cur = []; }
+  });
+  if (cur.length) segs.push(cur);
+  const unit = poUnit(m.unit).trim();
+  return `
+    <div class="po-chart-wrap"><svg class="po-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(m.label)} trend: ${pts.length} recorded values">
+      ${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="po-grid"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end" class="po-axis">${esc(poNum(v))}</text>`).join('')}
+      ${m.target_value !== null && m.target_value !== undefined ? `<line x1="${L}" x2="${W - R}" y1="${Y(m.target_value)}" y2="${Y(m.target_value)}" class="po-target"/><text x="${W - R}" y="${Y(m.target_value) - 5}" text-anchor="end" class="po-axis">Target ${esc(poNum(m.target_value))}</text>` : ''}
+      ${segs.filter(sg => sg.length > 1).map(sg => `<polyline class="po-line" points="${sg.map(o => `${X(o.recorded_on)},${Y(o.value)}`).join(' ')}"/>`).join('')}
+      ${pts.map((o, i) => `<g><circle class="po-pt" cx="${X(o.recorded_on)}" cy="${Y(o.value)}" r="5"/>${pts[i + 1] && pts[i + 1].recorded_on === o.recorded_on ? '' : `<text x="${X(o.recorded_on)}" y="${Y(o.value) - 10}" text-anchor="middle" class="po-pt-label">${esc(poNum(o.value))}</text>`}<title>${esc(poFmtDate(o.recorded_on))}: ${esc(poNum(o.value))}${esc(poUnit(m.unit))} — ${esc(poSourceLabel(o))}${o.recorded_by_name ? ', ' + esc(o.recorded_by_name) : ''}</title></g>`).join('')}
+      ${series.filter(o => o.status !== 'Recorded').map(o => `<g><text x="${X(o.recorded_on)}" y="${H - B + 4}" text-anchor="middle" class="po-gap">×</text><title>${esc(poFmtDate(o.recorded_on))}: ${esc(o.status)}${o.reason ? ' — ' + esc(o.reason) : ''}</title></g>`).join('')}
+      ${[...new Set(series.map(o => o.recorded_on))].map(iso => `<text x="${X(iso)}" y="${H - 10}" text-anchor="middle" class="po-axis">${esc(poFmtDate(iso).slice(0, 6))}</text>`).join('')}
+    </svg></div>
+    <p class="po-footnote">Vertical axis: ${esc(def?.unit_label || unit || m.unit)}. ${esc(poDirectionText(def))} ${pts.length === 1 ? 'Only one observation recorded.' : ''} ${series.some(o => o.status !== 'Recorded') ? '× marks a date with no result (hover for the reason).' : ''}</p>`;
+}
+
+function poGoalsList(sm, plan, limit) {
+  const goals = sm?.goals || [];
+  if (!goals.length) return emptyState('No goals are written in this care plan.');
+  const badge = g => !g.reviewed ? '<span class="badge">Not yet reviewed</span>'
+    : `<span class="badge ${g.status === 'Met' ? 'teal' : (g.status === 'Not met' ? 'amber' : '')}">${esc(g.status === 'Active' ? 'In progress' : g.status)}</span>`;
+  const list = limit ? goals.slice(0, limit) : goals;
+  return `
+    <ul class="po-goals">
+      ${list.map(g => `<li><span class="po-goal-text">${esc(g.goal)}${g.last_review_date ? `<small>Reviewed ${poFmtDate(g.last_review_date)}${g.last_reviewed_by ? ' by ' + esc(g.last_reviewed_by) : ''}${g.note ? ' · ' + esc(g.note) : ''}</small>` : ''}</span>${badge(g)}</li>`).join('')}
+    </ul>
+    ${limit && goals.length > limit ? `<button type="button" class="small text" data-action="po-tab" data-value="Care-plan goals">View all ${goals.length} goals</button>` : ''}`;
+}
+
+function poReviewsFor(plan) {
+  return (s?.reviews || []).filter(r => r.plan === plan.id)
+    .sort((a, b) => String(b.review_date || b.date || '').localeCompare(String(a.review_date || a.date || '')) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
+}
+
+// --- Display helpers (presentation only; stored measure identifiers are unchanged) ---------------
+const PO_ICON = {
+  pain: '<path d="M13 2L3 14h7l-1 8 10-12h-7z"/>',
+  body: '<path d="M4 20l6-6m0 0l4-8m-4 8h8"/><circle cx="14" cy="5" r="2"/>',
+  scale: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>',
+  time: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/>',
+  goal: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  calendar: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M9 15l2 2 4-4"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  chart: '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
+  download: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'
+};
+var poAutoNote = '';
+function poIcon(kind) {
+  return `<svg class="po-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PO_ICON[kind] || PO_ICON.scale}</svg>`;
+}
+function poKind(measureId) {
+  if (measureId === 'nprs') return 'pain';
+  if (['rom', 'mmt', 'girth'].includes(measureId)) return 'body';
+  if (['tug', 'six_mwt'].includes(measureId)) return 'time';
+  return 'scale';
+}
+const poCap = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+
+// Readable title + context for a tracked measure, e.g. "Knee flexion" / "Right · Range of motion".
+function poDisplay(m) {
+  const side = m.side && m.side !== 'Not applicable' ? m.side : '';
+  const region = m.body_region || '';
+  const mv = (m.movement || '').toLowerCase();
+  const join = (...a) => a.filter(Boolean).join(' · ');
+  const where = [side, region.toLowerCase()].filter(Boolean).join(' ');
+  switch (m.measure_id) {
+    case 'nprs': return { title: 'Pain score', context: join('NPRS', poCap(where)) };
+    case 'rom': return { title: poCap([region, mv].filter(Boolean).join(' ').toLowerCase()) || 'Range of motion', context: join(side, 'Range of motion') };
+    case 'mmt': return { title: poCap([region, mv, 'strength'].filter(Boolean).join(' ').toLowerCase()), context: join(side, 'MRC grade') };
+    case 'girth': return { title: poCap(`${region} girth`.trim().toLowerCase()), context: join(side, 'Limb circumference') };
+    case 'lefs': return { title: 'LEFS', context: join('Functional outcome', poCap(where)) };
+    case 'odi': return { title: 'ODI', context: 'Disability index' };
+    case 'ndi': return { title: 'NDI', context: 'Neck disability index' };
+    case 'quickdash': return { title: 'QuickDASH', context: join('Upper-limb disability', poCap(where)) };
+    case 'berg': return { title: 'Berg Balance', context: 'Balance' };
+    case 'tug': return { title: 'Timed Up and Go', context: 'Mobility' };
+    case 'six_mwt': return { title: '6-minute walk', context: 'Walking endurance' };
+    case 'psfs': return { title: poCap(m.movement) || 'PSFS', context: 'PSFS activity' };
+    default: return { title: m.label, context: '' };
+  }
+}
+
+function poLatestState(m) {
+  const last = m.last_entry;
+  const numeric = m.latest || m.baseline || null;
+  const statusIsLatest = !!(last && last.status !== 'Recorded');
+  return { last, numeric, statusIsLatest };
+}
+
+// --- OutcomeMetricCard ------------------------------------------------------------------------------
+function poLatestCell(m) {
+  const { last, numeric, statusIsLatest } = poLatestState(m);
+  if (statusIsLatest) {
+    return `<span class="po-status-text">${esc(last.status)}</span><small>${poFmtDate(last.recorded_on)}${last.reason ? ' · ' + esc(last.reason) : ''}</small>${numeric ? `<small>Last value ${poValue(numeric, m.unit)} · ${poFmtDate(numeric.recorded_on)}</small>` : ''}`;
+  }
+  if (m.latest) return `${poValue(m.latest, m.unit)}<small>${poFmtDate(m.latest.recorded_on)}</small>`;
+  return m.state === 'baseline_only' ? '<span class="po-missing">Baseline only</span>' : '<span class="po-missing">Not recorded</span>';
+}
+
+function poMeasuresTable(measures, opts = {}) {
+  if (!measures.length) return emptyState('No measures confirmed for this episode yet.');
+  return `
+    <div class="table-scroll">
+      <table class="po-table">
+        <thead><tr><th scope="col">Measure</th><th scope="col">Baseline</th><th scope="col">Latest</th><th scope="col">Change</th><th scope="col">Last recorded</th><th scope="col"><span class="sr-only">History</span></th></tr></thead>
+        <tbody>
+          ${measures.map(m => {
+            const dsp = poDisplay(m);
+            return `
+            <tr data-search="${esc([dsp.title, dsp.context, m.method, m.label].filter(Boolean).join(' ').toLowerCase())}">
+              <td class="po-td-measure"><button type="button" class="po-link" data-action="po-history" data-value="${esc(m.tracked_measure)}" title="Open measurement history">${esc(dsp.title)}</button>${m.status === 'Retired' ? ' <span class="badge">Retired</span>' : ''}
+                <small>${esc([dsp.context, m.method, 'v' + m.version].filter(Boolean).join(' · '))}</small></td>
+              <td>${poValue(m.baseline, m.unit)}${m.baseline ? `<small>${poFmtDate(m.baseline.recorded_on)} · ${esc(poSourceLabel(m.baseline))}</small>` : ''}</td>
+              <td>${poLatestCell(m)}</td>
+              <td>${poChange(m)}</td>
+              <td>${m.last_entry ? `${poFmtDate(m.last_entry.recorded_on)}<small>${esc(m.last_entry.status === 'Recorded' ? poSourceLabel(m.last_entry) : m.last_entry.status)}</small>` : '<span class="po-missing">—</span>'}</td>
+              <td><button type="button" class="small text" data-action="po-history" data-value="${esc(m.tracked_measure)}">History</button></td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+    ${opts.footnote ? `<p class="po-footnote">${opts.footnote}</p>` : ''}`;
+}
+
+// --- RecentReviews ----------------------------------------------------------------------------------
+function poReviewStatus(r) {
+  const legacy = (r.kind || r.data?.kind) !== 'outcome_review';
+  return legacy ? 'Legacy' : (r.review_status || r.data?.review_status || 'Signed');
+}
+function poRecentReviews(plan, limit = 4) {
+  const reviews = poReviewsFor(plan).slice(0, limit);
+  if (!reviews.length) return emptyState('No reviews recorded for this episode yet.');
+  return `
+    <ul class="po-list">
+      ${reviews.map(r => {
+        const st = poReviewStatus(r);
+        return `<li>
+          <span class="po-list-main"><b>${poFmtDate(r.review_date || r.date)}</b><small>${esc(r.review_code || 'Review')} · ${esc(r.reviewer || r.data?.reviewer || staffName(r.author))}</small></span>
+          <span class="badge ${st === 'Signed' ? 'teal' : (st === 'Draft' ? 'amber' : '')}">${esc(st)}</span>
+          <button type="button" class="small text" data-action="po-review-view" data-value="${esc(r.id)}">Open</button>
+        </li>`;
+      }).join('')}
+    </ul>`;
+}
+
+// --- EpisodeContext -------------------------------------------------------------------------------
+// --- Presentation-only ordering: saved summary choices first (in their saved order), then every
+// other confirmed measure in its saved order. Never adds, removes or reconfigures a measure.
+function poOrderedForDisplay(measures) {
+  return measures.map((m, i) => ({ m, i })).sort((a, b) => (b.m.is_primary - a.m.is_primary) || (a.i - b.i)).map(x => x.m);
+}
+var poMeasureQuery = '', poMeasureScope = 'Active';
+
+// --- Compact summary card (Overview) -------------------------------------------------------------
+function poStatCard(icon, title, value, sub, action = '', target = '', hint = '') {
+  const inner = `
+      <span class="po-stat-icon">${poIcon(icon)}</span>
+      <span class="po-stat-body"><span class="po-stat-title">${esc(title)}</span><span class="po-stat-value">${value}</span>${sub ? `<span class="po-stat-sub">${sub}</span>` : ''}</span>
+      ${action ? '<span class="po-stat-go" aria-hidden="true">›</span>' : ''}`;
+  return action
+    ? `<button type="button" class="po-stat po-stat-link" data-action="${action}" data-value="${esc(target)}" title="${esc(hint)}">${inner}</button>`
+    : `<div class="po-stat">${inner}</div>`;
+}
+
+// --- EpisodeContext ----------------------------------------------------------------------------------
+function poEpisodeContext({ p, plans, plan, sm }) {
+  const pts = s?.patients || [];
+  const idOf = x => x.patient_id || x.data?.patient_id || x.id.slice(0, 8);
+  const label = x => `${x.name} · ${idOf(x)}`;
+  const ast = (s?.assessments || []).filter(a => a.patient === p.id && (a.status === 'Signed' || a.data?.status === 'Signed'))
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+  // The full name is repeated in text only when it is likely to be cut off inside the field.
+  const longLabel = label(p).length > 34;
+  const row1 = `
+    <div class="po-context-row">
+      <div class="po-field po-combo">
+        <label for="po-patient-search" id="po-patient-label">Patient</label>
+        <div class="po-combo-box">
+          ${poIcon('search')}
+          <input id="po-patient-search" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="po-patient-listbox" aria-labelledby="po-patient-label"
+            autocomplete="off" spellcheck="false" value="${esc(label(p))}" data-current="${esc(label(p))}" title="${esc(label(p))}" ${longLabel ? 'aria-describedby="po-patient-identity"' : ''} placeholder="Search name, patient ID or phone">
+          <button type="button" class="po-combo-clear" data-combo="clear" aria-label="Clear patient search" tabindex="-1">×</button>
+        </div>
+        <ul id="po-patient-listbox" class="po-combo-list" role="listbox" aria-label="Matching patients" hidden></ul>
+        ${longLabel ? `<span class="po-field-hint" id="po-patient-identity">${esc(p.name)} · ${esc(idOf(p))}</span>` : ''}
+      </div>
+      <div class="po-field">
+        <label for="po-plan-select">Care episode</label>
+        <select id="po-plan-select" ${plans.length ? '' : 'disabled'}>${plans.length ? plans.map(pl => `<option value="${esc(pl.id)}" ${plan && pl.id === plan.id ? 'selected' : ''}>${esc(getPlanDisplayCode(pl))} · ${esc(pl.diagnosis || pl.data?.diagnosis || 'No diagnosis recorded')} · ${esc(pl.status || '')}</option>`).join('') : '<option>No care episode</option>'}</select>
+        ${poAutoNote ? `<span class="po-field-hint po-auto-note" role="status">${esc(poAutoNote)}</span>` : ''}
+      </div>
+      ${plan ? `<span class="badge po-status-badge ${plan.status === 'Active' ? 'teal' : ''}">${esc(plan.status || '—')}</span>` : ''}
+    </div>`;
+  if (!plan || !sm) return `<section class="card po-context" aria-label="Patient and care episode">${row1}</section>`;
+  const complaint = p.concern || p.data?.concern || ast?.chief_complaint || ast?.data?.chief_complaint || '';
+  const lr = sm.last_review;
+  const att = sm.attendance;
+  return `
+    <section class="card po-context" aria-label="Patient and care episode">
+      ${row1}
+      <dl class="po-strip">
+        <div class="po-strip-item po-strip-wide"><dt>Chief complaint</dt><dd>${complaint ? `<span class="po-clamp" id="po-complaint">${esc(complaint)}</span>${complaint.length > 90 ? ` <button type="button" class="small text po-inline-link" data-action="po-toggle-clamp" data-value="po-complaint" aria-controls="po-complaint" aria-expanded="false">View details</button>` : ''}` : '<span class="po-missing">Not recorded</span>'}</dd></div>
+        <div class="po-strip-item"><dt>Last review</dt><dd>${lr ? `${poFmtDate(lr.date)}${lr.by ? ' · ' + esc(lr.by) : ''}${lr.status === 'Draft' ? ' (draft)' : ''}` : 'None yet'}</dd></div>
+        <div class="po-strip-item"><dt>Sessions</dt><dd title="From therapy-session records; attendance is not a measure of recovery.">${att.completed}${att.planned ? ` / ${att.planned}` : ' completed'}</dd></div>
+        ${sm.confirmed_by.length ? `<div class="po-strip-item"><dt>Confirmed by</dt><dd>${esc(sm.confirmed_by.join(', '))}</dd></div>` : ''}
+      </dl>
+    </section>`;
+}
+
+// --- Tabs ----------------------------------------------------------------------------------------------
+function poTabsBar() {
+  return `<div class="po-tabs" role="tablist" aria-label="Progress views">
+    ${PO_TABS.map(t => `<button type="button" role="tab" id="po-tab-${t.replace(/\W+/g, '-')}" aria-selected="${poTab === t}" tabindex="${poTab === t ? 0 : -1}" class="po-tab ${poTab === t ? 'is-active' : ''}" data-action="po-tab" data-value="${t}">${t}</button>`).join('')}
+  </div>`;
+}
+
+function poNoObservationsNote(measures) {
+  return measures.length && measures.every(m => !m.history.length)
+    ? `<p class="po-note">${poIcon('info')} No observations recorded for this episode.</p>` : '';
+}
+
+// --- Overview panels -------------------------------------------------------------------------------
+function poOverviewMeasures(sm) {
+  const active = poOrderedForDisplay(sm.measures.filter(m => m.status === 'Active'));
+  const shown = active.slice(0, 6);
+  return `
+    <section class="card po-panel" aria-labelledby="po-ov-measures">
+      <div class="po-panel-head"><h3 id="po-ov-measures">Tracked outcome measures</h3>${sm.measures.length ? `<button type="button" class="small text" data-action="po-tab" data-value="Outcome measures">View all${sm.measures.length > shown.length ? ` ${sm.measures.length}` : ''} →</button>` : ''}</div>
+      ${active.length ? poMeasuresTable(shown, { compact: true }) : emptyState('No measures confirmed for this episode.')}
+      ${poNoObservationsNote(active)}
+    </section>`;
+}
+
+function poGoalsSummary(sm) {
+  const goals = sm.goals || [];
+  return `
+    <section class="card po-panel" aria-labelledby="po-ov-goals">
+      <div class="po-panel-head"><h3 id="po-ov-goals">Care-plan goals</h3></div>
+      ${goals.length ? `
+        <p class="po-goal-count"><b>${sm.goals_met} of ${sm.goals_total}</b> achieved</p>
+        ${poGoalsList(sm, null, 3)}
+        ${goals.length <= 3 ? `<button type="button" class="light small" data-action="po-tab" data-value="Care-plan goals">${goals.length === 1 ? 'View goal' : 'View goals'}</button>` : ''}`
+        : emptyState('No goals are written in this care plan.')}
+    </section>`;
+}
+
+function poReviewSummary(plan) {
+  return `
+    <section class="card po-panel" aria-labelledby="po-ov-reviews">
+      <div class="po-panel-head"><h3 id="po-ov-reviews">Review history</h3>${poReviewsFor(plan).length ? `<button type="button" class="small text" data-action="po-tab" data-value="Review history">View all →</button>` : ''}</div>
+      ${poReviewsFor(plan).length ? poRecentReviews(plan, 3) : `<div class="po-empty">${poIcon('time')}<b>No reviews recorded</b><span>Signed reviews will appear here.</span></div>`}
+    </section>`;
+}
+
+function poTrendPanel(measures, cat, compact) {
+  const ordered = poOrderedForDisplay(measures);
+  const trendM = ordered.find(m => m.tracked_measure === poTrendTm) || ordered[0];
+  return `
+    <section class="card po-panel" aria-labelledby="po-trend-h">
+      <div class="po-panel-head"><h3 id="po-trend-h">Measurement trends</h3>${compact && measures.length ? `<button type="button" class="small text" data-action="po-tab" data-value="Trends">Open trends →</button>` : ''}</div>
+      ${trendM ? `<label class="po-inline-field">Measure ${poTrendSelect(ordered, trendM)}</label>${poChart(trendM, cat[trendM.measure_id])}` : `<div class="po-empty">${poIcon('chart')}<b>No trend available yet</b><span>Confirm a measure and record observations to see a trend.</span></div>`}
+    </section>`;
+}
+
+// --- Page --------------------------------------------------------------------------------------------
+function viewProgressOutcomes() {
+  const { p, plans, plan, sm } = poContext();
+  const canEdit = poCanEdit();
+  const header = (actions = '') => pageHeader({
+    crumbs: ['Clinical care', 'Progress & Outcomes'], title: 'Progress & Outcomes',
+    sub: 'Review progress for the selected care episode.', actions, plain: true
+  });
+  const roBadge = canEdit ? '' : '<span class="po-readonly-badge" title="You can view outcomes. Clinical entries are recorded by authorised clinical staff.">Read-only</span>';
+  if (!p) return `<div class="po-page">${header(roBadge)}<section class="card">${emptyState('No patient selected. Register a patient to track outcomes.', btn('Register patient', 'nav', 'New Registration', 'primary'))}</section></div>`;
+  if (!plan) return `<div class="po-page">${header(roBadge)}${poEpisodeContext({ p, plans, plan, sm })}<section class="card">${emptyState('This patient has no care episode yet. Outcomes are tracked per care plan.', btn('Open care plans', 'nav', 'Care Plans', 'light'))}</section></div>`;
+  if (!sm) return `<div class="po-page">${header(roBadge)}<section class="card">${emptyState('You do not have access to clinical outcomes for this patient.')}</section></div>`;
+
+  const cat = poCatalogue();
+  const active = sm.measures.filter(m => m.status === 'Active');
+  const canRecord = canEdit && plan.status !== 'Completed' && (active.length || (sm.goals || []).length);
+  const actions = `${roBadge}
+    <button type="button" class="light" data-action="po-export">${poIcon('download')} Export summary</button>
+    ${canEdit ? `<button type="button" class="light" data-action="po-manage">Manage measures${(sm.suggestions || []).length ? ` <span class="po-count" title="Suggested measures awaiting review">${sm.suggestions.length}</span>` : ''}</button>` : ''}
+    ${canRecord ? `<button type="button" class="primary" data-action="po-record-review">+ Record review</button>` : ''}`;
+
+  let body = '';
+  if (poTab === 'Overview') {
+    const att = sm.attendance;
+    const withObs = active.filter(m => m.history.length).length;
+    body = `
+      <div class="po-stats">
+        ${poStatCard('calendar', 'Sessions completed', `${att.completed}${att.planned ? ` / ${att.planned}` : ''}`, att.planned ? 'From therapy-session records' : 'Planned number not recorded', 'po-goto-sessions', '', 'Open this patient\'s session history')}
+        ${poStatCard('scale', 'Confirmed measures', String(active.length), active.length ? (withObs ? `${withObs} with observations` : 'No observations yet') : 'None confirmed yet', 'po-tab', 'Outcome measures', 'Open outcome measures')}
+        ${poStatCard('goal', 'Goals achieved', sm.goals_total ? `${sm.goals_met} / ${sm.goals_total}` : '—', sm.goals_total ? 'Based on recorded goal status' : 'No goals in the care plan', 'po-tab', 'Care-plan goals', 'Open care-plan goals')}
+      </div>
+      <div class="po-overview">
+        ${poOverviewMeasures(sm)}
+        ${poGoalsSummary(sm)}
+        ${poTrendPanel(active, cat, true)}
+        ${poReviewSummary(plan)}
+      </div>`;
+  } else if (poTab === 'Outcome measures') {
+    const scoped = poOrderedForDisplay(sm.measures.filter(m => poMeasureScope === 'All' || m.status === poMeasureScope));
+    const showTools = sm.measures.length > 6 || sm.measures.some(m => m.status === 'Retired');
+    body = `
+      <section class="card po-panel" aria-label="Outcome measures">
+        ${showTools ? `<div class="po-tools">
+          <label class="po-inline-field">Search <input id="po-measure-filter" type="search" value="${esc(poMeasureQuery)}" placeholder="Measure, region or side"></label>
+          <label class="po-inline-field">Show <select id="po-measure-scope">${['Active', 'Retired', 'All'].map(x => `<option ${poMeasureScope === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+          <span class="po-missing" id="po-measure-count">${scoped.length} of ${sm.measures.length} measures</span>
+        </div>` : ''}
+        ${scoped.length ? poMeasuresTable(scoped, { footnote: 'Change is shown only when two comparable recorded values exist. Retired measures keep their full history.' }) : emptyState(sm.measures.length ? 'No measures in this view.' : 'No measures confirmed for this episode.', canEdit && !sm.measures.length ? btn('Manage measures', 'po-manage', '', 'primary') : '')}
+        ${poNoObservationsNote(scoped)}
+      </section>`;
+  } else if (poTab === 'Trends') {
+    body = `<div class="po-trends-tab">${poTrendPanel(sm.measures, cat, false)}
+      ${(() => { const t = poOrderedForDisplay(sm.measures).find(m => m.tracked_measure === poTrendTm) || poOrderedForDisplay(sm.measures)[0];
+        return t && t.series.length ? `<details class="more-details po-data-table"><summary>Data table <span class="more-details__hint">${t.series.length} entr${t.series.length === 1 ? 'y' : 'ies'}</span></summary><div class="more-details__body">${poHistoryTable(t, false)}</div></details>` : ''; })()}</div>`;
+  } else if (poTab === 'Care-plan goals') {
+    const goals = sm.goals || [];
+    body = `
+      <section class="card po-panel" aria-label="Care-plan goals">
+        <div class="po-panel-head"><h3>Care-plan goals · ${sm.goals_met} of ${sm.goals_total} achieved</h3>${canRecord && goals.length ? `<button type="button" class="light small" data-action="po-record-review">Review goals</button>` : ''}</div>
+        <dl class="po-strip po-strip-plain">
+          <div class="po-strip-item"><dt>Recorded target</dt><dd>${esc(plan.target || plan.data?.target || '') || '<span class="po-missing">Not recorded</span>'}</dd></div>
+          <div class="po-strip-item"><dt>Target date</dt><dd>${plan.target_date || plan.data?.target_date ? poFmtDate(plan.target_date || plan.data?.target_date) : '<span class="po-missing">Not recorded</span>'}</dd></div>
+          <div class="po-strip-item"><dt>Baseline (care plan)</dt><dd>${esc(plan.baseline || plan.data?.baseline || '') || '<span class="po-missing">Not recorded</span>'}</dd></div>
+        </dl>
+        ${goals.length ? `<div class="table-scroll"><table class="po-table">
+          <thead><tr><th scope="col">Goal</th><th scope="col">Status</th><th scope="col">Last review</th><th scope="col">Note</th></tr></thead>
+          <tbody>${goals.map(g => `<tr>
+            <td class="po-td-measure"><b>${esc(g.goal)}</b></td>
+            <td>${g.reviewed ? `<span class="badge ${g.status === 'Met' ? 'teal' : (g.status === 'Not met' ? 'amber' : '')}">${esc(g.status === 'Active' ? 'In progress' : g.status)}</span>` : '<span class="badge">Not yet reviewed</span>'}</td>
+            <td>${g.last_review ? `<button type="button" class="small text" data-action="po-review-view" data-value="${esc(g.last_review)}">${esc(g.last_review_code || 'Review')}</button><small>${poFmtDate(g.last_review_date)}${g.last_reviewed_by ? ' · ' + esc(g.last_reviewed_by) : ''}</small>` : '<span class="po-missing">—</span>'}</td>
+            <td>${esc(g.note || '') || '<span class="po-missing">—</span>'}</td></tr>`).join('')}</tbody></table></div>
+          <p class="po-footnote">Status comes only from signed reviews. Session attendance never changes a goal.</p>`
+          : emptyState('No goals are written in this care plan.')}
+      </section>`;
+  } else {
+    const reviews = poReviewsFor(plan);
+    body = `<section class="card po-panel" aria-label="Review history">${reviews.length ? `
+      <div class="table-scroll"><table class="po-table">
+        <thead><tr><th scope="col">Date</th><th scope="col">Review</th><th scope="col">Author</th><th scope="col">Status</th><th scope="col">Decision</th><th scope="col">Measures</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>${reviews.map(r => {
+          const st = poReviewStatus(r);
+          const n = (s?.measureObservations || []).filter(o => o.review === r.id && !o.superseded_by).length;
+          const mine = r.author === user?.id;
+          return `<tr>
+            <td>${poFmtDate(r.review_date || r.date)}</td>
+            <td><b>${esc(r.review_code || 'Review')}</b>${(r.amendments || r.data?.amendments || []).length ? ' <span class="badge">Amended</span>' : ''}</td>
+            <td>${esc(r.reviewer || r.data?.reviewer || staffName(r.author))}</td>
+            <td><span class="badge ${st === 'Signed' ? 'teal' : (st === 'Draft' ? 'amber' : '')}">${esc(st)}</span></td>
+            <td>${esc(r.decision || r.data?.decision || '—')}</td>
+            <td>${st === 'Legacy' ? '<span class="po-missing">Not linked</span>' : n}</td>
+            <td class="po-td-actions"><button type="button" class="small text" data-action="po-review-view" data-value="${esc(r.id)}">Open</button>
+              ${st !== 'Legacy' && mine && canEdit ? `<button type="button" class="small text" data-action="po-review-edit" data-value="${esc(r.id)}">${st === 'Draft' ? 'Continue draft' : 'Amend'}</button>` : ''}</td></tr>`;
+        }).join('')}</tbody></table></div>`
+      : `<div class="po-empty">${poIcon('time')}<b>No reviews recorded</b><span>Signed reviews will appear here.</span></div>`}</section>`;
+  }
+
+  if (poTab === 'Outcome measures' && poMeasureQuery) setTimeout(poApplyMeasureFilter);
+  return `
+    <div class="po-page">
+      ${header(actions)}
+      ${poEpisodeContext({ p, plans, plan, sm })}
+      ${poTabsBar()}
+      <div class="po-tabpanel" role="tabpanel" aria-labelledby="po-tab-${poTab.replace(/\W+/g, '-')}">${body}</div>
+    </div>`;
+}
+
+function poTrendSelect(measures, current) {
+  if (!measures.length) return '';
+  return `<select id="po-trend-select" aria-label="Measure to chart">${measures.map(m => { const d = poDisplay(m); return `<option value="${esc(m.tracked_measure)}" ${current && m.tracked_measure === current.tracked_measure ? 'selected' : ''}>${esc([d.title, d.context].filter(Boolean).join(' · '))}${m.status === 'Retired' ? ' (retired)' : ''}</option>`; }).join('')}</select>`;
+}
+
+function poHistoryTable(m, showAmended = true) {
+  const rowsList = (showAmended ? m.history : m.series).slice().reverse();
+  if (!rowsList.length) return emptyState('No observations recorded.');
+  return `<div class="table-scroll"><table class="po-table">
+    <thead><tr><th>Date</th><th>Result</th><th>Source</th><th>Recorded by</th><th>Notes</th></tr></thead>
+    <tbody>${rowsList.map(h => `<tr class="${h.superseded_by ? 'po-superseded' : ''}">
+      <td>${poFmtDate(h.recorded_on)}</td>
+      <td>${poValue(h, m.unit)}${h.reason ? `<small>${esc(h.reason)}</small>` : ''}${h.id === m.baseline?.id ? ' <span class="badge teal">Baseline</span>' : ''}</td>
+      <td>${esc(poSourceLabel(h))}</td>
+      <td>${esc(h.recorded_by_name || '—')}</td>
+      <td>${esc(h.notes || '')}${h.superseded_by ? `<small>Superseded${h.amendment_reason ? ': ' + esc(h.amendment_reason) : ''}</small>` : ''}</td>
+    </tr>`).join('')}</tbody></table></div>`;
+}
+
+// ---------------------------------------------------------------- Manage measures
+function poOpenManage(preselect = '') {
+  const { p, plan, sm } = poContext();
+  if (!plan || !sm) return;
+  const cat = poCatalogue();
+  const active = sm.measures.filter(m => m.status === 'Active');
+  const retired = sm.measures.filter(m => m.status === 'Retired');
+  const primaryCount = active.filter(m => m.is_primary).length;
+  const signedAsts = (s?.assessments || []).filter(a => a.patient === p.id && (a.status === 'Signed' || a.data?.status === 'Signed'));
+  const linkedAst = plan.data?.assessment_id || plan.assessment_id || '';
+  const astOptions = signedAsts.filter(a => !linkedAst || a.id === linkedAst);
+  poManagePreselect = preselect || '';
+  const pre = cat[poManagePreselect] ? poManagePreselect : '';
+  modal('Manage measures', `
+    <div class="wide po-manage">
+      <p class="po-footnote">Measures for <b>${esc(p.name)}</b> · ${esc(getPlanDisplayCode(plan))}. Each row is one comparable series (same instrument, version, side, region and method). Retiring keeps all history.</p>
+      ${(sm.suggestions || []).length ? `<div class="po-suggest" role="group" aria-label="Suggested measures">
+        <p class="po-suggest-title"><b>Suggested measures</b> — from recorded text; nothing is added until you confirm it below.</p>
+        ${sm.suggestions.map(sg => `<div class="po-suggest-item"><span><b>${esc(sg.name)}</b> <small>${esc(sg.reason)}</small></span>
+          <span class="po-suggest-actions"><button type="button" class="small light" data-action="po-manage" data-value="${esc(sg.measure_id)}">Use</button>
+          <button type="button" class="small text" data-action="po-dismiss-suggestion" data-value="${esc(sg.measure_id)}">Dismiss</button></span></div>`).join('')}
+      </div>` : ''}
+      ${active.length ? `<div class="table-scroll"><table class="po-table">
+        <thead><tr><th>Order</th><th>Measure</th><th>Summary card (${primaryCount} of 3)</th><th>Target</th><th>Baseline</th><th></th></tr></thead>
+        <tbody>${active.map((m, i) => {
+          const recorded = m.series.filter(o => o.status === 'Recorded' && o.review_status !== 'Draft');
+          return `<tr>
+            <td style="white-space:nowrap;">
+              <button type="button" class="small light" data-action="po-move" data-value="${esc(m.tracked_measure)}|up" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(m.label)} up">↑</button>
+              <button type="button" class="small light" data-action="po-move" data-value="${esc(m.tracked_measure)}|down" ${i === active.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(m.label)} down">↓</button></td>
+            <td><b>${esc(m.label)}</b><small>${esc([m.method, cat[m.measure_id]?.unit_label, 'confirmed by ' + (m.confirmed_by || '—')].filter(Boolean).join(' · '))}</small></td>
+            <td><label class="po-inline-check"><input type="checkbox" data-action="po-card" data-value="${esc(m.tracked_measure)}" ${m.is_primary ? 'checked' : ''} ${!m.is_primary && primaryCount >= 3 ? 'disabled title="Three summary measures already chosen"' : ''}> Show</label></td>
+            <td>${m.target_value !== null && m.target_value !== undefined ? esc(poNum(m.target_value)) + esc(poUnit(m.unit)) : '—'}
+              <button type="button" class="small text" data-action="po-target" data-value="${esc(m.tracked_measure)}">Edit</button></td>
+            <td>${recorded.length > 1 ? `<select class="po-baseline-select" data-tm="${esc(m.tracked_measure)}" aria-label="Baseline for ${esc(m.label)}">${recorded.map(o => `<option value="${esc(o.id)}" ${m.baseline && o.id === m.baseline.id ? 'selected' : ''}>${poFmtDate(o.recorded_on)} · ${esc(poNum(o.value))}${esc(poUnit(m.unit))}</option>`).join('')}</select>` : (m.baseline ? `${poValue(m.baseline, m.unit)} <small>${poFmtDate(m.baseline.recorded_on)}</small>` : '<span class="po-missing">Not recorded</span>')}</td>
+            <td><button type="button" class="small text danger" data-action="po-retire" data-value="${esc(m.tracked_measure)}">Retire</button></td>
+          </tr>`;
+        }).join('')}</tbody></table></div>` : emptyState('No measures confirmed yet.')}
+      ${retired.length ? `<details class="more-details" style="margin-top:12px;"><summary>Retired measures <span class="more-details__hint">${retired.length}</span></summary><div class="more-details__body">
+        ${retired.map(m => `<div class="po-retired-row"><b>${esc(m.label)}</b> <small>Retired ${poFmtDate(m.retired_at)} by ${esc(m.retired_by || '—')}: ${esc(m.retired_reason)}</small>
+          <button type="button" class="small text" data-action="po-history" data-value="${esc(m.tracked_measure)}">History</button></div>`).join('')}</div></details>` : ''}
+    </div>
+    <form id="po-track-form" class="wide po-add">
+      <h3>Add a measure</h3>
+      <label>Measure *
+        <select name="measure_id" id="po-measure-select" required>
+          <option value="">Select from the supported catalogue</option>
+          ${Object.values(cat).map(d => `<option value="${esc(d.id)}" ${d.id === pre ? 'selected' : ''}>${esc(d.name)} (v${esc(d.version)})</option>`).join('')}
+        </select>
+      </label>
+      <div id="po-measure-fields">${poMeasureFields(pre, astOptions)}</div>
+      <p id="po-track-error" class="po-error" role="alert"></p>
+      <div class="po-form-actions"><button type="submit" class="primary">Confirm measure</button></div>
+    </form>
+  `, '', {}, '', '');
+}
+
+function poMeasureFields(measureId, astOptions) {
+  const d = poCatalogue()[measureId];
+  if (!d) return '<p class="po-footnote">Choose a measure to see its definition and required details.</p>';
+  const opts = (s?.measureOptions || {});
+  const req = r => r === 'required' ? ' *' : '';
+  const sel = (label, name, rule, list) => rule === 'none' ? '' : `<label>${label}${req(rule)}<select name="${name}" ${rule === 'required' ? 'required' : ''}><option value="">${rule === 'required' ? 'Select' : 'Not specified'}</option>${list.map(v => `<option>${esc(v)}</option>`).join('')}</select></label>`;
+  const asts = astOptions || [];
+  return `
+    <div class="po-def">
+      <span><b>Unit:</b> ${esc(d.unit_label)}${d.min !== null && d.min !== undefined ? ` · valid ${esc(String(d.min))}–${esc(String(d.max))}` : ''}</span>
+      <span><b>Direction:</b> ${esc(poDirectionText(d))}</span>
+      <span><b>Scoring:</b> ${esc(d.scoring)}${d.item_scoring ? ` <i>${esc(d.item_scoring)}</i>` : ''}</span>
+      <span><b>Reference:</b> ${esc(d.reference)}</span>
+    </div>
+    <div class="po-form-grid">
+      ${sel('Body region', 'body_region', d.region, opts.regions || [])}
+      ${sel('Side', 'side', d.side, opts.sides || [])}
+      ${d.movement === 'none' ? '' : `<label>${esc(d.movement_label || 'Movement / muscle group')}${req(d.movement)}<input name="movement" list="po-movements" maxlength="100" ${d.movement === 'required' ? 'required' : ''}><datalist id="po-movements">${(d.movements || []).map(m => `<option value="${esc(m)}">`).join('')}</datalist></label>`}
+      ${sel('Measurement method', 'method', d.method, d.methods || [])}
+      <label>Target (optional)<input name="target_value" type="number" min="${d.min}" max="${d.max}" step="${d.step || 'any'}"></label>
+      <label>Target note<input name="target_note" maxlength="500" placeholder="Documented rationale"></label>
+      ${asts.length ? `<label class="wide">Baseline from a signed assessment (optional)
+        <select name="baseline_assessment"><option value="">No — record the baseline in a review</option>${asts.map(a => `<option value="${esc(a.id)}">${esc(getAstDisplayCode(a))} · ${poFmtDate(a.assessment_date || a.data?.assessment_date || a.created_at)}</option>`).join('')}</select>
+        <small class="po-footnote">Only an unambiguous recorded value is used (pain score, or a matching outcome tool score). Otherwise the server refuses rather than guessing.</small></label>` : ''}
+      ${(() => { const full = ((poContext().sm?.measures) || []).filter(x => x.status === 'Active' && x.is_primary).length >= 3;
+        return `<label class="po-inline-check wide"><input type="checkbox" name="is_primary" ${full ? 'disabled' : ''}> Show as a summary card${full ? ' <span class="po-missing">(three already chosen)</span>' : ''}</label>`; })()}
+    </div>`;
+}
+
+// ---------------------------------------------------------------- Record / amend review
+function poOpenReview(reviewId = '') {
+  const { p, plan, sm } = poContext();
+  if (!plan || !sm) return;
+  const existing = reviewId ? (s?.reviews || []).find(r => r.id === reviewId) : null;
+  const isAmend = existing && (existing.review_status || existing.data?.review_status) === 'Signed';
+  const active = sm.measures.filter(m => m.status === 'Active');
+  const curObs = existing ? (s?.measureObservations || []).filter(o => o.review === existing.id && !o.superseded_by) : [];
+  const draft = !existing ? poReviewDrafts[plan.id] : null;
+  const val = (k, fallback = '') => draft && k in draft ? draft[k] : fallback;
+  const goalsPrev = existing ? (existing.goal_reviews || existing.data?.goal_reviews || []) : [];
+  const cat = poCatalogue();
+  const statuses = (s?.measureOptions?.statuses || ['Recorded', 'Not recorded', 'Not applicable', 'Unable to assess', 'Declined']);
+  const today = C.today();
+  modal(existing ? (isAmend ? 'Amend signed review' : 'Continue draft review') : 'Record review', `
+    <input type="hidden" name="review" value="${esc(existing?.id || '')}">
+    <input type="hidden" name="idem" value="${requestKey()}">
+    <div class="wide po-review-context"><b>${esc(p.name)}</b> · ${esc(getPlanDisplayCode(plan))} · Reviewer: <b>${esc(user?.name || '')}</b>${draft ? ' · <span class="badge amber">Unsaved entries restored</span>' : ''}</div>
+    <label>Review date *<input type="date" name="review_date" required max="${today}" value="${esc(val('review_date', existing ? (existing.review_date || existing.date) : today))}" ${isAmend ? 'readonly' : ''}></label>
+    <label>Decision<select name="decision">${['Continue', 'Change plan', 'Ready for discharge'].map(dv => `<option ${val('decision', existing?.decision || 'Continue') === dv ? 'selected' : ''}>${dv}</option>`).join('')}</select></label>
+    ${active.length ? `<div class="wide"><h3 class="po-sub">Measures</h3>
+      ${active.map(m => {
+        const d = cat[m.measure_id] || {};
+        const prev = curObs.find(o => o.episode_measure === m.tracked_measure);
+        const st = val('st_' + m.tracked_measure, prev ? prev.status : '');
+        const ref = m.latest || m.baseline;
+        return `<fieldset class="po-measure-input" data-tm="${esc(m.tracked_measure)}">
+          <legend>${esc(m.label)} <small>${esc(d.unit_label || m.unit)}</small></legend>
+          ${ref ? `<small class="po-footnote">Previous: ${poValue(ref, m.unit)} on ${poFmtDate(ref.recorded_on)} (reference only — not copied)</small>` : '<small class="po-footnote">No previous result.</small>'}
+          <div class="po-form-grid">
+            <label>Result<select name="st_${esc(m.tracked_measure)}" class="po-status-select">
+              <option value="">Not included in this review</option>
+              ${statuses.map(x => `<option value="${esc(x)}" ${st === x ? 'selected' : ''}>${esc(x === 'Recorded' ? 'Recorded value' : x)}</option>`).join('')}
+            </select></label>
+            <label class="po-value-wrap">Value (${esc(m.unit)})<input type="number" name="v_${esc(m.tracked_measure)}" min="${d.min}" max="${d.max}" step="${d.step || 'any'}" value="${esc(val('v_' + m.tracked_measure, prev && prev.value !== null && prev.value !== undefined ? poNum(prev.value) : ''))}" ${st === 'Recorded' ? 'required' : 'disabled'}></label>
+            <label class="po-reason-wrap" ${['Unable to assess', 'Declined', 'Not applicable', 'Not recorded'].includes(st) ? '' : 'hidden'}>Reason${['Unable to assess', 'Declined'].includes(st) ? ' *' : ''}<input name="r_${esc(m.tracked_measure)}" maxlength="500" value="${esc(val('r_' + m.tracked_measure, prev?.reason || ''))}" ${['Unable to assess', 'Declined'].includes(st) ? 'required' : ''}></label>
+            <label class="wide">Notes<input name="n_${esc(m.tracked_measure)}" maxlength="2000" value="${esc(val('n_' + m.tracked_measure, prev?.notes || ''))}"></label>
+          </div></fieldset>`;
+      }).join('')}</div>` : ''}
+    ${(sm.goals || []).length ? `<div class="wide"><h3 class="po-sub">Goal review</h3>
+      ${sm.goals.map((g, i) => {
+        const pg = goalsPrev.find(x => x.goal === g.goal);
+        const gv = val('g_' + i, pg ? pg.status : '');
+        return `<div class="po-goal-input"><span>${esc(g.goal)} <small>Current: ${esc(g.reviewed ? g.status : 'Not yet reviewed')}</small></span>
+          <input type="hidden" name="gt_${i}" value="${esc(g.goal)}">
+          <select name="g_${i}" aria-label="Status for ${esc(g.goal)}"><option value="">Not reviewed now</option>${['Active', 'Partial', 'Met', 'Not met'].map(x => `<option value="${x}" ${gv === x ? 'selected' : ''}>${x === 'Active' ? 'In progress' : x}</option>`).join('')}</select>
+          <input name="gn_${i}" maxlength="1000" placeholder="Note (optional)" value="${esc(val('gn_' + i, pg?.note || ''))}"></div>`;
+      }).join('')}</div>` : ''}
+    <label class="wide">Review notes<textarea name="notes" maxlength="5000">${esc(val('notes', existing ? (existing.notes || existing.data?.notes || '') : ''))}</textarea></label>
+    <label>Next review date<input type="date" name="next_review" value="${esc(val('next_review', existing ? (existing.next_review || '') : ''))}"></label>
+    ${isAmend ? `<label class="wide">Amendment reason *<input name="amendment_reason" required maxlength="1000"></label>` : ''}
+    <label class="wide po-inline-check"><input type="checkbox" name="attest"> I confirm these results were recorded by me and are accurate (required to sign).</label>
+    <div class="wide po-form-actions">
+      ${!isAmend ? '<button type="submit" name="intent" value="Draft" class="light">Save draft</button>' : ''}
+      <button type="submit" name="intent" value="Signed" class="primary">${isAmend ? 'Save amendment' : 'Sign review'}</button>
+    </div>
+  `, 'poReview', {}, '', '');
+  poReviewDirty = false;
+}
+
+function poCollectReview(form, intent) {
+  const fd = new FormData(form);
+  const { p, plan, sm } = poContext();
+  const observations = [];
+  sm.measures.filter(m => m.status === 'Active').forEach(m => {
+    const id = m.tracked_measure;
+    const st = fd.get('st_' + id);
+    if (!st) return;
+    const raw = fd.get('v_' + id);
+    observations.push({
+      tracked_measure: id, status: st,
+      value: st === 'Recorded' && raw !== null && raw !== '' ? Number(raw) : null,
+      reason: (fd.get('r_' + id) || '').trim(), notes: (fd.get('n_' + id) || '').trim()
+    });
+  });
+  const goal_reviews = [];
+  (sm.goals || []).forEach((g, i) => {
+    const st = fd.get('g_' + i);
+    if (st) goal_reviews.push({ goal: fd.get('gt_' + i), status: st, note: (fd.get('gn_' + i) || '').trim() });
+  });
+  const body = {
+    patient: p.id, plan: plan.id, review_date: fd.get('review_date'), review_status: intent,
+    decision: fd.get('decision') || 'Continue', notes: (fd.get('notes') || '').trim(),
+    next_review: fd.get('next_review') || null, attest: fd.get('attest') === 'on',
+    observations, goal_reviews
+  };
+  if (fd.get('review')) { body.review = fd.get('review'); body.amendment_reason = (fd.get('amendment_reason') || '').trim(); }
+  return body;
+}
+
+function poSnapshotDraft(form) {
+  const { plan } = poContext();
+  if (!plan || new FormData(form).get('review')) return;      // only new reviews keep a local draft
+  const snap = {};
+  for (const [k, v] of new FormData(form).entries()) if (!['idem', 'intent', 'attest'].includes(k)) snap[k] = v;
+  poReviewDrafts[plan.id] = snap;
+}
+
 function viewHomeVisits() {
   const allVisits = s?.homeVisits || [];
 
@@ -13388,6 +13683,372 @@ document.addEventListener('invalid', e => {
   const section = e.target.closest && e.target.closest('details');
   if (section && !section.open) section.open = true;
 }, true);
+
+
+// ---------------------------------------------------------------- Progress & Outcomes events
+async function poRun(action, body, okMsg, reopenManage = false) {
+  try {
+    await transact(action, body);
+    if (okMsg) toast(okMsg);
+    if (reopenManage) poOpenManage(); else render();
+    return true;
+  } catch (err) {
+    const el = document.getElementById('po-track-error') || document.getElementById('error');
+    if (el) el.textContent = err.message;
+    toast(err.message);
+    return false;
+  }
+}
+
+function poOrderedActive() {
+  const { sm } = poContext();
+  return (sm?.measures || []).filter(m => m.status === 'Active');
+}
+
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-action^="po-"]');
+  if (!b) return;
+  const a = b.dataset.action, v = b.dataset.value || '';
+  const { p, plan, sm } = poContext();
+  if (a === 'po-tab') { poTab = v; render(); return; }
+  if (a === 'po-toggle-clamp') {
+    const el = document.getElementById(v);
+    if (!el) return;
+    const open = el.classList.toggle('is-open');
+    b.textContent = open ? 'Show less' : 'View details';
+    b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    return;
+  }
+  if (!p || !plan) return;
+  if (a === 'po-export') {
+    window.location.href = `/api/outcomes/export.csv?patient=${encodeURIComponent(p.id)}&plan=${encodeURIComponent(plan.id)}`;
+  } else if (a === 'po-goto-sessions') {
+    progressSelectedPatientId = p.id;
+    selected = p.id;
+    page = 'Session History';
+    if (typeof syncNavGroupForPage === 'function') syncNavGroupForPage(page);
+    render();
+  } else if (a === 'po-record-review') {
+    poOpenReview();
+  } else if (a === 'po-review-edit') {
+    poOpenReview(v);
+  } else if (a === 'po-manage') {
+    poOpenManage(v);
+  } else if (a === 'po-dismiss-suggestion') {
+    await poRun('measureSuggestionDismiss', { patient: p.id, plan: plan.id, measure_id: v }, 'Suggestion dismissed for this episode.', !!document.querySelector('#dialog[open] #po-track-form'));
+  } else if (a === 'po-card') {
+    const m = poOrderedActive().find(x => x.tracked_measure === v);
+    if (m) await poRun('measureUpdate', { patient: p.id, tracked_measure: v, is_primary: !m.is_primary }, '', true);
+  } else if (a === 'po-move') {
+    const [tm, dir] = v.split('|');
+    const ids = poOrderedActive().map(m => m.tracked_measure);
+    const i = ids.indexOf(tm), j = dir === 'up' ? i - 1 : i + 1;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    await poRun('measureReorder', { patient: p.id, plan: plan.id, order: ids }, '', true);
+  } else if (a === 'po-retire') {
+    const m = poOrderedActive().find(x => x.tracked_measure === v);
+    if (!m) return;
+    modal('Retire measure', `
+      <input type="hidden" name="tracked_measure" value="${esc(v)}">
+      <p class="wide po-footnote"><b>${esc(m.label)}</b> will stop taking new results. Its ${m.history.length} recorded entr${m.history.length === 1 ? 'y stays' : 'ies stay'} in the history and export.</p>
+      <label class="wide">Reason *<textarea name="reason" required maxlength="2000"></textarea></label>`, 'poRetire', {}, 'Retire measure', 'primary');
+  } else if (a === 'po-target') {
+    const m = poOrderedActive().find(x => x.tracked_measure === v);
+    const d = poCatalogue()[m?.measure_id];
+    if (!m || !d) return;
+    modal('Patient-specific target', `
+      <input type="hidden" name="tracked_measure" value="${esc(v)}">
+      <p class="wide po-footnote">${esc(m.label)} · ${esc(d.unit_label)}. ${esc(poDirectionText(d))}</p>
+      <label>Target value<input type="number" name="target_value" min="${d.min}" max="${d.max}" step="${d.step || 'any'}" value="${m.target_value ?? ''}"></label>
+      <label>Documented rationale<input name="target_note" maxlength="500" value="${esc(m.target_note || '')}"></label>
+      <label class="wide po-inline-check"><input type="checkbox" name="clear_target"> Remove the target</label>`, 'poTarget', {}, 'Save target', 'primary');
+  } else if (a === 'po-history') {
+    const m = (sm?.measures || []).find(x => x.tracked_measure === v);
+    if (!m) return;
+    const d = poCatalogue()[m.measure_id] || {};
+    modal(`History · ${esc(m.label)}`, `
+      <div class="po-def"><span><b>Instrument:</b> ${esc(d.name || m.measure_id)} v${esc(m.version)} · ${esc(d.unit_label || m.unit)}</span>
+      <span><b>Method:</b> ${esc(m.method || 'Not applicable')}</span><span><b>Confirmed by:</b> ${esc(m.confirmed_by || '—')} ${m.confirmed_at ? 'on ' + poFmtDate(m.confirmed_at) : ''}</span>
+      ${m.status === 'Retired' ? `<span><b>Retired:</b> ${poFmtDate(m.retired_at)} by ${esc(m.retired_by)} — ${esc(m.retired_reason)}</span>` : ''}
+      <span><b>Reference:</b> ${esc(d.reference || '')}</span></div>
+      ${poHistoryTable(m, true)}`, '', {}, '', '');
+  } else if (a === 'po-review-view') {
+    const r = (s?.reviews || []).find(x => x.id === v);
+    if (!r) return;
+    const legacy = (r.kind || r.data?.kind) !== 'outcome_review';
+    const obs = (s?.measureObservations || []).filter(o => o.review === r.id && !o.superseded_by);
+    const label = id => (sm?.measures || []).find(m => m.tracked_measure === id)?.label || 'Measure';
+    const unitOf = id => (sm?.measures || []).find(m => m.tracked_measure === id)?.unit || '';
+    modal(`${esc(r.review_code || 'Review')} · ${poFmtDate(r.review_date || r.date)}`, `
+      <div class="po-def"><span><b>Reviewer:</b> ${esc(r.reviewer || staffName(r.author))}</span>
+        <span><b>Status:</b> ${esc(legacy ? 'Legacy review' : (r.review_status || 'Signed'))}${r.signed_at ? ' · signed ' + poFmtDate(r.signed_at) : ''}</span>
+        <span><b>Decision:</b> ${esc(r.decision || '—')}</span>
+        ${(r.amendments || []).map(am => `<span><b>Amended</b> ${poFmtDate(am.at)} by ${esc(am.by)}: ${esc(am.reason)}</span>`).join('')}</div>
+      ${legacy ? `<p class="po-footnote">Recorded before configurable measures. Values exactly as written:</p>
+        <ul class="po-goals">${['pain_score', 'rom', 'strength', 'functional_score', 'measure', 'value', 'observation'].filter(k => r[k] !== undefined && r[k] !== null && r[k] !== '').map(k => `<li><span>${esc(k.replace('_', ' '))}</span><span>${esc(String(r[k]))}</span></li>`).join('') || '<li>No values recorded.</li>'}</ul>`
+        : (obs.length ? `<div class="table-scroll"><table class="po-table"><thead><tr><th>Measure</th><th>Result</th><th>Notes</th></tr></thead><tbody>
+          ${obs.map(o => `<tr><td>${esc(label(o.episode_measure))}</td><td>${poValue(o, unitOf(o.episode_measure))}${o.reason ? `<small>${esc(o.reason)}</small>` : ''}</td><td>${esc(o.notes || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="po-footnote">No measures in this review.</p>')}
+      ${(r.goal_reviews || []).length ? `<h3 class="po-sub">Goals</h3><ul class="po-goals">${r.goal_reviews.map(g => `<li><span>${esc(g.goal)}${g.note ? `<small>${esc(g.note)}</small>` : ''}</span><span class="badge">${esc(g.status === 'Active' ? 'In progress' : g.status)}</span></li>`).join('')}</ul>` : ''}
+      ${r.notes ? `<p><b>Notes:</b> ${esc(r.notes)}</p>` : ''}`, '', {}, '', '');
+  }
+});
+
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.id === 'po-patient-select') {
+    // Switching context clears every patient-specific panel at once (all are recomputed from state).
+    poPatient = t.value; poPlan = null; poTrendTm = null; render(); return;
+  }
+  if (t.id === 'po-measure-scope') { poMeasureScope = t.value; render(); return; }
+  if (t.id === 'po-plan-select') { poPlan = t.value; poTrendTm = null; poAutoNote = ''; render(); document.getElementById('po-plan-select')?.focus(); return; }
+  if (t.id === 'po-trend-select') { poTrendTm = t.value; render(); return; }
+  if (t.id === 'po-measure-select') {
+    const { p, plan } = poContext();
+    const linked = plan?.data?.assessment_id || plan?.assessment_id || '';
+    const asts = (s?.assessments || []).filter(a => a.patient === p?.id && (a.status === 'Signed' || a.data?.status === 'Signed') && (!linked || a.id === linked));
+    document.getElementById('po-measure-fields').innerHTML = poMeasureFields(t.value, asts);
+    return;
+  }
+  if (t.classList && t.classList.contains('po-status-select')) {
+    const box = t.closest('.po-measure-input');
+    const valIn = box.querySelector('.po-value-wrap input');
+    const reasonWrap = box.querySelector('.po-reason-wrap');
+    const reasonIn = reasonWrap.querySelector('input');
+    const isVal = t.value === 'Recorded';
+    valIn.disabled = !isVal; valIn.required = isVal;
+    if (!isVal) valIn.value = '';
+    const needsReason = ['Unable to assess', 'Declined'].includes(t.value);
+    reasonWrap.hidden = !['Unable to assess', 'Declined', 'Not applicable', 'Not recorded'].includes(t.value);
+    reasonIn.required = needsReason;
+    return;
+  }
+  if (t.classList && t.classList.contains('po-baseline-select')) {
+    const { p } = poContext();
+    await poRun('measureUpdate', { patient: p.id, tracked_measure: t.dataset.tm, baseline_observation: t.value }, 'Baseline updated.', true);
+  }
+});
+
+function poApplyMeasureFilter() {
+  const q = (poMeasureQuery || '').trim().toLowerCase();
+  const rowsEl = [...document.querySelectorAll('.po-tabpanel .po-table tbody tr[data-search]')];
+  let shown = 0;
+  rowsEl.forEach(r => { const ok = !q || r.dataset.search.includes(q); r.hidden = !ok; if (ok) shown++; });
+  const c = document.getElementById('po-measure-count');
+  if (c) c.textContent = `${shown} shown`;
+}
+document.addEventListener('input', e => {
+  if (e.target.id === 'po-measure-filter') { poMeasureQuery = e.target.value; poApplyMeasureFilter(); return; }
+  const f = e.target.closest && e.target.closest('form[data-form="poReview"]');
+  if (f) { poReviewDirty = true; poSnapshotDraft(f); }
+});
+
+// Warn before discarding unsaved review entries (Cancel/× button or Escape).
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-action="dismiss"]');
+  if (b && poReviewDirty && document.querySelector('#dialog form[data-form="poReview"]')) {
+    if (!confirm('Discard the unsaved review entries?')) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+    const { plan } = poContext();
+    if (plan) delete poReviewDrafts[plan.id];
+    poReviewDirty = false;
+  }
+}, true);
+document.getElementById('dialog')?.addEventListener('cancel', e => {
+  if (poReviewDirty && document.querySelector('#dialog form[data-form="poReview"]')) {
+    if (!confirm('Discard the unsaved review entries?')) { e.preventDefault(); return; }
+    const { plan } = poContext();
+    if (plan) delete poReviewDrafts[plan.id];
+    poReviewDirty = false;
+  }
+});
+
+document.addEventListener('submit', async e => {
+  const f = e.target;
+  const isPo = f.id === 'po-track-form' || ['poReview', 'poRetire', 'poTarget'].includes(f.dataset?.form);
+  if (!isPo) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const { p, plan } = poContext();
+  if (!p || !plan) return;
+  const buttons = [...f.querySelectorAll('button[type=submit]')];
+  if (buttons.some(x => x.disabled)) return;                       // duplicate-submit guard
+  buttons.forEach(x => { x.disabled = true; });
+  const errEl = f.querySelector('#error, #po-track-error');
+  if (errEl) errEl.textContent = '';
+  const fd = new FormData(f);
+  try {
+    if (f.id === 'po-track-form') {
+      const tv = fd.get('target_value');
+      await transact('measureTrack', {
+        patient: p.id, plan: plan.id, measure_id: fd.get('measure_id'),
+        body_region: fd.get('body_region') || '', side: fd.get('side') || '', movement: (fd.get('movement') || '').trim(),
+        method: fd.get('method') || '', is_primary: fd.get('is_primary') === 'on',
+        target_value: tv === null || tv === '' ? null : Number(tv), target_note: (fd.get('target_note') || '').trim(),
+        baseline_assessment: fd.get('baseline_assessment') || null
+      });
+      toast('Measure confirmed for this episode.');
+      poOpenManage();
+    } else if (f.dataset.form === 'poRetire') {
+      await transact('measureRetire', { patient: p.id, tracked_measure: fd.get('tracked_measure'), reason: (fd.get('reason') || '').trim() });
+      toast('Measure retired; its history is kept.');
+      poOpenManage();
+    } else if (f.dataset.form === 'poTarget') {
+      const tv = fd.get('target_value');
+      const clear = fd.get('clear_target') === 'on';
+      await transact('measureUpdate', {
+        patient: p.id, tracked_measure: fd.get('tracked_measure'), clear_target: clear,
+        target_value: clear || tv === null || tv === '' ? null : Number(tv), target_note: (fd.get('target_note') || '').trim()
+      });
+      toast('Target saved.');
+      poOpenManage();
+    } else {
+      const intent = (e.submitter && e.submitter.value) || 'Draft';
+      const body = poCollectReview(f, intent);
+      if (intent === 'Signed' && !body.attest) throw new Error('Tick the confirmation to sign this review.');
+      const savedPlan = plan.id;
+      // One idempotency key per open form: a retried click cannot create a second review.
+      await transact(body.review ? 'outcomeReviewUpdate' : 'outcomeReview', body, f.querySelector('[name=idem]').value);
+      delete poReviewDrafts[savedPlan];
+      poReviewDirty = false;
+      $('#dialog').close();
+      toast(intent === 'Signed' ? (body.review ? 'Amendment saved.' : 'Review signed.') : 'Draft saved.');
+      render();
+    }
+  } catch (err) {
+    if (errEl) errEl.textContent = err.message;
+    toast(err.message);
+    buttons.forEach(x => { x.disabled = false; });
+  }
+}, true);
+
+document.addEventListener('keydown', e => {
+  const tab = e.target.closest && e.target.closest('.po-tabs [role="tab"]');
+  if (!tab || !['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
+  e.preventDefault();
+  const i = PO_TABS.indexOf(tab.dataset.value);
+  const next = e.key === 'Home' ? 0 : e.key === 'End' ? PO_TABS.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + PO_TABS.length) % PO_TABS.length;
+  poTab = PO_TABS[next];
+  render();
+  document.querySelector(`.po-tabs [data-value="${poTab}"]`)?.focus();
+});
+
+// ---------------------------------------------------------------- Patient search combobox
+// WAI-ARIA 1.2 combobox: type to filter by name, patient ID or phone; arrows + Enter to choose;
+// Escape restores the current patient. Choosing a patient auto-selects its episode (active first).
+var poCombo = { items: [], active: -1 };
+const poPid = x => x.patient_id || x.data?.patient_id || x.id.slice(0, 8);
+
+function poComboMatches(q) {
+  const t = (q || '').trim().toLowerCase();
+  const digits = t.replace(/\D/g, '');
+  return (s?.patients || []).map(x => {
+    const id = poPid(x).toLowerCase(), name = (x.name || '').toLowerCase(), phone = String(x.phone || '');
+    let score = -1;
+    if (!t) score = 1;
+    else if (id === t) score = 100;
+    else if (name.startsWith(t)) score = 80;
+    else if (name.split(/\s+/).some(w => w.startsWith(t))) score = 60;
+    else if (name.includes(t)) score = 40;
+    else if (id.includes(t)) score = 30;
+    else if (digits.length >= 3 && phone.includes(digits)) score = 20;
+    return { x, score };
+  }).filter(r => r.score >= 0).sort((a, b) => b.score - a.score || a.x.name.localeCompare(b.x.name)).map(r => r.x);
+}
+
+function poMark(text, q) {
+  const t = (q || '').trim();
+  const raw = String(text || '');
+  const i = t ? raw.toLowerCase().indexOf(t.toLowerCase()) : -1;
+  return i < 0 ? esc(raw) : esc(raw.slice(0, i)) + '<mark>' + esc(raw.slice(i, i + t.length)) + '</mark>' + esc(raw.slice(i + t.length));
+}
+
+function poComboRender(input, q) {
+  const list = document.getElementById('po-patient-listbox');
+  if (!list) return;
+  const all = poComboMatches(q), items = all.slice(0, 8);
+  poCombo.items = items;
+  poCombo.active = items.length ? 0 : -1;
+  list.innerHTML = items.length ? items.map((x, i) => {
+    const plans = (s?.plans || []).filter(pl => pl.patient === x.id);
+    const act = plans.filter(pl => pl.status === 'Active').sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+    const who = [x.sex ? String(x.sex).charAt(0) : '', x.age !== undefined && x.age !== null && x.age !== '' ? x.age : ''].join(' ').trim();
+    const eps = plans.length ? `${plans.length} episode${plans.length === 1 ? '' : 's'}${act ? ' · active ' + getPlanDisplayCode(act) : ''}` : 'No care episode';
+    const phone = q && /\d{3,}/.test(q) && String(x.phone || '').includes(q.replace(/\D/g, '')) ? ' · ' + poMark(x.phone, q.replace(/\D/g, '')) : '';
+    return `<li role="option" id="po-opt-${i}" class="po-option${i === 0 ? ' is-active' : ''}${x.id === poPatient ? ' is-current' : ''}" aria-selected="${i === 0}" data-pid="${esc(x.id)}">
+      <span class="po-option-name">${poMark(x.name, q)}${x.id === poPatient ? ' <span class="po-option-current">Current</span>' : ''}</span>
+      <span class="po-option-meta">${poMark(poPid(x), q)}${who ? ' · ' + esc(who) : ''}${phone} · ${esc(eps)}</span></li>`;
+  }).join('') + (all.length > items.length ? `<li class="po-option-more" role="presentation">Showing ${items.length} of ${all.length} — keep typing to narrow</li>` : '')
+    : `<li class="po-option-empty" role="presentation">No patient matches “${esc(q)}”</li>`;
+  list.hidden = false;
+  input.setAttribute('aria-expanded', 'true');
+  if (items.length) input.setAttribute('aria-activedescendant', 'po-opt-0'); else input.removeAttribute('aria-activedescendant');
+}
+
+function poComboClose(input, restore = true) {
+  const list = document.getElementById('po-patient-listbox');
+  if (list) list.hidden = true;
+  if (!input) return;
+  input.setAttribute('aria-expanded', 'false');
+  input.removeAttribute('aria-activedescendant');
+  if (restore) input.value = input.dataset.current || '';
+}
+
+function poComboMove(input, delta) {
+  if (!poCombo.items.length) return;
+  poCombo.active = (poCombo.active + delta + poCombo.items.length) % poCombo.items.length;
+  document.querySelectorAll('#po-patient-listbox .po-option').forEach((li, i) => {
+    li.classList.toggle('is-active', i === poCombo.active);
+    li.setAttribute('aria-selected', i === poCombo.active ? 'true' : 'false');
+    if (i === poCombo.active) li.scrollIntoView({ block: 'nearest' });
+  });
+  input.setAttribute('aria-activedescendant', 'po-opt-' + poCombo.active);
+}
+
+function poComboPick(pid) {
+  if (!patient(pid)) return;
+  const changed = pid !== poPatient;
+  poPatient = pid; poPlan = null; poTrendTm = null; poMeasureQuery = ''; poAutoNote = '';
+  render();
+  // Hand focus to the next logical control so keyboard users can confirm/change the episode.
+  document.getElementById('po-plan-select')?.focus();
+  if (changed) {
+    const ctx = poContext();
+    toast(ctx.plan ? `${ctx.p.name}: ${getPlanDisplayCode(ctx.plan)} selected` : `${ctx.p.name}: no care episode yet`);
+  }
+}
+
+document.addEventListener('focusin', e => {
+  if (e.target.id !== 'po-patient-search') return;
+  e.target.select();
+  poComboRender(e.target, '');
+});
+document.addEventListener('input', e => {
+  if (e.target.id === 'po-patient-search') poComboRender(e.target, e.target.value);
+});
+document.addEventListener('keydown', e => {
+  const input = e.target;
+  if (input.id !== 'po-patient-search') return;
+  const open = input.getAttribute('aria-expanded') === 'true';
+  if (e.key === 'ArrowDown') { e.preventDefault(); if (!open) poComboRender(input, input.value === input.dataset.current ? '' : input.value); else poComboMove(input, 1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); if (open) poComboMove(input, -1); }
+  else if (e.key === 'Enter') { if (open && poCombo.active >= 0) { e.preventDefault(); poComboPick(poCombo.items[poCombo.active].id); } }
+  else if (e.key === 'Escape') { if (open) { e.preventDefault(); e.stopPropagation(); poComboClose(input, true); input.select(); } }
+  else if (e.key === 'Tab') { poComboClose(input, true); }
+});
+document.addEventListener('mousedown', e => {
+  const opt = e.target.closest && e.target.closest('#po-patient-listbox .po-option');
+  if (opt) { e.preventDefault(); poComboPick(opt.dataset.pid); return; }
+  const clear = e.target.closest && e.target.closest('[data-combo="clear"]');
+  if (clear) {
+    e.preventDefault();
+    const input = document.getElementById('po-patient-search');
+    input.value = ''; input.focus(); poComboRender(input, '');
+  }
+});
+document.addEventListener('focusout', e => {
+  if (e.target.id !== 'po-patient-search') return;
+  setTimeout(() => { const i = document.getElementById('po-patient-search'); if (i && document.activeElement !== i) poComboClose(i, true); }, 120);
+});
 
 boot();
 
