@@ -3499,9 +3499,6 @@ function viewNewRegistration() {
             </button>
           </div>
           <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
-            <button type="button" class="light" data-action="reg-save-as-enquiry" title="Save name, mobile & concern as Enquiry without creating patient record" style="font-size:13px;padding:9px 16px;font-weight:600;">
-              Save as Enquiry
-            </button>
             <button type="button" class="primary" data-action="reg-submit-patient" data-book="false" style="font-size:13px;padding:9px 20px;font-weight:600;">
               Register Patient
             </button>
