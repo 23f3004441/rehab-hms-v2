@@ -3571,13 +3571,21 @@ button.danger-solid:hover {
     visibility: hidden;
   }
   .printable-card-area,
-  .printable-card-area * {
+  .printable-card-area *,
+  #printable-id-card,
+  #printable-id-card *,
+  #printable-reg-form,
+  #printable-reg-form * {
     visibility: visible;
   }
-  .printable-card-area {
+  .printable-card-area,
+  #printable-id-card,
+  #printable-reg-form {
     position: absolute;
     left: 20px;
     top: 20px;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 }
 

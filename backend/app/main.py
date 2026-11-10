@@ -85,6 +85,9 @@ def create_app(engine=None):
     # -------------------------------------------------------------------------
     app.include_router(api_router)
 
+    from .api.routes.patient_qr import verify_patient_view
+    app.get("/verify/{patient_id}", include_in_schema=False)(verify_patient_view)
+
     # -------------------------------------------------------------------------
     # Web UI (plain HTML/JS/CSS served from /frontend)
     # -------------------------------------------------------------------------
