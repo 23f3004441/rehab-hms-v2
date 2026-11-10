@@ -2156,6 +2156,10 @@ function renderPatientDirRow(r) {
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M9 14l2 2 4-4"/></svg>
                 New Assessment
               </button>
+              <button type="button" class="dir-kebab-item" data-action="open-patient-idcard-modal" data-patient="${esc(r.id)}">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+                ID Card & QR
+              </button>
               <button type="button" class="dir-kebab-item" data-action="open-create-invoice" data-patient="${esc(r.id)}">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
                 Create Invoice
@@ -2456,11 +2460,9 @@ function viewRegistrationSuccess(p) {
                 <div style="font-size:13px;font-weight:600;">+91 ${esc(p.phone)}</div>
                 <div style="font-size:10.5px;color:#94a3b8;margin-top:4px;">Emergency: ${esc(pData.emergency_phone || pData.caregiver_phone || 'None')}</div>
               </div>
-              <!-- QR Code Pattern Graphic -->
-              <div style="width:58px;height:58px;background:#fff;border-radius:6px;padding:4px;display:flex;align-items:center;justify-content:center;" title="Scan for Patient Profile Verification">
-                <svg width="50" height="50" viewBox="0 0 100 100" fill="#0f172a">
-                  <path d="M0,0 h30 v30 h-30 z M10,10 h10 v10 h-10 z M70,0 h30 v30 h-30 z M80,10 h10 v10 h-10 z M0,70 h30 v30 h-30 z M10,80 h10 v10 h-10 z M40,10 h10 v10 h-10 z M40,40 h20 v20 h-20 z M70,40 h10 v10 h-10 z M10,40 h10 v20 h-10 z M40,70 h10 v20 h-10 z M70,70 h20 v10 h-20 z M80,90 h20 v10 h-20 z M60,90 h10 v10 h-10 z"/>
-                </svg>
+              <!-- Scannable Patient QR Code -->
+              <div style="width:64px;height:64px;background:#fff;border-radius:6px;padding:3px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.25);cursor:pointer;" title="Click to view & test scannable QR Code" data-action="open-patient-idcard-modal" data-patient="${esc(p.id)}">
+                <img src="/api/patients/${esc(p.id)}/qr" alt="Patient QR Code" style="width:100%;height:100%;object-fit:contain;display:block;" />
               </div>
             </div>
           </div>
@@ -3646,6 +3648,9 @@ function viewPatientProfile() {
 
         <!-- Action Buttons -->
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button type="button" class="light" data-action="open-patient-idcard-modal" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:8px 14px;border-radius:6px;font-weight:600;display:inline-flex;align-items:center;gap:6px;" title="View & Print ID Card with Scannable QR Code">
+            🪪 ID Card & QR
+          </button>
           <button type="button" class="primary" data-action="book" data-value="${esc(p.id)}" style="font-size:12.5px;padding:8px 14px;border-radius:6px;">
             + Book Appointment
           </button>
@@ -9431,6 +9436,95 @@ document.addEventListener('click', async e => {
       regSuccessPatient = null;
       page = 'Profile and Contacts';
       render();
+    }
+    else if (a === 'open-patient-idcard-modal' || a === 'open-patient-qr-modal') {
+      const pid = b.dataset.patient || v || selected;
+      const p = (s?.patients || []).find(pt => pt.id === pid) || (typeof patient === 'function' ? patient(pid) : null) || regSuccessPatient;
+      if (!p) {
+        toast('Patient record not found.', 'error');
+        return;
+      }
+      const pData = p.data || {};
+      const displayId = pData.patient_id || p.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase());
+      const inits = (p.name || 'P').split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase();
+      const info = typeof getCareSettingInfo === 'function' ? getCareSettingInfo(p) : { setting: 'Outpatient' };
+      const emgPhone = pData.emergency_phone || pData.caregiver_phone || p.phone;
+      const verifyUrl = `${window.location.origin}/verify/${p.id}`;
+
+      modal('Patient Digital ID Card & Scannable QR', `
+        <div style="max-width:440px;margin:0 auto;text-align:center;">
+          <!-- PVC ID Card Container -->
+          <div id="printable-id-card" style="background:linear-gradient(135deg, #0f172a 0%, #1e293b 100%);color:#fff;border-radius:14px;padding:22px;text-align:left;box-shadow:0 10px 25px rgba(15,23,42,0.25);position:relative;overflow:hidden;border:1px solid rgba(255,255,255,0.12);margin-bottom:14px;">
+            <div style="position:absolute;top:-40px;right:-40px;width:120px;height:120px;border-radius:50%;background:rgba(13,148,136,0.15);pointer-events:none;"></div>
+            
+            <!-- Header Brand -->
+            <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(255,255,255,0.15);padding-bottom:10px;margin-bottom:14px;">
+              <div style="display:flex;align-items:center;gap:10px;">
+                <img src="/assets/hospai-cross.svg" style="width:26px;height:26px;" alt="Logo">
+                <div>
+                  <div style="font-size:12.5px;font-weight:700;letter-spacing:-0.2px;color:#fff;">Restore Physiotherapy & Rehab</div>
+                  <div style="font-size:10px;color:#94a3b8;">Official Patient Identification</div>
+                </div>
+              </div>
+              <span style="font-size:10.5px;font-weight:700;background:#0d9488;color:#fff;padding:2px 8px;border-radius:12px;">ACTIVE</span>
+            </div>
+
+            <!-- Patient Main Body -->
+            <div style="display:flex;gap:14px;align-items:center;margin-bottom:16px;">
+              <div style="width:58px;height:58px;border-radius:50%;background:linear-gradient(135deg, #0f766e, #0d9488);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;border:2px solid rgba(255,255,255,0.3);flex-shrink:0;">
+                ${esc(inits)}
+              </div>
+              <div>
+                <h3 style="margin:0 0 2px;font-size:16px;color:#fff;font-weight:700;">${esc(p.name)}</h3>
+                <div style="font-size:12.5px;color:#5eead4;font-family:monospace;font-weight:700;">${esc(displayId)}</div>
+                <div style="font-size:11.5px;color:#cbd5e1;margin-top:2px;">
+                  ${pData.age ? `${pData.age} Yrs` : ''} • ${esc(pData.sex || p.gender || '')} • Blood: <strong style="color:#f87171;">${esc(pData.blood_group || p.blood_group || 'O+')}</strong>
+                </div>
+              </div>
+            </div>
+
+            <!-- Footer Details & QR Code -->
+            <div style="display:flex;justify-content:space-between;align-items:flex-end;border-top:1px solid rgba(255,255,255,0.15);padding-top:12px;">
+              <div style="font-size:11px;color:#cbd5e1;line-height:1.5;">
+                <div><span style="color:#94a3b8;">Primary:</span> +91 ${esc(p.phone)}</div>
+                <div><span style="color:#94a3b8;">Emergency:</span> +91 ${esc(emgPhone)}</div>
+                <div style="color:#5eead4;margin-top:2px;font-weight:600;">Setting: ${esc(info.setting)}</div>
+              </div>
+
+              <!-- Unique Real Scannable QR Code -->
+              <div style="background:#fff;padding:4px;border-radius:8px;box-shadow:0 4px 10px rgba(0,0,0,0.3);text-align:center;">
+                <img src="/api/patients/${esc(p.id)}/qr" alt="Patient QR Code" style="width:72px;height:72px;display:block;" />
+                <div style="font-size:8px;color:#0f172a;font-weight:700;margin-top:2px;">SCAN TO VERIFY</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Helper Explainer & Actions -->
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-bottom:16px;text-align:left;">
+            <div style="font-size:12px;font-weight:600;color:#0f172a;display:flex;align-items:center;gap:6px;">
+              <span>📱 Scan with any smartphone camera:</span>
+            </div>
+            <p style="font-size:11.5px;color:#64748b;margin:4px 0 8px;">
+              Scanning this QR code immediately opens this patient's verified medical identity, emergency contacts, diagnosis, and allergy precautions.
+            </p>
+            <div style="display:flex;justify-content:space-between;align-items:center;background:#fff;padding:6px 10px;border-radius:6px;border:1px solid #cbd5e1;font-size:11.5px;">
+              <span style="color:#0f766e;font-family:monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:240px;">${verifyUrl}</span>
+              <a href="${verifyUrl}" target="_blank" style="color:#0d9488;font-weight:700;text-decoration:none;display:inline-flex;align-items:center;gap:3px;flex-shrink:0;">
+                Test Link ↗
+              </a>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:10px;">
+            <button type="button" class="primary" onclick="window.print()" style="flex:1;justify-content:center;gap:6px;">
+              🖨️ Print ID Card
+            </button>
+            <a href="/api/patients/${esc(p.id)}/qr" download="QR-${esc(displayId)}.svg" class="light btn-action-link" style="flex:1;justify-content:center;gap:6px;text-decoration:none;display:inline-flex;align-items:center;padding:8px 14px;border-radius:6px;font-size:13px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-weight:600;">
+              ⬇️ Download QR
+            </a>
+          </div>
+        </div>
+      `, '', {}, '', '');
     }
     else if (a === 'print-id-card' || a === 'print-reg-form') {
       window.print();
