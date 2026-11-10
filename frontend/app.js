@@ -2905,13 +2905,6 @@ async function handleSmartDocumentExtract(inputData, isText = false) {
     render();
   }
 }
-  } catch (err) {
-    console.error('Smart Document Extraction failed:', err);
-    toast('Document extraction error: ' + err.message, 'error');
-    isExtractingDoc = false;
-    render();
-  }
-}
 
 function viewNewRegistration() {
   if (regSuccessPatient) {
@@ -3061,13 +3054,6 @@ function viewNewRegistration() {
               <div style="display:flex;align-items:center;gap:8px;">
                 <span style="font-size:16px;">✓</span>
                 <span><strong>Document Intake:</strong> ${esc(regExtractedSummary)}</span>
-              </div>
-              <button type="button" class="light small" data-action="clear-extracted-badge" style="font-size:11px;padding:2px 8px;color:#065f46;">Dismiss</button>
-            </div>
-          ` : ''}
-              <div style="display:flex;align-items:center;gap:8px;">
-                <span style="font-size:16px;">✓</span>
-                <span><strong>Auto-Fill Complete:</strong> ${esc(regExtractedSummary)}</span>
               </div>
               <button type="button" class="light small" data-action="clear-extracted-badge" style="font-size:11px;padding:2px 8px;color:#065f46;">Dismiss</button>
             </div>
