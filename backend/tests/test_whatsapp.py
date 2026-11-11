@@ -373,3 +373,63 @@ def test_registration_never_manufactures_consent(env):
     with factory(app.state.engine)() as db:
         d = db.get(Patient, r.json()['id']).data
     assert d['privacy_consent'] is False and 'consent_records' not in d and 'treatment_consent' not in d
+
+
+# ------------------------------------------------------------------ registration: no opt-in, no auto-send,
+# explicit-only assessment booking through the normal scheduling checks
+def _rows(app, model, **flt):
+    from sqlalchemy import select
+    with factory(app.state.engine)() as db:
+        q = select(model)
+        for k, v in flt.items():
+            q = q.where(getattr(model, k) == v)
+        return list(db.scalars(q))
+
+
+def test_registration_ignores_whatsapp_opt_in_and_never_queues(env):
+    from app.models import MessagingPermission
+    app, _ = env
+    _, _, pid = register(app, whatsapp_opt_in=True, book_assessment=True, assessment_date=tomorrow(),
+                         assessment_time='11:00', assessment_therapist='therapist', assessment_room='Therapy 2')
+    assert _rows(app, MessagingPermission, patient=pid) == []      # no permission manufactured
+    assert _rows(app, Notification, patient=pid) == []             # nothing queued without staff review
+
+
+def test_registration_booking_requires_every_explicit_choice(env):
+    from app.models import Appointment
+    app, _ = env
+    rc, rcsrf = make_client(app, 'reception')
+    base = {'name': 'Ravi Teja', 'age': 33, 'phone': '9876500401', 'sex': 'Male', 'concern': 'Knee pain',
+            'referral_source': 'Self / Walk-in', 'privacy_consent': True,
+            'preferred_time': 'Morning', 'preferred_therapist': 'therapist', 'book_assessment': True}
+    r = action(rc, rcsrf, 'patient', base)                         # preferences only: must not become a booking
+    assert r.status_code == 422 and 'select the date, time, therapist, room' in r.text
+    r = action(rc, rcsrf, 'patient', {**base, 'assessment_date': tomorrow(), 'assessment_time': 'Morning',
+                                      'assessment_therapist': 'therapist', 'assessment_room': 'Therapy 1'})
+    assert r.status_code == 422 and 'assessment_time' in r.text      # a part of day is not a clock time
+    assert _rows(app, Patient, phone='9876500401') == []           # rejected registrations leave nothing behind
+
+
+def test_registration_booking_uses_explicit_values_and_clash_checks(env):
+    from app.models import Appointment
+    app, _ = env
+    _, _, pid = register(app, preferred_time='Evening', book_assessment=True, assessment_date=tomorrow(),
+                         assessment_time='11:00', assessment_therapist='therapist', assessment_room='Therapy 2')
+    (appt,) = _rows(app, Appointment, patient=pid)
+    assert (appt.purpose, appt.time, appt.therapist, appt.room, appt.status) == \
+        ('Initial assessment', '11:00', 'therapist', 'Therapy 2', 'Scheduled')
+    rc, rcsrf = make_client(app, 'reception')
+    r = action(rc, rcsrf, 'patient', {'name': 'Second Patient', 'age': 40, 'phone': '9876500402', 'sex': 'Female',
+                                      'concern': 'Back pain', 'referral_source': 'Self / Walk-in', 'privacy_consent': True,
+                                      'book_assessment': True, 'assessment_date': tomorrow(), 'assessment_time': '11:15',
+                                      'assessment_therapist': 'therapist', 'assessment_room': 'Therapy 1'})
+    assert r.status_code == 409 and 'overlapping' in r.text        # same therapist, overlapping slot
+    assert _rows(app, Patient, phone='9876500402') == []           # whole registration rolled back
+    assert preview(rc, pid)['template_key'] == 'assessment_full'   # message reflects the real booking
+
+
+def test_registration_without_booking_creates_no_appointment(env):
+    from app.models import Appointment
+    app, _ = env
+    _, _, pid = register(app, preferred_time='Morning', preferred_therapist='therapist', preferred_date=tomorrow())
+    assert _rows(app, Appointment, patient=pid) == []

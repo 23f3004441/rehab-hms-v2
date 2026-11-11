@@ -381,8 +381,6 @@ function syncRegDraftFromDOM() {
   // patient profile; registration only records the privacy-notice acknowledgement.
   const privConsent = document.getElementById('reg-priv-consent');
   if (privConsent) regDraft.privacy_consent = privConsent.checked;
-  const waOptIn = document.getElementById('reg-wa-optin');
-  if (waOptIn) regDraft.whatsapp_opt_in = waOptIn.checked;
   const bookAsmt = document.getElementById('reg-book-assessment');
   if (bookAsmt) regDraft.book_assessment = bookAsmt.checked;
   const dobUnknown = document.getElementById('reg-dob-unknown');
@@ -3179,14 +3177,13 @@ function getDefaultRegDraft() {
     payment_reference: '',
     concern: '',
     preferred_date: C.today(),
-    preferred_time: '10:00',
+    preferred_time: '',
     preferred_therapist: '',
-    book_assessment: true,
-    assessment_date: C.today(),
-    assessment_time: '10:00',
+    book_assessment: false,
+    assessment_date: '',
+    assessment_time: '',
     assessment_therapist: '',
-    assessment_room: 'Therapy 1',
-    whatsapp_opt_in: true,
+    assessment_room: '',
     documents: [],
     privacy_consent: false,
     signature_image: '',
@@ -3396,7 +3393,7 @@ function viewRegistrationSuccess(p) {
 
   // Still to do
   const asmtAppt = (s?.appointments || []).find(a => a.patient === p.id && a.purpose === 'Initial assessment' && ['Scheduled', 'Booked'].includes(a.status));
-  const hasBookedAssessment = successAssessmentBooked || !!asmtAppt || (s?.appointments || []).some(ap => ap.patient === p.id);
+  const hasBookedAssessment = !!asmtAppt;
   const todos = [
     { text: 'Initial assessment slot confirmed', done: hasBookedAssessment },
     { text: 'Treatment consent (recorded at initial assessment)', done: hasTreatmentConsentFE(pData) },
@@ -3404,58 +3401,9 @@ function viewRegistrationSuccess(p) {
     { text: 'Insurance Pre-authorization', done: pData.payer_type !== 'Insurance' }
   ];
 
-  const clinicName = s?.settings?.name || 'Restore Physiotherapy & Rehab Centre';
-  const clinicPhone = s?.settings?.phone || '080-41234567';
-  const asmtDate = asmtAppt?.date || pData.assessment_date || pData.preferred_date || C.today();
-  const asmtTime = asmtAppt?.time || pData.assessment_time || '10:00';
-  const asmtTherapistId = asmtAppt?.therapist || pData.assessment_therapist || pData.preferred_therapist;
-  const asmtTherapistName = asmtTherapistId ? (therapistList.find(t => t.id === asmtTherapistId)?.name || asmtTherapistId) : preferredTherapistName;
-  const asmtRoom = asmtAppt?.room || pData.assessment_room || 'Therapy 1';
-
-  let formattedDate = asmtDate;
-  try {
-    const parts = asmtDate.split('-');
-    if (parts.length === 3) {
-      const mNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-      formattedDate = `${parseInt(parts[2], 10)} ${mNames[parseInt(parts[1], 10) - 1]} ${parts[0]}`;
-    }
-  } catch (_) {}
-
-  let formattedTime = asmtTime;
-  try {
-    const parts = asmtTime.split(':');
-    if (parts.length >= 2) {
-      const h = parseInt(parts[0], 10);
-      const ampm = h >= 12 ? 'PM' : 'AM';
-      const h12 = h % 12 || 12;
-      formattedTime = `${h12}:${parts[1]} ${ampm}`;
-    }
-  } catch (_) {}
-
-  const waMessageText = hasBookedAssessment ?
-`Hello ${p.name},
-Your registration at ${clinicName} is complete.
-
-Patient ID: ${patientCode}
-Assessment: ${formattedDate} at ${formattedTime}
-Therapist: ${asmtTherapistName}
-Room: ${asmtRoom}
-
-Please be ready for your assessment at the scheduled time.
-For assistance, contact ${clinicPhone}.`
-:
-`Hello ${p.name},
-Your registration at ${clinicName} is complete.
-
-Patient ID: ${patientCode}
-Registered on: ${formattedDate}
-
-Your assessment appointment has not yet been confirmed.
-For assistance, contact ${clinicPhone}.`;
-
-  const cleanPhone = (p.phone || '').replace(/\D/g, '');
-  const e164Phone = cleanPhone.startsWith('91') && cleanPhone.length === 12 ? cleanPhone : ('91' + cleanPhone.slice(-10));
-  const waUrl = `https://wa.me/${e164Phone}?text=${encodeURIComponent(waMessageText)}`;
+  // Booked initial assessment, exactly as saved (nothing inferred from preferences).
+  const asmtTherapistName = asmtAppt ? (therapistList.find(t => t.id === asmtAppt.therapist)?.name || '') : '';
+  const asmtWhen = asmtAppt ? `${fmtDateShort(asmtAppt.date)} at ${fmtTime12(asmtAppt.time)}` : '';
   const lastWaNotif = waLastFor(p.id);
   const waPerm = waCurrentPermission(p.id, 'patient', p.phone);
 
@@ -3477,11 +3425,8 @@ For assistance, contact ${clinicPhone}.`;
           <button type="button" class="primary" data-action="success-start-assessment" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 18px;font-weight:700;background:#168F88;color:#FFFFFF;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(22,143,136,0.3);">
             ▶ Start Initial Assessment →
           </button>
-          <a href="${waUrl}" target="_blank" rel="noopener" class="button light" style="font-size:12.5px;padding:7px 14px;background:#25D366;color:#ffffff;border:none;border-radius:8px;text-decoration:none;display:inline-flex;align-items:center;gap:6px;font-weight:700;box-shadow:0 2px 6px rgba(37,211,102,0.3);">
-            ${WA_ICON} Open WhatsApp Chat (wa.me)
-          </a>
-          ${canSendWA() ? `<button type="button" class="light wa-action-btn" data-action="wa-open" data-value="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;">Cloud API</button>` : ''}
-          <button type="button" class="light" data-action="success-reset-reg" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;">+ Register Another</button>
+          ${canSendWA() ? `<button type="button" class="light wa-action-btn" data-action="wa-open" data-value="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;">${WA_ICON} Send details on WhatsApp</button>` : ''}
+          <button type="button" class="light" data-action="success-reset-reg"          <button type="button" class="light" data-action="success-reset-reg" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;">+ Register Another</button>
           <button type="button" class="light" data-action="success-open-profile" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;">Full Profile</button>
         </div>
       </div>
@@ -3549,52 +3494,18 @@ For assistance, contact ${clinicPhone}.`;
 
         <!-- Right Column: WhatsApp Notification & First Assessment Booking -->
         <div style="display:flex;flex-direction:column;gap:18px;">
-          <!-- WhatsApp Patient Notification Card -->
-          <div class="card" style="padding:20px;border-left:4px solid #25D366;background:#fff;box-shadow:0 2px 8px rgba(37,211,102,0.12);">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;gap:12px;flex-wrap:wrap;">
-              <div style="display:flex;align-items:center;gap:10px;">
-                <div style="width:36px;height:36px;border-radius:50%;background:#dcfce7;display:flex;align-items:center;justify-content:center;color:#16a34a;font-size:20px;flex-shrink:0;">
-                  💬
+          <!-- WhatsApp confirmation (server-built approved template, reviewed before sending) -->
+          <div class="card" style="padding:18px 20px;border-left:4px solid #16a34a;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+              <div style="min-width:0;">
+                <h3 style="margin:0 0 4px;font-size:15px;color:#0f172a;display:flex;align-items:center;gap:8px;">${WA_ICON} WhatsApp confirmation</h3>
+                <div style="font-size:12.5px;color:#64748b;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                  <span>Permission: <span class="wa-chip ${waPermissionText(waPerm).cls}">${esc(waPermissionText(waPerm).label)}</span></span>
+                  <span>Status: ${lastWaNotif ? `${waStatusChip(lastWaNotif.status)} <span>${esc(waFmt(lastWaNotif.status_updated_at || lastWaNotif.created_at))}</span>` : waStatusChip('')}</span>
                 </div>
-                <div>
-                  <h3 style="margin:0 0 2px;font-size:15.5px;color:#0f172a;">WhatsApp Confirmation Message</h3>
-                  <div style="font-size:12.5px;color:#64748b;">
-                    Recipient: <strong>+91 ${esc(p.phone)}</strong> (${esc(p.name)})
-                    ${waPerm && waPerm.status === 'granted' ? '• <span style="color:#16a34a;font-weight:600;">✓ Opted In</span>' : ''}
-                  </div>
-                </div>
+                <div style="font-size:12px;color:#64748b;margin-top:6px;">${hasBookedAssessment ? 'The message will include the booked assessment.' : 'No assessment is booked yet, so the message will say the assessment is not yet confirmed.'} You review the exact message before it is sent.</div>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;">
-                ${lastWaNotif ? waStatusChip(lastWaNotif.status) : '<span class="wa-chip wa-st-ok">Ready to Send</span>'}
-                ${canSendWA() ? `
-                  <button type="button" class="light wa-action-btn" data-action="wa-open" data-value="${esc(p.id)}" style="font-size:12px;padding:5px 10px;">
-                    Cloud API
-                  </button>
-                ` : ''}
-              </div>
-            </div>
-
-            <!-- WhatsApp Speech Bubble Preview -->
-            <div style="background:#e7f8ef;border:1px solid #bbf7d0;border-radius:10px;padding:14px 16px;margin-bottom:14px;position:relative;">
-              <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13.5px;line-height:1.55;color:#111827;white-space:pre-wrap;">${esc(waMessageText)}</div>
-              <div style="text-align:right;margin-top:6px;font-size:11px;color:#16a34a;font-weight:600;">
-                ✓✓ Ready for Patient
-              </div>
-            </div>
-
-            <!-- Actions row -->
-            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-              <a href="${waUrl}" target="_blank" rel="noopener" class="button primary" style="background:#25D366;color:#fff;border:none;border-radius:8px;padding:8px 16px;font-size:13px;font-weight:700;display:inline-flex;align-items:center;gap:6px;text-decoration:none;box-shadow:0 2px 6px rgba(37,211,102,0.3);">
-                ${WA_ICON} Send via WhatsApp Web / App →
-              </a>
-              <button type="button" class="light" data-action="wa-copy-msg" data-text="${esc(waMessageText)}" style="font-size:12.5px;padding:8px 14px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
-                📋 Copy Message
-              </button>
-              ${lastWaNotif && lastWaNotif.status === 'Queued' ? `
-                <span style="font-size:12px;color:#0f766e;background:#ccfbf1;padding:6px 10px;border-radius:6px;font-weight:600;">
-                  ⏱️ Queued for automated server dispatch
-                </span>
-              ` : ''}
+              ${canSendWA() ? `<button type="button" class="primary wa-action-btn" data-action="wa-open" data-value="${esc(p.id)}" style="font-size:13px;padding:8px 16px;">Send details on WhatsApp</button>` : ''}
             </div>
           </div>
 
@@ -3603,19 +3514,25 @@ For assistance, contact ${clinicPhone}.`;
             <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
               <div>
                 <h3 style="margin:0 0 4px;font-size:16px;">Book the First Clinical Assessment</h3>
-                <p style="margin:0;font-size:13px;color:#64748b;">Schedule an initial evaluation slot based on the patient's preferred date and clinician.</p>
+                <p style="margin:0;font-size:13px;color:#64748b;">${hasBookedAssessment ? 'Initial assessment booked.' : 'Not booked yet. Preferences below are not a confirmed appointment.'}</p>
               </div>
               <span class="badge" style="background:#ccfbf1;color:#0f766e;font-weight:600;">Step 1 of 8</span>
             </div>
 
+            ${hasBookedAssessment ? `
+            <div style="background:#ecfdf5;padding:14px;border-radius:8px;border:1px solid #a7f3d0;margin-bottom:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;">
+              <div><span style="font-size:11px;color:#047857;text-transform:uppercase;font-weight:600;">Date &amp; time</span><div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(asmtWhen)}</div></div>
+              <div><span style="font-size:11px;color:#047857;text-transform:uppercase;font-weight:600;">Physiotherapist</span><div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(asmtTherapistName || '—')}</div></div>
+              <div><span style="font-size:11px;color:#047857;text-transform:uppercase;font-weight:600;">Room</span><div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(asmtAppt.room || '—')}</div></div>
+            </div>` : `
             <div style="background:#f8fafc;padding:14px;border-radius:8px;border:1px solid #e2e8f0;margin-bottom:16px;display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
               <div>
                 <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Preferred Date</span>
-                <div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(pData.preferred_date || C.today())}</div>
+                <div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(pData.preferred_date || 'Not specified')}</div>
               </div>
               <div>
                 <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Preferred Slot</span>
-                <div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(pData.preferred_time || 'Morning')} (09:00 AM - 01:00 PM)</div>
+                <div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(pData.preferred_time || 'Not specified')}</div>
               </div>
               <div>
                 <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Preferred Clinician</span>
@@ -3623,14 +3540,14 @@ For assistance, contact ${clinicPhone}.`;
               </div>
             </div>
 
-            <div style="font-size:12.5px;font-weight:600;color:#334155;margin-bottom:8px;">Suggested Available Evaluation Slots:</div>
+            <div style="font-size:12.5px;font-weight:600;color:#334155;margin-bottom:8px;">Suggested slots (you confirm therapist and room when booking):</div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
               ${evalSlots.map(sl => `
                 <button type="button" class="cond-chip ${sl.id === activeSlotId ? 'active' : ''}" data-action="success-select-slot" data-slot="${sl.id}" style="font-size:13px;padding:8px 14px;cursor:pointer;border-radius:20px;">
                   ${esc(sl.label)}
                 </button>
               `).join('')}
-            </div>
+            </div>`}
 
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
               <button type="button" class="primary" data-action="success-start-assessment" data-patient="${esc(p.id)}" style="font-size:13.5px;padding:9px 20px;font-weight:700;background:#168F88;color:#FFFFFF;border:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(22,143,136,0.3);">
@@ -3638,7 +3555,7 @@ For assistance, contact ${clinicPhone}.`;
               </button>
               ${hasBookedAssessment ? `
                 <button type="button" class="btn-outline-primary" data-action="success-open-scheduling" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;font-weight:600;border:1.5px solid #10b981;color:#047857;background:#ecfdf5;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
-                  ✓ Slot Confirmed (${esc(activeSlot.timeDisplay)}) • View Calendar
+                  ✓ Booked (${esc(asmtWhen)}) • View Calendar
                 </button>
               ` : `
                 <button type="button" class="btn-outline-primary" data-action="success-confirm-assessment" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;font-weight:600;border:1.5px solid #168F88;color:#168F88;background:#fff;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
@@ -4570,31 +4487,33 @@ function viewNewRegistration() {
                 </div>
               </div>
 
-              <!-- Initial Assessment Booking & WhatsApp Integration -->
+              <!-- Optional initial assessment booking (explicit staff choice only) -->
               <div style="background:#f8fafc;padding:16px;border-radius:10px;border:1px solid #cbd5e1;margin-bottom:18px;">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;flex-wrap:wrap;">
                   <div style="display:flex;align-items:center;gap:8px;">
                     <span style="font-size:16px;">📅</span>
-                    <strong style="font-size:14px;color:#0f172a;">Initial Clinical Assessment Slot</strong>
+                    <strong style="font-size:14px;color:#0f172a;">Initial assessment</strong>
+                    <span style="font-size:12px;color:#64748b;">optional — book now or later from Scheduling</span>
                   </div>
                   <label style="font-size:12.5px;color:#0f766e;cursor:pointer;display:inline-flex;align-items:center;gap:6px;background:#ccfbf1;padding:5px 12px;border-radius:6px;font-weight:600;border:1px solid #99f6e4;">
-                    <input type="checkbox" id="reg-book-assessment" name="book_assessment" ${d.book_assessment !== false ? 'checked' : ''} style="margin:0;accent-color:#0f766e;">
-                    <span>Confirm & Book Assessment Appointment</span>
+                    <input type="checkbox" id="reg-book-assessment" name="book_assessment" ${d.book_assessment === true ? 'checked' : ''} style="margin:0;accent-color:#0f766e;">
+                    <span>Book the initial assessment now</span>
                   </label>
                 </div>
 
-                <div id="reg-assessment-fields" style="display:grid;grid-template-columns:repeat(4, 1fr);gap:12px;margin-bottom:14px;">
+                <div id="reg-assessment-fields" style="display:${d.book_assessment === true ? 'grid' : 'none'};grid-template-columns:repeat(auto-fit, minmax(170px, 1fr));gap:12px;margin-bottom:14px;">
                   <div>
                     <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Assessment Date *</label>
-                    <input type="date" id="reg-asmt-date" name="assessment_date" value="${esc(d.assessment_date || d.preferred_date || C.today())}" min="${C.today()}" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;">
+                    <input type="date" id="reg-asmt-date" name="assessment_date" value="${esc(d.assessment_date || '')}" min="${C.today()}" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;">
                   </div>
                   <div>
                     <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Appointment Time *</label>
                     <select id="reg-asmt-time" name="assessment_time" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;">
+                      <option value="" ${!d.assessment_time ? 'selected' : ''}>-- Select time --</option>
                       ${[
                         { v: '09:00', l: '09:00 AM' },
                         { v: '09:30', l: '09:30 AM' },
-                        { v: '10:00', l: '10:00 AM (Recommended)' },
+                        { v: '10:00', l: '10:00 AM' },
                         { v: '10:30', l: '10:30 AM' },
                         { v: '11:00', l: '11:00 AM' },
                         { v: '11:30', l: '11:30 AM' },
@@ -4607,20 +4526,21 @@ function viewNewRegistration() {
                         { v: '16:30', l: '04:30 PM' },
                         { v: '17:00', l: '05:00 PM' },
                         { v: '17:30', l: '05:30 PM' }
-                      ].map(t => `<option value="${t.v}" ${(d.assessment_time || d.preferred_time || '10:00') === t.v ? 'selected' : ''}>${t.l}</option>`).join('')}
+                      ].map(t => `<option value="${t.v}" ${d.assessment_time === t.v ? 'selected' : ''}>${t.l}</option>`).join('')}
                     </select>
                   </div>
                   <div>
                     <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Assigned Physiotherapist *</label>
                     <select id="reg-asmt-therapist" name="assessment_therapist" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;">
-                      <option value="" ${!(d.assessment_therapist || d.preferred_therapist) ? 'selected' : ''}>-- Any Available Specialist --</option>
-                      ${therapists.map(t => `<option value="${t.id}" ${(d.assessment_therapist || d.preferred_therapist) === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
+                      <option value="" ${!d.assessment_therapist ? 'selected' : ''}>-- Select physiotherapist --</option>
+                      ${therapists.map(t => `<option value="${t.id}" ${d.assessment_therapist === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
                     </select>
                   </div>
                   <div>
-                    <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Consultation Room *</label>
+                    <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Treatment Room *</label>
                     <select id="reg-asmt-room" name="assessment_room" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;">
-                      <option value="Therapy 1" ${(d.assessment_room || 'Therapy 1') === 'Therapy 1' ? 'selected' : ''}>Therapy 1</option>
+                      <option value="" ${!d.assessment_room ? 'selected' : ''}>-- Select room --</option>
+                      <option value="Therapy 1" ${d.assessment_room === 'Therapy 1' ? 'selected' : ''}>Therapy 1</option>
                       <option value="Therapy 2" ${d.assessment_room === 'Therapy 2' ? 'selected' : ''}>Therapy 2</option>
                       <option value="Neuro gym" ${d.assessment_room === 'Neuro gym' ? 'selected' : ''}>Neuro Gym</option>
                       <option value="Bedside" ${d.assessment_room === 'Bedside' ? 'selected' : ''}>Bedside</option>
@@ -4629,19 +4549,8 @@ function viewNewRegistration() {
                   </div>
                 </div>
 
-                <!-- WhatsApp Messaging Integration Card -->
-                <div style="background:#f0fdf4;padding:12px 14px;border-radius:8px;border:1.5px solid #86efac;display:flex;align-items:flex-start;gap:12px;">
-                  <div style="font-size:22px;line-height:1;color:#16a34a;margin-top:2px;">💬</div>
-                  <div style="flex:1;">
-                    <label style="font-size:13px;font-weight:700;color:#166534;cursor:pointer;display:flex;align-items:center;gap:8px;margin-bottom:4px;">
-                      <input type="checkbox" id="reg-wa-optin" name="whatsapp_opt_in" ${d.whatsapp_opt_in !== false ? 'checked' : ''} style="margin:0;accent-color:#16a34a;">
-                      <span>Send WhatsApp Registration & Assessment Confirmation</span>
-                    </label>
-                    <div style="font-size:12px;color:#15803d;line-height:1.4;">
-                      Sends official WhatsApp message to patient mobile with registration ID, confirmed assessment date, time, therapist, room, and "be ready for your assessment" instructions.
-                    </div>
-                  </div>
-                  <span class="badge" style="background:#dcfce7;color:#166534;font-weight:600;font-size:11px;padding:3px 8px;border-radius:12px;white-space:nowrap;">WhatsApp Integrated</span>
+                <div style="font-size:12px;color:#64748b;display:flex;align-items:center;gap:6px;">
+                  ${WA_ICON}<span>WhatsApp confirmation: after registering, use <strong>Send details on WhatsApp</strong> to review and send. Messaging permission is recorded in the patient profile.</span>
                 </div>
               </div>
 
@@ -10963,6 +10872,26 @@ document.addEventListener('click', async e => {
         return;
       }
 
+      // "Register & Book Assessment" books in the same step, so staff must pick the slot here.
+      if (isBooking && !regDraft.book_assessment) {
+        regDraft.book_assessment = true;
+        const cb = document.getElementById('reg-book-assessment');
+        if (cb) cb.checked = true;
+        const fields = document.getElementById('reg-assessment-fields');
+        if (fields) fields.style.display = 'grid';
+      }
+      if (regDraft.book_assessment) {
+        const need = [['assessment_date', 'reg-asmt-date', 'date'], ['assessment_time', 'reg-asmt-time', 'time'],
+                      ['assessment_therapist', 'reg-asmt-therapist', 'physiotherapist'], ['assessment_room', 'reg-asmt-room', 'room']]
+          .filter(([k]) => !String(regDraft[k] || '').trim());
+        if (need.length) {
+          toast('To book the initial assessment, select the ' + need.map(n => n[2]).join(', ') + '.', 'error');
+          const el = document.getElementById(need[0][1]);
+          if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus(); }
+          return;
+        }
+      }
+
       const val = getRegValidationState(regDraft);
       if (!val.isSubmittable) {
         toast('Please complete all required fields: ' + val.missing[0], 'error');
@@ -10994,20 +10923,23 @@ document.addEventListener('click', async e => {
         age: parseInt(regDraft.age, 10) || 0,
         registration_fee: parseFloat(regDraft.registration_fee) || 0,
         confirm_duplicate: dupOverride,
-        book_assessment: regDraft.book_assessment !== false,
-        assessment_date: regDraft.assessment_date || regDraft.preferred_date || C.today(),
-        assessment_time: regDraft.assessment_time || regDraft.preferred_time || '10:00',
-        assessment_therapist: regDraft.assessment_therapist || regDraft.preferred_therapist || '',
-        assessment_room: regDraft.assessment_room || 'Therapy 1',
-        whatsapp_opt_in: regDraft.whatsapp_opt_in !== false
+        book_assessment: regDraft.book_assessment === true,
+        assessment_date: regDraft.book_assessment === true ? (regDraft.assessment_date || null) : null,
+        assessment_time: regDraft.book_assessment === true ? (regDraft.assessment_time || '') : '',
+        assessment_therapist: regDraft.book_assessment === true ? (regDraft.assessment_therapist || '') : '',
+        assessment_room: regDraft.book_assessment === true ? (regDraft.assessment_room || '') : ''
       };
+      delete payload.whatsapp_opt_in;   // WhatsApp permission is never recorded at registration
+      // preferred_time is a part of day (Morning / Afternoon / Evening); a clock time such as
+      // '10:00' (older saved drafts) belongs in assessment_time and is rejected by the server.
+      if (!['Morning', 'Afternoon', 'Evening'].includes(payload.preferred_time)) payload.preferred_time = '';
       // Stale drafts from the earlier form may still carry these; they are not registration fields.
       delete payload.treatment_consent;
       delete payload.reminders_opt_in;
 
       try {
         const resp = await transact('patient', payload);
-        toast(`Patient ${payload.name} registered successfully!`);
+        toast(payload.book_assessment ? `Patient ${payload.name} registered and initial assessment booked.` : `Patient ${payload.name} registered successfully!`);
         regDraft = getDefaultRegDraft();
         localStorage.removeItem('rehab_reg_draft');
         dupOverride = false;
@@ -11015,17 +10947,7 @@ document.addEventListener('click', async e => {
 
         const createdPatient = (s?.patients || []).find(p => (resp && p.id === resp.id) || p.phone === payload.phone) || resp || payload;
 
-        if (isBooking) {
-          selected = createdPatient.id || resp?.id;
-          scheduleDate = payload.preferred_date || C.today();
-          page = 'Scheduling';
-          render();
-          bookDefaults = { purpose: 'Initial assessment', patient: selected };
-          setTimeout(() => {
-            const bkBtn = document.querySelector('[data-action="book"]');
-            if (bkBtn) bkBtn.click();
-          }, 350);
-        } else {
+        {
           regSuccessPatient = createdPatient;
           render();
           window.scrollTo(0, 0);
@@ -16187,17 +16109,6 @@ document.addEventListener('click', async e => {
       document.querySelectorAll('.dir-kebab-menu').forEach(el => { el.style.display = 'none'; });
       await waOpen(b.dataset.value);
     }
-    else if (a === 'wa-copy-msg') {
-      const txt = b.dataset.text || '';
-      if (txt) {
-        try {
-          await navigator.clipboard.writeText(txt);
-          toast('WhatsApp confirmation message copied to clipboard!');
-        } catch (_) {
-          toast('Message ready: check clipboard');
-        }
-      }
-    }
     else if (a === 'wa-recipient' && waDialog) {
       // A caregiver is used only when staff explicitly select them here.
       await waOpen(waDialog.patient, b.dataset.value);
@@ -16292,4 +16203,24 @@ function astConsentFields(patientId, astType, isFinal) {
     }
   }
   return out;
+}
+
+// Registration: the assessment slot fields appear only when staff tick "Book the initial assessment now".
+document.addEventListener('change', e => {
+  if (e.target?.id !== 'reg-book-assessment') return;
+  const fields = document.getElementById('reg-assessment-fields');
+  if (fields) fields.style.display = e.target.checked ? 'grid' : 'none';
+  if (typeof regDraft === 'object' && regDraft) regDraft.book_assessment = e.target.checked;
+});
+
+function fmtDateShort(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+  if (!m) return String(iso || '');
+  return `${parseInt(m[3], 10)} ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][parseInt(m[2], 10) - 1]} ${m[1]}`;
+}
+function fmtTime12(t) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(t || ''));
+  if (!m) return String(t || '');
+  const h = parseInt(m[1], 10);
+  return `${h % 12 || 12}:${m[2]} ${h >= 12 ? 'PM' : 'AM'}`;
 }

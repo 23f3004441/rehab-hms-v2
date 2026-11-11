@@ -145,12 +145,14 @@ class PatientInput(Input):
     preferred_date: date | None = None
     preferred_time: Literal['Morning', 'Afternoon', 'Evening', ''] = ''
     preferred_therapist: str = Field(default='', max_length=100)
-    # Direct Initial Assessment Booking & WhatsApp Notification at Registration
+    # Optional initial-assessment booking at registration: all four values must be chosen by staff.
     book_assessment: bool = False
     assessment_date: date | None = None
-    assessment_time: str = Field(default='', max_length=50)
+    assessment_time: str = Field(default='', max_length=5)
     assessment_therapist: str = Field(default='', max_length=100)
-    assessment_room: str = Field(default='Therapy 1', max_length=100)
+    assessment_room: Literal['', 'Therapy 1', 'Therapy 2', 'Neuro gym', 'Bedside', 'Home visit'] = ''
+    # Accepted only so older cached pages don't fail; ignored. WhatsApp permission is recorded in the
+    # patient profile (Communication preferences) or the WhatsApp dialog, never at registration.
     whatsapp_opt_in: bool = False
     documents: list[dict] = Field(default_factory=list)
     consents: list[dict] = Field(default_factory=list)

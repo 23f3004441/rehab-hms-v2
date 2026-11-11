@@ -761,6 +761,20 @@ def apply_messaging_action(db, action, x, data, actor):
     raise HTTPException(404, 'Unknown action.')
 
 
+import re as _re_mod
+from .schemas import BookInput, ROLES as _ROLES
+_re_time = _re_mod.compile(r'([01]\d|2[0-3]):[0-5]\d')
+BOOK_SETTING = {'Outpatient': 'OPD', 'Day Care': 'OPD', 'Inpatient': 'IPD', 'Home Visit': 'Home'}
+
+
+def _can_book(db, actor) -> bool:
+    """Same rule as the scheduling action: built-in role map, or a custom role with Scheduling → create."""
+    if 'book' in _ROLES.get(actor.role, set()):
+        return True
+    rd = db.get(RoleDefinition, actor.role)
+    return bool(((rd.permissions or {}).get('scheduling') or {}).get('create')) if rd else False
+
+
 def apply(db, action: str, x, actor: User):
     data = x.model_dump(mode='json')
     pid = data.get('patient')
@@ -890,138 +904,29 @@ def apply(db, action: str, x, actor: User):
             if paid_amt > 0:
                 db.add(Payment(id=uid(), patient=entity.id, date=today(), amount=int(round(paid_amt * 100)), method=pay_mode or 'Cash', reference=f'reg:{entity.id}', author=actor.id))
 
-        # WhatsApp Messaging Permission & Initial Assessment Booking
-        wa_opt_in = bool(getattr(x, 'whatsapp_opt_in', False) or data.get('whatsapp_opt_in', False))
-        wa_phone = WA.to_e164(x.phone, WA.config()['country_code'])
-        if wa_phone and wa_opt_in and not is_enq:
-            perm_entry = MessagingPermission(
-                clinic=WA.CLINIC_ID,
-                patient=entity.id,
-                recipient_type='patient',
-                recipient_name=x.name,
-                relationship='Patient',
-                phone=wa_phone,
-                status='granted',
-                source='Patient registration',
-                note='Opted in during registration',
-                recorded_by=actor.id
-            )
-            db.add(perm_entry)
+        # Optional initial-assessment booking at registration. Done only when staff explicitly chose
+        # to book AND selected the date, time, therapist and room. It goes through the normal
+        # scheduling action, so the same therapist / room / patient clash checks apply and a clash
+        # rolls back the whole registration with a clear message. Preferred date, slot and therapist
+        # are never turned into a booking.
+        # WhatsApp: registration never records messaging permission and never sends or queues a
+        # message. Staff record permission in the profile and send from the reviewed preview.
+        if data.get('book_assessment') and not is_enq:
+            require(_can_book(db, actor), 'Your role cannot book appointments.', 403)
+            missing = [label for key, label in (('assessment_date', 'date'), ('assessment_time', 'time'),
+                                                ('assessment_therapist', 'therapist'), ('assessment_room', 'room'))
+                       if not str(data.get(key) or '').strip()]
+            require(not missing, 'To book the initial assessment now, select the ' + ', '.join(missing) + '.', 422)
+            asmt_time = str(data['assessment_time']).strip()
+            require(_re_time.fullmatch(asmt_time) is not None, 'Select a valid assessment time.', 422)
             db.flush()
-
-        # Initial assessment booking
-        book_asmt = bool(getattr(x, 'book_assessment', False) or data.get('book_assessment', False))
-        if book_asmt and not is_enq:
-            asmt_date_val = getattr(x, 'assessment_date', None) or data.get('assessment_date')
-            if not asmt_date_val:
-                asmt_date_val = getattr(x, 'preferred_date', None) or data.get('preferred_date')
-            asmt_date_str = asmt_date_val.isoformat() if isinstance(asmt_date_val, (date, datetime)) else str(asmt_date_val or today())
-
-            asmt_time_val = str(getattr(x, 'assessment_time', '') or data.get('assessment_time') or getattr(x, 'preferred_time', '') or data.get('preferred_time') or '10:00').strip()
-            time_map = {'Morning': '10:00', 'Afternoon': '14:00', 'Evening': '17:00'}
-            final_time = time_map.get(asmt_time_val, asmt_time_val)
-            if not final_time or ':' not in final_time:
-                final_time = '10:00'
-
-            asmt_therapist = (getattr(x, 'assessment_therapist', '') or data.get('assessment_therapist') or getattr(x, 'preferred_therapist', '') or data.get('preferred_therapist') or '').strip()
-            therapist_user = db.get(User, asmt_therapist) if asmt_therapist else None
-            if not therapist_user or not therapist_user.active:
-                therapist_id = db.scalar(select(User.id).where(User.role.in_(['therapist', 'clinical_lead']), User.active == True).limit(1)) or actor.id
-            else:
-                therapist_id = therapist_user.id
-
-            asmt_room = getattr(x, 'assessment_room', '') or data.get('assessment_room') or 'Therapy 1'
-            if asmt_room not in ['Therapy 1', 'Therapy 2', 'Neuro gym', 'Bedside', 'Home visit']:
-                asmt_room = 'Therapy 1'
-
-            # Ensure care plan exists for the initial assessment
-            cp_count = db.scalar(select(func.count(Plan.id))) or 0
-            cp_code = f"CP-{cp_count + 1:04d}"
-            asmt_plan = Plan(
-                patient=entity.id,
-                author=actor.id,
-                plan_code=cp_code,
-                status='Active',
-                diagnosis='Initial Clinical Assessment',
-                care_setting=c_setting,
-                total_sessions=1,
-                sessions_done=0,
-                version=1,
-                approved_by=actor.name if actor.role in {'clinical_lead', 'admin'} else None,
-                data={
-                    'plan_id': cp_code,
-                    'patient_id': entity.id,
-                    'patient_name': x.name,
-                    'setting': c_setting,
-                    'diagnosis': 'Initial Clinical Assessment',
-                    'sessions': 1,
-                    'start_date': asmt_date_str
-                }
-            )
-            db.add(asmt_plan)
-            db.flush()
-
-            asmt_appt = Appointment(
-                patient=entity.id,
-                plan=asmt_plan.id,
-                therapist=therapist_id,
-                date=asmt_date_str,
-                time=final_time,
-                duration=45,
-                room=asmt_room,
-                purpose='Initial assessment',
-                status='Scheduled'
-            )
-            db.add(asmt_appt)
-            db.flush()
-
+            booking = BookInput(patient=entity.id, plan='auto', date=data['assessment_date'], time=asmt_time,
+                                duration=45, therapist=data['assessment_therapist'], room=data['assessment_room'],
+                                care_setting=BOOK_SETTING.get(c_setting, 'OPD'), purpose='Initial assessment')
+            booked = apply(db, 'book', booking, actor)
             p_data = dict(entity.data or {})
-            p_data['assessment_appointment_id'] = asmt_appt.id
-            p_data['assessment_date'] = asmt_date_str
-            p_data['assessment_time'] = final_time
-            p_data['assessment_therapist'] = therapist_id
-            p_data['assessment_room'] = asmt_room
+            p_data['assessment_appointment_id'] = booked['id']
             entity.data = p_data
-            from sqlalchemy.orm.attributes import flag_modified
-            flag_modified(entity, 'data')
-
-        # WhatsApp automated queueing if Cloud API is configured
-        if wa_opt_in and not is_enq:
-            try:
-                cfg = WA.config_status()
-                if cfg.get('configured'):
-                    draft = WA.build_message(db, entity, 'patient')
-                    if draft.ok:
-                        key = WA.idempotency_key(entity.id, draft)
-                        existing_notif = db.scalar(select(Notification.id).where(Notification.idempotency_key == key))
-                        if not existing_notif:
-                            notif = Notification(
-                                clinic=WA.CLINIC_ID,
-                                patient=entity.id,
-                                appointment=draft.appointment_id,
-                                message_type=draft.message_type,
-                                template_key=draft.template_key,
-                                template_name=draft.template_name,
-                                template_language=draft.template_language,
-                                template_version=draft.template_version,
-                                recipient_type=draft.recipient['type'],
-                                recipient_name=draft.recipient['name'],
-                                relationship=draft.recipient['relationship'],
-                                recipient_phone=draft.recipient['phone'],
-                                params=draft.params,
-                                preview_text=draft.preview_text,
-                                snapshot=draft.snapshot,
-                                idempotency_key=key,
-                                status='Queued',
-                                triggered_by=actor.id,
-                                queued_at=WA.datetime.now(WA.timezone.utc),
-                                next_attempt_at=WA.datetime.now(WA.timezone.utc),
-                                history=[]
-                            )
-                            WA.add_history(notif, 'Queued', f'Automatically queued on registration by {actor.name}')
-                            db.add(notif)
-            except Exception as e:
-                log.warning(f"Auto-queue WhatsApp notification failed during registration: {e}")
 
     elif action == 'enquiryStage':
         p = db.get(Patient, x.patient)
