@@ -141,6 +141,9 @@ class Appointment(Base):
     duration: Mapped[int] = mapped_column(Integer)
     room: Mapped[str] = mapped_column(String(100))
     status: Mapped[str] = mapped_column(String(20), default='Scheduled')
+    # Explicit visit purpose. Only 'Initial assessment' appointments are reported as a confirmed
+    # assessment in patient messages; legacy rows (NULL) are never inferred to be one.
+    purpose: Mapped[str | None] = mapped_column(String(30), nullable=True)
     __table_args__ = (CheckConstraint('duration >= 15 AND duration <= 120'),)
 
 
@@ -442,3 +445,81 @@ class MeasureObservation(Base):
         CheckConstraint("status IN ('Recorded','Not recorded','Not applicable','Unable to assess','Declined')", name='measure_observation_status'),
         CheckConstraint("source_type IN ('assessment','review','manual')", name='measure_observation_source'),
     )
+
+
+
+class MessagingPermission(Base):
+    """Append-only record of WhatsApp messaging permission for one recipient of one patient.
+    The latest row for (patient, recipient_type, phone) is the current state."""
+    __tablename__ = 'messaging_permissions'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    clinic: Mapped[str] = mapped_column(String(50), default='default', index=True)
+    patient: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
+    channel: Mapped[str] = mapped_column(String(20), default='whatsapp')
+    recipient_type: Mapped[str] = mapped_column(String(20))          # patient | caregiver
+    recipient_name: Mapped[str] = mapped_column(String(200), default='')
+    relationship: Mapped[str] = mapped_column(String(100), default='')
+    phone: Mapped[str] = mapped_column(String(20))                   # E.164, e.g. +919876543210
+    status: Mapped[str] = mapped_column(String(20))                  # granted | declined | revoked
+    source: Mapped[str] = mapped_column(String(100))
+    note: Mapped[str] = mapped_column(String(500), default='')
+    recorded_by: Mapped[str | None] = mapped_column(ForeignKey('users.id'), nullable=True)   # NULL = patient STOP reply
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        CheckConstraint("recipient_type IN ('patient','caregiver')", name='msg_perm_recipient'),
+        CheckConstraint("status IN ('granted','declined','revoked')", name='msg_perm_status'),
+    )
+
+
+class Notification(Base):
+    """One outbound WhatsApp message. Status only moves forward from provider evidence."""
+    __tablename__ = 'notifications'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    clinic: Mapped[str] = mapped_column(String(50), default='default', index=True)
+    patient: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
+    appointment: Mapped[str | None] = mapped_column(ForeignKey('appointments.id'), nullable=True)
+    channel: Mapped[str] = mapped_column(String(20), default='whatsapp')
+    message_type: Mapped[str] = mapped_column(String(50))
+    template_key: Mapped[str] = mapped_column(String(50))
+    template_name: Mapped[str] = mapped_column(String(100))
+    template_language: Mapped[str] = mapped_column(String(20))
+    template_version: Mapped[str] = mapped_column(String(20))
+    recipient_type: Mapped[str] = mapped_column(String(20))
+    recipient_name: Mapped[str] = mapped_column(String(200), default='')
+    relationship: Mapped[str] = mapped_column(String(100), default='')
+    recipient_phone: Mapped[str] = mapped_column(String(20))
+    params: Mapped[list] = mapped_column(JSON)                       # ordered template parameters
+    preview_text: Mapped[str] = mapped_column(String(2000))
+    snapshot: Mapped[dict] = mapped_column(JSON)                     # facts used, re-checked before dispatch
+    idempotency_key: Mapped[str] = mapped_column(String(64), unique=True)
+    status: Mapped[str] = mapped_column(String(30), default='Queued', index=True)
+    provider_status: Mapped[str] = mapped_column(String(50), default='')
+    provider_message_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    last_error: Mapped[str] = mapped_column(String(1000), default='')
+    cancel_reason: Mapped[str] = mapped_column(String(500), default='')
+    triggered_by: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    queued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    history: Mapped[list] = mapped_column(JSON, default=list)        # [{at, event, detail}]
+    __table_args__ = (
+        CheckConstraint("status IN ('Queued','Sending','Submitted','Sent','Delivered','Read','Failed','Unknown','Cancelled')",
+                        name='notification_status'),
+    )
+
+
+class WhatsAppWebhookEvent(Base):
+    """Processed webhook events, for de-duplication of provider retries."""
+    __tablename__ = 'whatsapp_webhook_events'
+    event_key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20))                    # status | inbound
+    provider_message_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    payload: Mapped[dict] = mapped_column(JSON)

@@ -143,7 +143,10 @@ def test_scenarios_b_through_j_full_clinical_workflow(tmp_path):
             is_draft=False,
             signed=True,
             signed_by=lead.id,
-            fee=800.0
+            fee=800.0,
+            # Treatment consent is captured at the initial assessment (no longer at registration).
+            treatment_consent_given=True,
+            treatment_consent_by="Patient"
         )
         ast_res = apply(db, "assessment", cmd_ast, lead)
         db.commit()

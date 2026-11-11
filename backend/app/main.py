@@ -2,6 +2,7 @@
 Main FastAPI Application Entrypoint
 Configures application lifecycle, security headers, exception handlers, API routers and the web UI.
 """
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -27,7 +28,16 @@ def create_app(engine=None):
         Safe and idempotent for both development and production.
         """
         init_db(engine)
+        # Background WhatsApp dispatcher (queued messages never block registration).
+        # Disabled in tests and when WHATSAPP_DISPATCHER=off; it idles until WhatsApp is configured.
+        dispatcher = None
+        if not settings.is_test and os.getenv('WHATSAPP_DISPATCHER', 'on').lower() != 'off':
+            from .messaging import Dispatcher
+            dispatcher = Dispatcher(sessions)
+            dispatcher.start()
         yield
+        if dispatcher:
+            dispatcher.stop()
 
     app = FastAPI(
         title=settings.PROJECT_NAME,

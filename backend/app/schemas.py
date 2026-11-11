@@ -84,9 +84,9 @@ class PatientInput(Input):
     sex: Literal['Female', 'Male', 'Other', 'Prefer not to say']
     concern: Text
     guardian: str = Field(default='', max_length=300)
-    consent: bool = True
-    treatment_consent: bool = True
-    privacy_consent: bool = True
+    consent: bool = False             # legacy registration acknowledgement; never defaulted to True
+    treatment_consent: bool = False   # no longer captured at registration (recorded at initial assessment)
+    privacy_consent: bool = False     # privacy notice acknowledged by patient/guardian
     signature_image: str = ''
     photo: str = ''
     confirm_duplicate: bool = False
@@ -145,11 +145,18 @@ class PatientInput(Input):
     preferred_date: date | None = None
     preferred_time: Literal['Morning', 'Afternoon', 'Evening', ''] = ''
     preferred_therapist: str = Field(default='', max_length=100)
+    # Direct Initial Assessment Booking & WhatsApp Notification at Registration
+    book_assessment: bool = False
+    assessment_date: date | None = None
+    assessment_time: str = Field(default='', max_length=50)
+    assessment_therapist: str = Field(default='', max_length=100)
+    assessment_room: str = Field(default='Therapy 1', max_length=100)
+    whatsapp_opt_in: bool = False
     documents: list[dict] = Field(default_factory=list)
     consents: list[dict] = Field(default_factory=list)
 
     _name = field_validator('name', mode='after')(clean_person_name)
-    _blank_dates = field_validator('dob', 'referral_date', 'preferred_date', mode='before')(blank_to_none)
+    _blank_dates = field_validator('dob', 'referral_date', 'preferred_date', 'assessment_date', mode='before')(blank_to_none)
     _care_setting = field_validator('care_setting', mode='before')(blank_to_outpatient)
     _priority = field_validator('priority', mode='before')(blank_to_routine)
     _aid = field_validator('mobility_aid', mode='before')(blank_to_none_aid)
@@ -232,6 +239,10 @@ class PatientUpdateInput(PatientRef):
 
 class AssessmentInput(PatientRef):
     model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    # Treatment consent (captured at the initial assessment, before sign-off)
+    treatment_consent_given: bool = False
+    treatment_consent_by: Literal['', 'Patient', 'Parent / guardian', 'Legal representative'] = ''
+    treatment_consent_person: str = Field(default='', max_length=200)
     assessment_id: str | None = Field(default=None, max_length=50)
     assessment_date: str | None = Field(default=None, max_length=50)
     assessment_type: str | None = Field(default='Initial', max_length=50)
@@ -346,6 +357,7 @@ class BookInput(PatientRef):
     therapist: Short
     room: Literal['Therapy 1', 'Therapy 2', 'Neuro gym', 'Bedside', 'Home visit']
     care_setting: Literal['OPD', 'IPD', 'Home'] = 'OPD'
+    purpose: Literal['Therapy session', 'Initial assessment'] = 'Therapy session'
 
 class StatusInput(PatientRef):
     appointment: Short
@@ -459,6 +471,23 @@ class OutcomeReviewInput(PatientRef):
 class OutcomeReviewUpdateInput(OutcomeReviewInput):
     review: Short
     amendment_reason: str = Field(default='', max_length=1000)
+
+
+# --- WhatsApp confirmations --------------------------------------------------------------------
+class MessagingPermissionInput(PatientRef):
+    recipient_type: Literal['patient', 'caregiver'] = 'patient'
+    status: Literal['granted', 'declined', 'revoked']
+    source: Literal['Verbal consent at reception', 'Written consent form', 'Patient request by phone', 'Patient profile update']
+    note: str = Field(default='', max_length=500)
+
+class NotificationSendInput(PatientRef):
+    recipient_type: Literal['patient', 'caregiver'] = 'patient'
+    # Fingerprint of the preview the staff member reviewed; a changed message must be reviewed again.
+    preview_fingerprint: str = Field(default='', max_length=64)
+
+class NotificationRetryInput(PatientRef):
+    notification: Short
+    confirm_possible_duplicate: bool = False
 
 class PayInput(PatientRef):
     amount: Annotated[int, Field(strict=True, gt=0, le=1_000_000_000)]
@@ -767,6 +796,9 @@ SCHEMAS = dict(
     measureSuggestionDismiss=MeasureSuggestionDismissInput,
     outcomeReview=OutcomeReviewInput,
     outcomeReviewUpdate=OutcomeReviewUpdateInput,
+    messagingPermission=MessagingPermissionInput,
+    notificationSend=NotificationSendInput,
+    notificationRetry=NotificationRetryInput,
 )
 
 ROLES = {
@@ -774,11 +806,13 @@ ROLES = {
     'reception': {
         'enquiryStage', 'enquiryConvert', 'homeVisitCreate', 'invoiceCreate', 'invoicePay', 
         'patient', 'patientUpdate', 'admit', 'book', 'status', 'bedReady',
+        'messagingPermission', 'notificationSend', 'notificationRetry',
         'changePassword', 'firstLoginPassword'
     },
     'clinical_lead': {
         'enquiryStage', 'enquiryConvert', 'enquiryStage', 'clinicalDischarge', 'homeVisitCreate', 'homeVisitComplete', 'inventoryItem', 'inventoryUsage', 
         'patientUpdate', 'assessment', 'plan', 'book', 'status', 'complete', 'review', 'discharge',
+        'messagingPermission', 'notificationSend', 'notificationRetry',
         'signNote', 'amendNote', 'assignPatient', 'unassignPatient',
         'measureTrack', 'measureUpdate', 'measureRetire', 'measureReorder', 'measureSuggestionDismiss', 'outcomeReview', 'outcomeReviewUpdate',
         'changePassword', 'firstLoginPassword'

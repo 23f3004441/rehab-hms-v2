@@ -1,11 +1,13 @@
 """Atomic clinical and financial commands; browser state is never trusted."""
 from datetime import datetime, date, timedelta, time as dt_time
-import hashlib, json
+import hashlib, json, logging
 from zoneinfo import ZoneInfo
 from sqlalchemy import select, text, func, or_, delete, update
 from fastapi import HTTPException
 from .models import *
 from .security import hasher, verify, revoke_user_sessions
+
+log = logging.getLogger("hospai.services")
 
 def today() -> str:
     return datetime.now(ZoneInfo('Asia/Kolkata')).date().isoformat()
@@ -666,6 +668,99 @@ def episode_summary(db, plan, staff_names: dict | None = None) -> dict:
     }
 
 
+# ===========================================================================
+# CONSENT RECORDS & WHATSAPP CONFIRMATIONS
+# ===========================================================================
+from . import messaging as WA
+
+CONSENT_WORDING = {
+    'treatment': ('treatment-consent-v1', 'Patient / guardian consents to rehabilitation assessment, physical therapy '
+                  'treatment modalities and prescribed exercises.'),
+    'privacy_notice': ('privacy-notice-v1', 'Privacy notice explained: electronic health records, clinical communications '
+                       'and billing audits.'),
+}
+
+
+def consent_record(kind, status, actor, source, **extra):
+    version, wording = CONSENT_WORDING[kind]
+    return {'type': kind, 'status': status, 'version': version, 'wording': wording, 'source': source,
+            'recorded_by': actor.id, 'recorded_by_name': actor.name, 'recorded_at': now().isoformat(), **extra}
+
+
+def has_treatment_consent(patient) -> bool:
+    d = (patient.data or {}) if patient else {}
+    if any(r.get('type') == 'treatment' and r.get('status') == 'given' for r in (d.get('consent_records') or [])):
+        return True
+    # Preserve consent captured by the earlier registration workflow (kept as recorded, never re-created).
+    return d.get('treatment_consent') is True and bool(d.get('consentRecordedAt'))
+
+
+def _cancel_queued_for(db, patient_id, phone, reason):
+    for n in db.scalars(select(Notification).where(Notification.patient == patient_id, Notification.recipient_phone == phone,
+                                                  Notification.status == 'Queued')):
+        WA._cancel(n, reason)
+
+
+def apply_messaging_action(db, action, x, data, actor):
+    pid = x.patient
+    patient = db.get(Patient, pid)
+    require(patient is not None, 'Patient not found.', 404)
+    cc = WA.config()['country_code']
+    if action == 'messagingPermission':
+        rec = WA.recipients(patient, cc).get(x.recipient_type)
+        require(rec is not None, 'No caregiver contact is recorded for this patient.', 409)
+        require(bool(rec['phone']), 'A valid mobile number is required before recording messaging permission.', 422)
+        perm = MessagingPermission(clinic=WA.CLINIC_ID, patient=pid, recipient_type=x.recipient_type, recipient_name=rec['name'],
+                                   relationship=rec['relationship'], phone=rec['phone'], status=x.status, source=x.source,
+                                   note=(x.note or '').strip(), recorded_by=actor.id)
+        if x.status != 'granted':
+            _cancel_queued_for(db, pid, rec['phone'], f'Messaging permission {x.status}.')
+        return perm
+
+    if action == 'notificationSend':
+        draft = WA.build_message(db, patient, x.recipient_type)
+        require(draft.ok, 'Cannot send: ' + ' '.join(draft.blocking), 409)
+        fp = WA.preview_fingerprint(draft)
+        require(not x.preview_fingerprint or x.preview_fingerprint == fp,
+                'The message details changed since the preview was shown. Review the preview again.', 409)
+        key = WA.idempotency_key(pid, draft)
+        existing = db.scalar(select(Notification).where(Notification.idempotency_key == key))
+        if existing is not None:
+            if existing.status in WA.ACTIVE_STATUSES:
+                return existing                               # same event + version + recipient: never duplicated
+            require(existing.status != 'Failed', 'This message failed earlier. Use Retry to send it again.', 409)
+            existing.status = 'Queued'                        # previously cancelled (e.g. permission withdrawn, now granted)
+            existing.cancel_reason = ''
+            existing.next_attempt_at = WA.datetime.now(WA.timezone.utc)
+            existing.queued_at = existing.next_attempt_at
+            WA.add_history(existing, 'Queued', f'Re-queued by {actor.name}')
+            return existing
+        n = Notification(clinic=WA.CLINIC_ID, patient=pid, appointment=draft.appointment_id, message_type=draft.message_type,
+                         template_key=draft.template_key, template_name=draft.template_name, template_language=draft.template_language,
+                         template_version=draft.template_version, recipient_type=draft.recipient['type'],
+                         recipient_name=draft.recipient['name'], relationship=draft.recipient['relationship'],
+                         recipient_phone=draft.recipient['phone'], params=draft.params, preview_text=draft.preview_text,
+                         snapshot=draft.snapshot, idempotency_key=key, status='Queued', triggered_by=actor.id,
+                         queued_at=WA.datetime.now(WA.timezone.utc), next_attempt_at=WA.datetime.now(WA.timezone.utc), history=[])
+        WA.add_history(n, 'Queued', f'Requested by {actor.name}')
+        return n
+
+    if action == 'notificationRetry':
+        n = db.get(Notification, x.notification)
+        require(n is not None and n.patient == pid, 'Message not found for this patient.', 404)
+        require(n.status in ('Failed', 'Unknown'), 'Only failed messages, or messages with unknown status, can be retried.', 409)
+        if n.status == 'Unknown':
+            require(x.confirm_possible_duplicate,
+                    'The delivery status is unknown, so the message may already have arrived. Confirm to retry anyway.', 409)
+        n.status = 'Queued'
+        n.attempts = 0
+        n.last_error = ''
+        n.next_attempt_at = WA.datetime.now(WA.timezone.utc)
+        WA.add_history(n, 'Retry requested', f'By {actor.name}')
+        return n
+    raise HTTPException(404, 'Unknown action.')
+
+
 def apply(db, action: str, x, actor: User):
     data = x.model_dump(mode='json')
     pid = data.get('patient')
@@ -709,12 +804,17 @@ def apply(db, action: str, x, actor: User):
             'blood_group': b_group,
             'payer_type': p_type,
             'created': today(),
+            'registered_at': now().isoformat(),
             'consentRecordedBy': actor.id,
             'consentRecordedByName': actor.name,
             'consentRecordedAt': now().isoformat(),
-            'treatment_consent': getattr(x, 'treatment_consent', True),
-            'privacy_consent': getattr(x, 'privacy_consent', True)
+            'privacy_consent': bool(getattr(x, 'privacy_consent', False)),
         }
+        # Treatment consent is recorded at the initial assessment, not at registration.
+        p_data.pop('treatment_consent', None)
+        if p_data['privacy_consent']:
+            p_data['consent_records'] = [consent_record('privacy_notice', 'acknowledged', actor, 'registration',
+                                                        given_by='Patient / guardian')]
         entity = Patient(
             name=x.name,
             phone=x.phone,
@@ -790,6 +890,139 @@ def apply(db, action: str, x, actor: User):
             if paid_amt > 0:
                 db.add(Payment(id=uid(), patient=entity.id, date=today(), amount=int(round(paid_amt * 100)), method=pay_mode or 'Cash', reference=f'reg:{entity.id}', author=actor.id))
 
+        # WhatsApp Messaging Permission & Initial Assessment Booking
+        wa_opt_in = bool(getattr(x, 'whatsapp_opt_in', False) or data.get('whatsapp_opt_in', False))
+        wa_phone = WA.to_e164(x.phone, WA.config()['country_code'])
+        if wa_phone and wa_opt_in and not is_enq:
+            perm_entry = MessagingPermission(
+                clinic=WA.CLINIC_ID,
+                patient=entity.id,
+                recipient_type='patient',
+                recipient_name=x.name,
+                relationship='Patient',
+                phone=wa_phone,
+                status='granted',
+                source='Patient registration',
+                note='Opted in during registration',
+                recorded_by=actor.id
+            )
+            db.add(perm_entry)
+            db.flush()
+
+        # Initial assessment booking
+        book_asmt = bool(getattr(x, 'book_assessment', False) or data.get('book_assessment', False))
+        if book_asmt and not is_enq:
+            asmt_date_val = getattr(x, 'assessment_date', None) or data.get('assessment_date')
+            if not asmt_date_val:
+                asmt_date_val = getattr(x, 'preferred_date', None) or data.get('preferred_date')
+            asmt_date_str = asmt_date_val.isoformat() if isinstance(asmt_date_val, (date, datetime)) else str(asmt_date_val or today())
+
+            asmt_time_val = str(getattr(x, 'assessment_time', '') or data.get('assessment_time') or getattr(x, 'preferred_time', '') or data.get('preferred_time') or '10:00').strip()
+            time_map = {'Morning': '10:00', 'Afternoon': '14:00', 'Evening': '17:00'}
+            final_time = time_map.get(asmt_time_val, asmt_time_val)
+            if not final_time or ':' not in final_time:
+                final_time = '10:00'
+
+            asmt_therapist = (getattr(x, 'assessment_therapist', '') or data.get('assessment_therapist') or getattr(x, 'preferred_therapist', '') or data.get('preferred_therapist') or '').strip()
+            therapist_user = db.get(User, asmt_therapist) if asmt_therapist else None
+            if not therapist_user or not therapist_user.active:
+                therapist_id = db.scalar(select(User.id).where(User.role.in_(['therapist', 'clinical_lead']), User.active == True).limit(1)) or actor.id
+            else:
+                therapist_id = therapist_user.id
+
+            asmt_room = getattr(x, 'assessment_room', '') or data.get('assessment_room') or 'Therapy 1'
+            if asmt_room not in ['Therapy 1', 'Therapy 2', 'Neuro gym', 'Bedside', 'Home visit']:
+                asmt_room = 'Therapy 1'
+
+            # Ensure care plan exists for the initial assessment
+            cp_count = db.scalar(select(func.count(Plan.id))) or 0
+            cp_code = f"CP-{cp_count + 1:04d}"
+            asmt_plan = Plan(
+                patient=entity.id,
+                author=actor.id,
+                plan_code=cp_code,
+                status='Active',
+                diagnosis='Initial Clinical Assessment',
+                care_setting=c_setting,
+                total_sessions=1,
+                sessions_done=0,
+                version=1,
+                approved_by=actor.name if actor.role in {'clinical_lead', 'admin'} else None,
+                data={
+                    'plan_id': cp_code,
+                    'patient_id': entity.id,
+                    'patient_name': x.name,
+                    'setting': c_setting,
+                    'diagnosis': 'Initial Clinical Assessment',
+                    'sessions': 1,
+                    'start_date': asmt_date_str
+                }
+            )
+            db.add(asmt_plan)
+            db.flush()
+
+            asmt_appt = Appointment(
+                patient=entity.id,
+                plan=asmt_plan.id,
+                therapist=therapist_id,
+                date=asmt_date_str,
+                time=final_time,
+                duration=45,
+                room=asmt_room,
+                purpose='Initial assessment',
+                status='Scheduled'
+            )
+            db.add(asmt_appt)
+            db.flush()
+
+            p_data = dict(entity.data or {})
+            p_data['assessment_appointment_id'] = asmt_appt.id
+            p_data['assessment_date'] = asmt_date_str
+            p_data['assessment_time'] = final_time
+            p_data['assessment_therapist'] = therapist_id
+            p_data['assessment_room'] = asmt_room
+            entity.data = p_data
+            from sqlalchemy.orm.attributes import flag_modified
+            flag_modified(entity, 'data')
+
+        # WhatsApp automated queueing if Cloud API is configured
+        if wa_opt_in and not is_enq:
+            try:
+                cfg = WA.config_status()
+                if cfg.get('configured'):
+                    draft = WA.build_message(db, entity, 'patient')
+                    if draft.ok:
+                        key = WA.idempotency_key(entity.id, draft)
+                        existing_notif = db.scalar(select(Notification.id).where(Notification.idempotency_key == key))
+                        if not existing_notif:
+                            notif = Notification(
+                                clinic=WA.CLINIC_ID,
+                                patient=entity.id,
+                                appointment=draft.appointment_id,
+                                message_type=draft.message_type,
+                                template_key=draft.template_key,
+                                template_name=draft.template_name,
+                                template_language=draft.template_language,
+                                template_version=draft.template_version,
+                                recipient_type=draft.recipient['type'],
+                                recipient_name=draft.recipient['name'],
+                                relationship=draft.recipient['relationship'],
+                                recipient_phone=draft.recipient['phone'],
+                                params=draft.params,
+                                preview_text=draft.preview_text,
+                                snapshot=draft.snapshot,
+                                idempotency_key=key,
+                                status='Queued',
+                                triggered_by=actor.id,
+                                queued_at=WA.datetime.now(WA.timezone.utc),
+                                next_attempt_at=WA.datetime.now(WA.timezone.utc),
+                                history=[]
+                            )
+                            WA.add_history(notif, 'Queued', f'Automatically queued on registration by {actor.name}')
+                            db.add(notif)
+            except Exception as e:
+                log.warning(f"Auto-queue WhatsApp notification failed during registration: {e}")
+
     elif action == 'enquiryStage':
         p = db.get(Patient, x.patient)
         require(p is not None, 'Enquiry record not found.', 404)
@@ -850,6 +1083,29 @@ def apply(db, action: str, x, actor: User):
         aid = data.get('assessment_id')
         entity = None
         req_status = data.get('status', 'Draft')
+
+        # Treatment consent: captured here (moved from registration), required before sign-off.
+        consent_patient = db.get(Patient, pid)
+        # A consent already on record is kept as-is; repeat saves never append duplicates.
+        if data.get('treatment_consent_given') and not has_treatment_consent(consent_patient):
+            require(data.get('treatment_consent_by') in ('Patient', 'Parent / guardian', 'Legal representative'),
+                    'Select who gave treatment consent.', 422)
+            pdx = dict(consent_patient.data or {})
+            recs = list(pdx.get('consent_records') or [])
+            recs.append(consent_record('treatment', 'given', actor, 'initial_assessment',
+                                       given_by=data.get('treatment_consent_by'),
+                                       given_by_name=(data.get('treatment_consent_person') or '').strip(),
+                                       assessment_id=aid or ''))
+            pdx['consent_records'] = recs
+            consent_patient.data = pdx
+        signing_now = req_status == 'Signed' or data.get('doctor_action') == 'approve' or data.get('signed') is True
+        prior_ast = db.get(Assessment, aid) if aid else None
+        ast_type = data.get('assessment_type') or 'Initial assessment'
+        if prior_ast and ast_type == 'Initial':      # schema default: fall back to the stored type
+            ast_type = (prior_ast.data or {}).get('assessment_type') or ast_type
+        if signing_now and str(ast_type).lower().startswith('initial'):
+            require(has_treatment_consent(consent_patient),
+                    "Record the patient's treatment consent before signing the initial assessment.", 409)
 
         # Check role permission for signing
         if req_status == 'Signed' or data.get('doctor_action') == 'approve' or data.get('signed') is True:
@@ -1180,7 +1436,7 @@ def apply(db, action: str, x, actor: User):
             other = int(a.time[:2]) * 60 + int(a.time[3:])
             if a.patient == pid or a.therapist == x.therapist or a.room == x.room:
                 require(not (start < other + a.duration and other < start + x.duration), 'Patient, therapist or room has an overlapping session.')
-        appt_dict = {k: v for k, v in data.items() if k in {'patient', 'plan', 'therapist', 'date', 'duration', 'room'}}
+        appt_dict = {k: v for k, v in data.items() if k in {'patient', 'plan', 'therapist', 'date', 'duration', 'room', 'purpose'}}
         entity = Appointment(**appt_dict, time=t_val.strftime('%H:%M'), status='Scheduled')
 
     elif action in {'status', 'complete'}:
@@ -1870,6 +2126,8 @@ def apply(db, action: str, x, actor: User):
 
     elif action in OUTCOME_ACTIONS:
         entity = apply_outcome_action(db, action, x, data, actor)
+    elif action in ('messagingPermission', 'notificationSend', 'notificationRetry'):
+        entity = apply_messaging_action(db, action, x, data, actor)
 
     else:
         raise HTTPException(404, 'Unknown action.')
@@ -2101,6 +2359,22 @@ def state(db, actor: User):
 
         # Default fallback
         output[key] = [serialize(o) for o in rows(db, cls)]
+
+    # WhatsApp confirmations: latest messages and permission history for visible patients
+    output['whatsapp'] = WA.config_status()
+    if actor.role in WA.SENDABLE_ROLES or actor.role == 'clinical_lead':
+        vis = (lambda pid: scoped_patient_ids is None or pid in scoped_patient_ids)
+        names_wa = {u.id: u.name for u in rows(db, User)}
+        output['notifications'] = [
+            {**{k: v for k, v in serialize(n).items() if k not in ('params', 'snapshot', 'idempotency_key', 'data')},
+             'triggered_by_name': names_wa.get(n.triggered_by, '')}
+            for n in rows(db, Notification) if vis(n.patient)]
+        output['messagingPermissions'] = [
+            {**serialize(m), 'recorded_by_name': names_wa.get(m.recorded_by, 'Patient (opt-out reply)' if m.recorded_by is None else '')}
+            for m in rows(db, MessagingPermission) if vis(m.patient)]
+    else:
+        output['notifications'] = []
+        output['messagingPermissions'] = []
 
     # Progress & Outcomes: catalogue + server-computed summaries (single source of truth)
     output['measureCatalogue'] = OM.public_catalogue() if clinical_priv else []
