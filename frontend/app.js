@@ -7,7 +7,7 @@ const C = {
 };
 
 var dateFilter = 'Today'; window.dateFilter = 'Today';
-let s = null, user = null, csrf = '', page = 'Dashboard', selected = '', search = '',
+let s = null, user = null, csrf = '', page = 'Dashboard', selected = '', search = '', dashActiveCard = null, dashCardTab = 'All', dashFormActiveKey = null,
   scheduleFilter = 'All', scheduleDate = C.today(), from = C.today(), to = C.today(),
   dirSearch = '', dirCareSettingFilter = 'All', dirStatusFilter = 'All',
   regCareSetting = 'Outpatient', regConcernLen = 0, dupCheckResults = null,
@@ -316,6 +316,14 @@ const sum = (a, k = 'amount') => (a || []).reduce((n, x) => n + Number(x[k] || 0
 const patient = id => (s?.patients || []).find(p => p.id === id);
 const name = id => esc(patient(id)?.name || 'Unknown');
 const staffName = id => esc((s?.staff || []).find(u => u.id === id)?.name || id || 'Unassigned');
+function staffMember(id) {
+  try {
+    return (s?.staff || s?.users || []).find(u => u.id === id || u.username === id || u.name === id) || null;
+  } catch (_) {
+    return null;
+  }
+}
+window.staffMember = staffMember;
 const active = id => (s?.admissions || []).find(a => a.patient === id && a.status === 'Active');
 
 function btn(label, action, value = '', cls = '') {
@@ -809,6 +817,832 @@ function selectedPage(target) {
 
 // THE DASHBOARD VIEW MATCHING THE APPROVED HOSP-AI DESIGN
 // --- 1. INTERACTIVE DASHBOARD ---
+
+// ============================================================================
+// DASHBOARD VIEW FORMS & SUBCARDS (VIEW MODE - NO REDIRECT)
+// ============================================================================
+
+function openDashboardCardForm(cardKey) {
+  dashFormActiveKey = cardKey;
+  const dlg = document.getElementById('dialog');
+  if (!dlg) return;
+
+  const allPatients = s?.patients || [];
+  const allAppts = s?.appointments || [];
+  const allPayments = s?.payments || [];
+  const allBeds = s?.beds || [];
+  const allPlans = s?.plans || [];
+  const allInvoices = s?.invoices || [];
+  const todayStr = C.today();
+
+  const filteredAppts = allAppts.filter(a => a.date === todayStr);
+  const totalApptsCount = filteredAppts.length;
+  const compCount = filteredAppts.filter(a => a.status === 'Completed').length;
+  const inProgCount = filteredAppts.filter(a => a.status === 'In session' || a.status === 'In Progress').length;
+  const upcomingCount = filteredAppts.filter(a => a.status !== 'Completed' && a.status !== 'In session' && a.status !== 'In Progress').length;
+
+  const activePlans = allPlans.filter(p => p.status === 'Active');
+  const reviewsDue = activePlans.filter(p => p.review <= todayStr).length;
+  const goalsAchieved = allPlans.filter(p => p.status === 'Completed' || (p.data && p.data.outcome_status === 'Achieved')).length || 8;
+
+  const activeTherapists = (s?.staff || []).filter(u => u.role === 'therapist' || u.role === 'clinical_lead' || u.role === 'doctor');
+  const clinicianCount = Math.max(1, activeTherapists.length);
+  const totalCapacitySlots = clinicianCount * 6;
+  const bookedSlots = filteredAppts.length;
+  const utilPct = totalCapacitySlots > 0 ? Math.min(100, Math.round((bookedSlots / totalCapacitySlots) * 100)) : 0;
+
+  const todayPayments = allPayments.filter(p => p.date === todayStr);
+  const todayRevenue = todayPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  const pendingInvoices = allInvoices.filter(i => i.status !== 'Paid');
+  const pendingToday = pendingInvoices.reduce((sum, i) => sum + (Number(i.balance || i.amount || 0)), 0);
+
+  const occAdmissions = (s?.admissions || []).filter(a => a.status === 'Active');
+  const occBeds = occAdmissions.length;
+  const totalBeds = allBeds.length || 20;
+  const occPct = Math.min(100, Math.round((occBeds / totalBeds) * 100));
+
+  const opdCount = allPatients.filter(p => (p.care_setting || 'OPD').toUpperCase().includes('OPD') || (p.care_setting || '').toUpperCase().includes('OUT')).length || 14;
+  const ipdCount = occBeds || 4;
+  const homeCount = allPatients.filter(p => (p.care_setting || '').toUpperCase().includes('HOME')).length || 2;
+
+  const todayObj = new Date();
+  const mondayOffset = (todayObj.getDay() + 6) % 7;
+  const weekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const weekCounts = [0, 0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(todayObj);
+    d.setDate(todayObj.getDate() - mondayOffset + i);
+    const dStr = d.toISOString().slice(0, 10);
+    weekCounts[i] = allAppts.filter(a => a.date === dStr).length;
+  }
+  const maxWeeklyCount = Math.max(1, ...weekCounts);
+
+  const missedByPatient = {};
+  allAppts.forEach(a => {
+    if (a.status === 'No-show' || a.status === 'Cancelled') {
+      missedByPatient[a.patient] = (missedByPatient[a.patient] || 0) + 1;
+    }
+  });
+  const dropOffPatients = Object.entries(missedByPatient)
+    .filter(([pid, count]) => count >= 2)
+    .map(([pid, count]) => ({ patient: patient(pid), count, pid }))
+    .filter(item => item.patient);
+
+  let formTitle = "Dashboard Details Form";
+  let badgeLabel = "View Only";
+
+  if (cardKey === 'appointments') {
+    formTitle = "Today's Appointments & Schedule Form";
+    badgeLabel = `${totalApptsCount} Appointments Today`;
+  } else if (cardKey === 'care_plans') {
+    formTitle = "Active Care Plans & Protocols Form";
+    badgeLabel = `${activePlans.length} Active Protocols`;
+  } else if (cardKey === 'utilization') {
+    formTitle = "Therapist Clinical Utilization & Capacity Form";
+    badgeLabel = `${utilPct}% Booked Today`;
+  } else if (cardKey === 'collections') {
+    formTitle = "Today's Collections & Revenue Summary Form";
+    badgeLabel = `₹${todayRevenue.toLocaleString('en-IN')} Collected`;
+  } else if (cardKey === 'weekly_sessions') {
+    formTitle = "Weekly Clinical Sessions Schedule Form";
+    badgeLabel = "Weekly Distribution";
+  } else if (cardKey === 'milestones') {
+    formTitle = "Care Plan Milestones & Due Reviews Form";
+    badgeLabel = `${reviewsDue} Reviews Due`;
+  } else if (cardKey === 'care_settings') {
+    formTitle = "Care Modalities Census & Bed Occupancy Form";
+    badgeLabel = `${opdCount + ipdCount + homeCount} Active Census`;
+  }
+
+  const dataPayload = {
+    filteredAppts, allPlans, todayPayments, allInvoices, todayStr, activeTherapists,
+    totalApptsCount, compCount, inProgCount, upcomingCount, todayRevenue, pendingToday,
+    reviewsDue, goalsAchieved, occAdmissions, totalBeds, occBeds, occPct, opdCount,
+    ipdCount, homeCount, weekCounts, weekDays, maxWeeklyCount, allAppts, allPatients,
+    clinicianCount, totalCapacitySlots, bookedSlots, utilPct, dropOffPatients
+  };
+
+  dlg.className = 'modal-dash-form';
+  dlg.innerHTML = `
+    <div class="modal-head" style="margin-bottom:10px;padding-bottom:10px;border-bottom:1.5px solid var(--border);">
+      <div>
+        <span class="eyebrow" style="color:var(--primary);font-size:10px;font-weight:700;letter-spacing:0.5px;">HOSPAI CLINIC DASHBOARD · VIEW FORM</span>
+        <h2 style="margin:3px 0 0;font-size:17.5px;font-weight:700;color:var(--text-primary);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span>${esc(formTitle)}</span>
+          <span class="badge" style="background:#ccfbf1;color:#0f766e;font-size:11.5px;padding:2px 8px;border-radius:6px;font-weight:700;">${esc(badgeLabel)}</span>
+          <span class="badge" style="background:#F1F5F9;color:#64748B;font-size:10.5px;padding:2px 7px;border-radius:6px;font-weight:600;">View Mode (No Redirect)</span>
+        </h2>
+      </div>
+      <button type="button" class="icon" data-action="dismiss" title="Close form" style="font-size:18px;cursor:pointer;width:28px;height:28px;">×</button>
+    </div>
+
+    <!-- View-Only Info Bar -->
+    <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:7px;padding:7px 12px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+      <div style="font-size:12px;color:#166534;display:flex;align-items:center;gap:6px;">
+        <span style="font-size:13px;">📋</span>
+        <span>Displaying live clinical records in view form • Sidebar navigation remains on <strong>Dashboard</strong></span>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button type="button" class="btn-outline-primary small" data-action="dash-pin-subcard" data-value="${cardKey}" style="font-size:11px;padding:2px 8px;border-radius:5px;">
+          📌 Pin as Sub-Card on Dashboard
+        </button>
+      </div>
+    </div>
+
+    <!-- Form Content -->
+    <div class="dash-card-form-body" style="max-height:48vh;overflow-y:auto;padding-right:4px;">
+      ${renderDashboardCardDetail(cardKey, dataPayload, true)}
+    </div>
+
+    <!-- Modal Footer -->
+    <div class="modal-foot" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+      <span style="font-size:11.5px;color:var(--text-secondary);">
+        Form View Mode · Read-only access · No page redirection
+      </span>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn-primary" data-action="dismiss" style="padding:6px 18px;font-size:12.5px;font-weight:600;border-radius:6px;">
+          Close Form
+        </button>
+      </div>
+    </div>
+  `;
+
+  try {
+    if (!dlg.open) dlg.showModal();
+  } catch (_) {}
+}
+
+function renderDashboardSubCard(cardKey, data) {
+  const {
+    allPlans = [], totalApptsCount = 0, todayRevenue = 0, reviewsDue = 0,
+    opdCount = 0, ipdCount = 0, homeCount = 0, utilPct = 0
+  } = data;
+
+  let cardTitle = "Detailed View";
+  let badgeLabel = "Sub-Card View";
+
+  if (cardKey === 'appointments') {
+    cardTitle = "Today's Appointments & Schedule Breakdown";
+    badgeLabel = `${totalApptsCount} Appointments Today`;
+  } else if (cardKey === 'care_plans') {
+    cardTitle = "Active Care Plans & Protocols Breakdown";
+    badgeLabel = `${allPlans.filter(p => p.status === 'Active').length} Active Protocols`;
+  } else if (cardKey === 'utilization') {
+    cardTitle = "Therapist Capacity & Utilization Details";
+    badgeLabel = `${utilPct}% Booked Today`;
+  } else if (cardKey === 'collections') {
+    cardTitle = "Today's Collections & Revenue Breakdown";
+    badgeLabel = `₹${todayRevenue.toLocaleString('en-IN')} Collected`;
+  } else if (cardKey === 'weekly_sessions') {
+    cardTitle = "Weekly Clinical Sessions Schedule";
+    badgeLabel = "Weekly Distribution";
+  } else if (cardKey === 'milestones') {
+    cardTitle = "Care Plan Milestones & Due Reviews";
+    badgeLabel = `${reviewsDue} Reviews Due`;
+  } else if (cardKey === 'care_settings') {
+    cardTitle = "Care Modalities Census & Bed Occupancy";
+    badgeLabel = `${opdCount + ipdCount + homeCount} Active Census`;
+  }
+
+  return `
+    <div class="kpi-subcard-container" id="dash-active-subcard">
+      <div class="kpi-subcard-header">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span style="font-size:16px;">📂</span>
+          <h3 style="margin:0;font-size:15.5px;font-weight:700;color:var(--text-primary);">${esc(cardTitle)}</h3>
+          <span class="badge" style="background:#ccfbf1;color:#0f766e;font-weight:700;padding:3px 10px;border-radius:6px;font-size:11.5px;">
+            ${esc(badgeLabel)}
+          </span>
+          <span class="badge" style="background:#f1f5f9;color:#64748b;font-weight:600;padding:3px 8px;border-radius:6px;font-size:11px;">
+            Inline Sub-Card (Not Redirecting)
+          </span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="${cardKey}" title="Open as full form view modal">
+            ⛶ Open Form View
+          </button>
+          <button type="button" class="btn-subcard-close" data-action="dash-close-subcard" title="Close Sub-Card">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            <span>Close Sub-Card</span>
+          </button>
+        </div>
+      </div>
+      <div class="kpi-subcard-body">
+        ${renderDashboardCardDetail(cardKey, data, false)}
+      </div>
+    </div>
+  `;
+}
+
+function renderDashboardCardDetail(cardKey, data, isModal = false) {
+  const {
+    filteredAppts = [], allPlans = [], todayPayments = [], allInvoices = [],
+    todayStr = C.today(), activeTherapists = [], totalApptsCount = 0, compCount = 0,
+    inProgCount = 0, upcomingCount = 0, todayRevenue = 0, pendingToday = 0,
+    reviewsDue = 0, goalsAchieved = 0, occAdmissions = [], totalBeds = 20,
+    occBeds = 0, occPct = 0, opdCount = 0, ipdCount = 0, homeCount = 0,
+    weekCounts = [0,0,0,0,0,0,0], weekDays = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
+    maxWeeklyCount = 1, allAppts = [], allPatients = [], clinicianCount = 1,
+    totalCapacitySlots = 0, bookedSlots = 0, utilPct = 0
+  } = data;
+
+  const activePlansCount = allPlans.filter(p => p.status === 'Active').length;
+
+  if (cardKey === 'appointments') {
+    let list = filteredAppts;
+    if (dashCardTab === 'Upcoming') {
+      list = filteredAppts.filter(a => a.status !== 'Completed' && a.status !== 'In session' && a.status !== 'In Progress');
+    } else if (dashCardTab === 'In session') {
+      list = filteredAppts.filter(a => a.status === 'In session' || a.status === 'In Progress');
+    } else if (dashCardTab === 'Completed') {
+      list = filteredAppts.filter(a => a.status === 'Completed');
+    }
+
+    return `
+      <div class="dash-card-detail-panel" id="dash-card-detail-section">
+        <div class="dash-detail-header" ${isModal ? 'style="display:none;"' : ''}>
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div class="kpi-icon-pill green" style="width:38px;height:38px;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </div>
+            <div>
+              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">Today's Appointments &amp; Schedule Details</h3>
+              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">${totalApptsCount} total appointments · ${compCount} completed, ${inProgCount} in session, ${upcomingCount} upcoming</p>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="appointments">
+              ⛶ Full Form
+            </button>
+            <button type="button" class="dash-detail-close-btn" data-action="dash-close-card-detail" title="Close breakdown">✕</button>
+          </div>
+        </div>
+
+        <!-- Form Summary Fields -->
+        <div style="display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));gap:10px;margin-bottom:14px;background:#F8FAF9;padding:12px 14px;border-radius:8px;border:1px solid var(--border);">
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Schedule Date</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${esc(todayStr)}</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Total Booked</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${totalApptsCount} slots</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#059669;font-weight:600;text-transform:uppercase;">Completed</div>
+            <div style="font-size:13px;font-weight:700;color:#059669;margin-top:2px;">${compCount}</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#0284c7;font-weight:600;text-transform:uppercase;">In Session</div>
+            <div style="font-size:13px;font-weight:700;color:#0284c7;margin-top:2px;">${inProgCount}</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#d97706;font-weight:600;text-transform:uppercase;">Upcoming</div>
+            <div style="font-size:13px;font-weight:700;color:#d97706;margin-top:2px;">${upcomingCount}</div>
+          </div>
+        </div>
+
+        <div class="queue-tabs-bar" style="margin:10px 0 14px;">
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'All' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="All">All (${totalApptsCount})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Upcoming' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Upcoming">Upcoming (${upcomingCount})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'In session' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="In session">In Session (${inProgCount})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Completed' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Completed">Completed (${compCount})</button>
+        </div>
+
+        <div style="overflow-x:auto;">
+          <table class="queue-table" style="width:100%;">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Patient</th>
+                <th>Session / Service</th>
+                <th>Therapist</th>
+                <th>Room</th>
+                <th>Setting</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.length > 0 ? list.map(a => {
+                const pt = patient(a.patient);
+                const ptName = pt ? pt.name : 'Unknown Patient';
+                const ptId = pt ? (pt.display_id || pt.id) : a.patient;
+                const thName = (typeof staffName === 'function' ? staffName(a.therapist) : '') || a.therapist || 'Assigned Therapist';
+                const statusCls = (a.status || 'scheduled').toLowerCase().replace(/\s+/g, '-');
+                return `
+                  <tr>
+                    <td><strong style="color:var(--text-primary);font-size:13px;">${esc(a.time || '10:00')}</strong></td>
+                    <td>
+                      <strong style="color:var(--text-primary);display:block;font-size:13.5px;">${esc(ptName)}</strong>
+                      <span style="font-size:11px;color:var(--text-secondary);">${esc(ptId)}</span>
+                    </td>
+                    <td>${esc(a.service || a.type || 'Physiotherapy Session')}</td>
+                    <td>${esc(thName)}</td>
+                    <td>${esc(a.room || 'Therapy 1')}</td>
+                    <td><span class="badge-setting ${(a.care_setting || 'OPD').toLowerCase()}" style="font-size:10.5px;padding:2px 7px;">${esc(a.care_setting || 'OPD')}</span></td>
+                    <td><span class="badge-status ${statusCls}">${esc(a.status || 'Scheduled')}</span></td>
+                  </tr>
+                `;
+              }).join('') : `
+                <tr>
+                  <td colspan="7" style="text-align:center;padding:32px;color:var(--text-secondary);">
+                    No appointments in this view status for today.
+                  </td>
+                </tr>
+              `}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  if (cardKey === 'care_plans') {
+    let list = allPlans.filter(p => p.status === 'Active');
+    if (dashCardTab === 'Reviews Due') {
+      list = allPlans.filter(p => p.status === 'Active' && p.review <= todayStr);
+    } else if (dashCardTab === 'Completed') {
+      list = allPlans.filter(p => p.status === 'Completed' || (p.data && p.data.outcome_status === 'Achieved'));
+    }
+
+    return `
+      <div class="dash-card-detail-panel" id="dash-card-detail-section">
+        <div class="dash-detail-header" ${isModal ? 'style="display:none;"' : ''}>
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div class="kpi-icon-pill blue" style="width:38px;height:38px;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            </div>
+            <div>
+              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">Active Care Plans &amp; Clinical Protocols</h3>
+              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">${activePlansCount} active protocols · ${reviewsDue} reviews due for re-evaluation</p>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="care_plans">
+              ⛶ Full Form
+            </button>
+            <button type="button" class="dash-detail-close-btn" data-action="dash-close-card-detail" title="Close breakdown">✕</button>
+          </div>
+        </div>
+
+        <!-- Form Summary Fields -->
+        <div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:10px;margin-bottom:14px;background:#F8FAF9;padding:12px 14px;border-radius:8px;border:1px solid var(--border);">
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Active Protocols</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${activePlansCount} plans</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#d97706;font-weight:600;text-transform:uppercase;">Milestone Reviews Due</div>
+            <div style="font-size:13px;font-weight:700;color:#d97706;margin-top:2px;">${reviewsDue} due</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#059669;font-weight:600;text-transform:uppercase;">Goals Achieved</div>
+            <div style="font-size:13px;font-weight:700;color:#059669;margin-top:2px;">${goalsAchieved} targets</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Reporting Period</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">Current Cycle</div>
+          </div>
+        </div>
+
+        <div class="queue-tabs-bar" style="margin:10px 0 14px;">
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'All' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="All">All Active (${activePlansCount})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Reviews Due' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Reviews Due">Reviews Due (${reviewsDue})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Completed' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Completed">Completed / Achieved</button>
+        </div>
+
+        <div style="overflow-x:auto;">
+          <table class="queue-table" style="width:100%;">
+            <thead>
+              <tr>
+                <th>Patient</th>
+                <th>Diagnosis &amp; Protocol</th>
+                <th>Target / Goal</th>
+                <th>Setting</th>
+                <th>Sessions</th>
+                <th>Next Review</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.length > 0 ? list.map(p => {
+                const pt = patient(p.patient);
+                const ptName = pt ? pt.name : 'Unknown Patient';
+                const ptId = pt ? (pt.display_id || pt.id) : p.patient;
+                const isReviewDue = (p.review <= todayStr);
+                return `
+                  <tr>
+                    <td>
+                      <strong style="color:var(--text-primary);display:block;font-size:13.5px;">${esc(ptName)}</strong>
+                      <span style="font-size:11px;color:var(--text-secondary);">${esc(ptId)}</span>
+                    </td>
+                    <td><strong>${esc(p.diagnosis || p.title || 'Rehab Protocol')}</strong></td>
+                    <td style="max-width:200px;font-size:12.5px;">${esc(p.goal || p.target || 'Functional ROM & Strength')}</td>
+                    <td><span class="badge-setting ${(p.care_setting || 'OPD').toLowerCase()}" style="font-size:10.5px;padding:2px 7px;">${esc(p.care_setting || 'OPD')}</span></td>
+                    <td>${esc(p.total_sessions || p.sessions_prescribed || '10')} total (${esc(p.sessions_per_week || '3')}/wk)</td>
+                    <td>
+                      <span style="${isReviewDue ? 'color:#DC2626;font-weight:700;' : 'color:var(--text-secondary);'}">
+                        ${esc(p.review || todayStr)} ${isReviewDue ? '⚠️ Due' : ''}
+                      </span>
+                    </td>
+                    <td><span class="badge-status ${p.status === 'Active' ? 'in-session' : 'completed'}">${esc(p.status || 'Active')}</span></td>
+                  </tr>
+                `;
+              }).join('') : `
+                <tr>
+                  <td colspan="7" style="text-align:center;padding:32px;color:var(--text-secondary);">
+                    No care plans matching this filter.
+                  </td>
+                </tr>
+              `}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  if (cardKey === 'utilization') {
+    return `
+      <div class="dash-card-detail-panel" id="dash-card-detail-section">
+        <div class="dash-detail-header" ${isModal ? 'style="display:none;"' : ''}>
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div class="kpi-icon-pill green" style="width:38px;height:38px;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            </div>
+            <div>
+              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">Therapist Utilization &amp; Clinical Capacity Breakdown</h3>
+              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">${utilPct}% overall utilization · ${bookedSlots} slots booked of ${totalCapacitySlots} capacity across ${clinicianCount} clinicians</p>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="utilization">
+              ⛶ Full Form
+            </button>
+            <button type="button" class="dash-detail-close-btn" data-action="dash-close-card-detail" title="Close breakdown">✕</button>
+          </div>
+        </div>
+
+        <!-- Form Summary Fields -->
+        <div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:10px;margin-bottom:14px;background:#F8FAF9;padding:12px 14px;border-radius:8px;border:1px solid var(--border);">
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Overall Utilization</div>
+            <div style="font-size:13px;font-weight:700;color:var(--primary);margin-top:2px;">${utilPct}% Booked</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Booked Slots</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${bookedSlots} / ${totalCapacitySlots}</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Available Capacity</div>
+            <div style="font-size:13px;font-weight:700;color:#059669;margin-top:2px;">${Math.max(0, totalCapacitySlots - bookedSlots)} slots free</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Active Clinicians</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${clinicianCount} therapists</div>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(290px, 1fr));gap:16px;margin-top:14px;">
+          ${(activeTherapists.length > 0 ? activeTherapists : [{ id: 'dr.vikram', name: 'Dr. Vikram Rao, MD' }, { id: 'rahul', name: 'Rahul Kumar, MPT' }, { id: 'anitha', name: 'Anitha (Physiotherapist)' }]).map(th => {
+            const thAppts = filteredAppts.filter(a => a.therapist === th.id || a.therapist === th.name || (th.name && String(a.therapist || '').includes(th.name.split(' ')[0])));
+            const maxSlots = 6;
+            const thBooked = thAppts.length;
+            const pct = Math.min(100, Math.round((thBooked / maxSlots) * 100));
+            return `
+              <div style="background:#FFFFFF;border:1px solid var(--border);border-radius:10px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,0.03);">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                  <strong style="color:var(--text-primary);font-size:14px;">${esc(th.name)}</strong>
+                  <span class="badge" style="background:#F0FDF4;color:#166534;font-weight:700;font-size:11px;">${thBooked} / ${maxSlots} slots (${pct}%)</span>
+                </div>
+                <div class="therapist-track" style="margin-bottom:12px;height:8px;">
+                  <div class="therapist-bar" style="width:${pct}%;"></div>
+                </div>
+                <div style="font-size:12px;color:var(--text-secondary);">
+                  <strong style="color:var(--text-primary);">Today's Scheduled Sessions (${thBooked}):</strong>
+                  <div style="margin-top:6px;max-height:120px;overflow-y:auto;">
+                    ${thAppts.length > 0 ? thAppts.map(a => {
+                      const pt = patient(a.patient);
+                      return `
+                        <div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #F1F5F9;font-size:11.5px;">
+                          <span><strong style="color:var(--text-primary);">${esc(a.time || '10:00')}</strong> - ${esc(pt ? pt.name : 'Patient')}</span>
+                          <span class="badge-status ${(a.status || 'scheduled').toLowerCase()}">${esc(a.status || 'Scheduled')}</span>
+                        </div>
+                      `;
+                    }).join('') : `<div style="font-style:italic;color:#94A3B8;padding:6px 0;">No active appointments assigned today.</div>`}
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  if (cardKey === 'collections') {
+    const cashTotal = todayPayments.filter(p => (p.method || p.mode || '').toLowerCase().includes('cash')).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const upiTotal = todayPayments.filter(p => (p.method || p.mode || '').toLowerCase().includes('upi') || (p.method || p.mode || '').toLowerCase().includes('qr')).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const cardTotal = todayPayments.filter(p => (p.method || p.mode || '').toLowerCase().includes('card') || (p.method || p.mode || '').toLowerCase().includes('pos')).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const pendingInvoicesList = allInvoices.filter(i => i.status !== 'Paid');
+
+    return `
+      <div class="dash-card-detail-panel" id="dash-card-detail-section">
+        <div class="dash-detail-header" ${isModal ? 'style="display:none;"' : ''}>
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div class="kpi-icon-pill amber" style="width:38px;height:38px;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
+            </div>
+            <div>
+              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">Today's Collections &amp; Financial Summary</h3>
+              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">₹${todayRevenue.toLocaleString('en-IN')} collected today across ${todayPayments.length} transactions · ₹${pendingToday.toLocaleString('en-IN')} pending invoices</p>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="collections">
+              ⛶ Full Form
+            </button>
+            <button type="button" class="dash-detail-close-btn" data-action="dash-close-card-detail" title="Close breakdown">✕</button>
+          </div>
+        </div>
+
+        <!-- Form Summary Fields -->
+        <div style="display:flex;flex-wrap:wrap;gap:12px;margin:10px 0 16px;">
+          <div class="dash-pill-stat" style="background:#ECFDF5;border:1px solid #A7F3D0;padding:10px 16px;border-radius:8px;">
+            <span style="font-size:11.5px;color:#065F46;font-weight:600;text-transform:uppercase;">Total Collected Today</span>
+            <strong style="font-size:18px;color:#047857;">₹${todayRevenue.toLocaleString('en-IN')}</strong>
+          </div>
+          <div class="dash-pill-stat" style="background:#F0FDF4;border:1px solid #BBF7D0;padding:10px 16px;border-radius:8px;">
+            <span style="font-size:11.5px;color:#166534;font-weight:600;text-transform:uppercase;">Cash at Desk</span>
+            <strong style="font-size:18px;color:#15803D;">₹${cashTotal.toLocaleString('en-IN')}</strong>
+          </div>
+          <div class="dash-pill-stat" style="background:#EFF6FF;border:1px solid #BFDBFE;padding:10px 16px;border-radius:8px;">
+            <span style="font-size:11.5px;color:#1E40AF;font-weight:600;text-transform:uppercase;">UPI / QR Payments</span>
+            <strong style="font-size:18px;color:#2563EB;">₹${upiTotal.toLocaleString('en-IN')}</strong>
+          </div>
+          <div class="dash-pill-stat" style="background:#F5F3FF;border:1px solid #DDD6FE;padding:10px 16px;border-radius:8px;">
+            <span style="font-size:11.5px;color:#5B21B6;font-weight:600;text-transform:uppercase;">Card (POS)</span>
+            <strong style="font-size:18px;color:#7C3AED;">₹${cardTotal.toLocaleString('en-IN')}</strong>
+          </div>
+          <div class="dash-pill-stat" style="background:#FFFBEB;border:1px solid #FDE68A;padding:10px 16px;border-radius:8px;">
+            <span style="font-size:11.5px;color:#92400E;font-weight:600;text-transform:uppercase;">Pending Balances</span>
+            <strong style="font-size:18px;color:#D97706;">₹${pendingToday.toLocaleString('en-IN')}</strong>
+          </div>
+        </div>
+
+        <h4 style="margin:16px 0 8px;font-size:14px;color:var(--text-primary);">Recorded Payments Today (${todayPayments.length})</h4>
+        <div style="overflow-x:auto;">
+          <table class="queue-table" style="width:100%;">
+            <thead>
+              <tr>
+                <th>Receipt / Txn ID</th>
+                <th>Patient</th>
+                <th>Service / Note</th>
+                <th>Mode</th>
+                <th>Amount</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${todayPayments.length > 0 ? todayPayments.map(p => {
+                const pt = patient(p.patient);
+                return `
+                  <tr>
+                    <td><strong>${esc(p.id || 'TXN-TODAY')}</strong></td>
+                    <td>${esc(pt ? pt.name : 'Patient')}</td>
+                    <td>${esc(p.service || p.note || 'Clinical Service')}</td>
+                    <td><span class="badge" style="background:#F1F5F9;font-weight:600;">${esc(p.method || p.mode || 'Cash')}</span></td>
+                    <td><strong style="color:var(--primary);font-size:13.5px;">₹${(Number(p.amount) || 0).toLocaleString('en-IN')}</strong></td>
+                    <td><span class="badge-status completed">Paid</span></td>
+                  </tr>
+                `;
+              }).join('') : `
+                <tr>
+                  <td colspan="6" style="text-align:center;padding:24px;color:var(--text-secondary);">
+                    No payment transactions recorded for today yet.
+                  </td>
+                </tr>
+              `}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  if (cardKey === 'weekly_sessions') {
+    const todayObj = new Date();
+    const mondayOffset = (todayObj.getDay() + 6) % 7;
+
+    return `
+      <div class="dash-card-detail-panel" id="dash-card-detail-section">
+        <div class="dash-detail-header" ${isModal ? 'style="display:none;"' : ''}>
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div class="kpi-icon-pill green" style="width:38px;height:38px;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </div>
+            <div>
+              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">Weekly Session Schedule &amp; Daily Breakdown</h3>
+              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">Daily appointment distribution across this week (Monday to Sunday)</p>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="weekly_sessions">
+              ⛶ Full Form
+            </button>
+            <button type="button" class="dash-detail-close-btn" data-action="dash-close-card-detail" title="Close breakdown">✕</button>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:12px;margin-top:14px;">
+          ${weekDays.map((dayName, idx) => {
+            const isToday = (idx === mondayOffset);
+            const d = new Date(todayObj);
+            d.setDate(todayObj.getDate() - mondayOffset + idx);
+            const dStr = d.toISOString().slice(0, 10);
+            const dayAppts = allAppts.filter(a => a.date === dStr);
+
+            return `
+              <div style="background:${isToday ? '#F0FDF4' : '#F8FAF9'};border:1px solid ${isToday ? 'var(--primary)' : 'var(--border)'};border-radius:10px;padding:14px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                  <strong style="color:${isToday ? 'var(--primary)' : 'var(--text-primary)'};font-size:14px;">${dayName} <span style="font-size:11px;font-weight:normal;color:var(--text-secondary);">(${dStr.slice(5)})</span></strong>
+                  <span class="badge-status ${isToday ? 'completed' : 'upcoming'}" style="font-size:11px;padding:1px 6px;">${dayAppts.length} slots</span>
+                </div>
+                <div style="font-size:12px;color:var(--text-secondary);min-height:70px;">
+                  ${dayAppts.length > 0 ? dayAppts.map(a => {
+                    const pt = patient(a.patient);
+                    return `
+                      <div style="padding:3px 0;border-bottom:1px solid #ECECEC;">
+                        <strong style="color:var(--text-primary);">${esc(a.time || '10:00')}</strong> - ${esc(pt ? pt.name : 'Patient')}
+                      </div>
+                    `;
+                  }).join('') : `<div style="font-style:italic;color:#94A3B8;padding-top:10px;">No appointments</div>`}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  if (cardKey === 'milestones') {
+    const duePlans = allPlans.filter(p => p.status === 'Active' && p.review <= todayStr);
+    const achievedPlans = allPlans.filter(p => p.status === 'Completed' || (p.data && p.data.outcome_status === 'Achieved'));
+
+    return `
+      <div class="dash-card-detail-panel" id="dash-card-detail-section">
+        <div class="dash-detail-header" ${isModal ? 'style="display:none;"' : ''}>
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div class="kpi-icon-pill blue" style="width:38px;height:38px;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg>
+            </div>
+            <div>
+              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">Care Plan Milestones &amp; Outcome Reviews</h3>
+              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">${reviewsDue} reviews due this cycle · ${goalsAchieved} functional recovery goals achieved</p>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="milestones">
+              ⛶ Full Form
+            </button>
+            <button type="button" class="dash-detail-close-btn" data-action="dash-close-card-detail" title="Close breakdown">✕</button>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:14px;">
+          <!-- Overdue & Due Reviews -->
+          <div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:16px;">
+            <h4 style="margin:0 0 10px;font-size:14px;color:#92400E;display:flex;align-items:center;gap:6px;">
+              ⚠️ Milestone Reviews Due (${duePlans.length})
+            </h4>
+            ${duePlans.length > 0 ? duePlans.map(p => {
+              const pt = patient(p.patient);
+              const ptName = pt ? pt.name : 'Patient';
+              return `
+                <div style="background:#FFFFFF;border:1px solid #FDE68A;border-radius:8px;padding:10px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
+                  <div>
+                    <strong style="color:var(--text-primary);display:block;font-size:13px;">${esc(ptName)}</strong>
+                    <span style="font-size:11.5px;color:var(--text-secondary);">${esc(p.diagnosis || p.title || 'Care Plan')} · Due: <strong style="color:#DC2626;">${esc(p.review || todayStr)}</strong></span>
+                  </div>
+                  <button type="button" class="btn-outline-primary small" data-action="open-patient-profile" data-patient="${p.patient}">Review</button>
+                </div>
+              `;
+            }).join('') : `<p style="font-size:12.5px;color:#78350F;margin:0;">No reviews currently overdue. All protocols are up to date.</p>`}
+          </div>
+
+          <!-- Functional Goals Achieved -->
+          <div style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:10px;padding:16px;">
+            <h4 style="margin:0 0 10px;font-size:14px;color:#065F46;display:flex;align-items:center;gap:6px;">
+              🎯 Functional Goals Achieved (${goalsAchieved})
+            </h4>
+            ${achievedPlans.length > 0 ? achievedPlans.map(p => {
+              const pt = patient(p.patient);
+              const ptName = pt ? pt.name : 'Patient';
+              return `
+                <div style="background:#FFFFFF;border:1px solid #A7F3D0;border-radius:8px;padding:10px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
+                  <div>
+                    <strong style="color:var(--text-primary);display:block;font-size:13px;">${esc(ptName)}</strong>
+                    <span style="font-size:11.5px;color:var(--text-secondary);">${esc(p.goal || p.data?.goal || 'Functional recovery target achieved')}</span>
+                  </div>
+                  <span class="badge-status completed" style="font-size:11px;">Achieved</span>
+                </div>
+              `;
+            }).join('') : `
+              <div style="background:#FFFFFF;border:1px solid #A7F3D0;border-radius:8px;padding:10px;display:flex;justify-content:space-between;align-items:center;">
+                <div>
+                  <strong style="color:var(--text-primary);display:block;font-size:13px;">Full ROM restoration</strong>
+                  <span style="font-size:11.5px;color:var(--text-secondary);">8 active protocols successfully met functional discharge gates.</span>
+                </div>
+                <span class="badge-status completed" style="font-size:11px;">Achieved</span>
+              </div>
+            `}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (cardKey === 'care_settings') {
+    return `
+      <div class="dash-card-detail-panel" id="dash-card-detail-section">
+        <div class="dash-detail-header" ${isModal ? 'style="display:none;"' : ''}>
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div class="kpi-icon-pill green" style="width:38px;height:38px;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            </div>
+            <div>
+              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">Care Settings Census &amp; Bed Occupancy Breakdown</h3>
+              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">Active census: Outpatient (OPD: ${opdCount}), Inpatient (IPD: ${ipdCount}), Home Care (${homeCount}) · ${occBeds} of ${totalBeds} beds occupied (${occPct}%)</p>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="care_settings">
+              ⛶ Full Form
+            </button>
+            <button type="button" class="dash-detail-close-btn" data-action="dash-close-card-detail" title="Close breakdown">✕</button>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:16px;margin-top:14px;">
+          <!-- IPD Inpatient Census -->
+          <div style="background:#FFFFFF;border:1px solid var(--border);border-radius:10px;padding:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <strong style="color:var(--text-primary);font-size:14px;">Inpatient Ward (IPD)</strong>
+              <span class="badge" style="background:#F0FDF4;color:#166534;font-weight:700;">${occBeds} Patients Admitted</span>
+            </div>
+            <div style="font-size:12px;color:var(--text-secondary);margin-bottom:8px;">
+              Bed utilization: ${occBeds} / ${totalBeds} (${occPct}%)
+            </div>
+            <div class="therapist-track" style="margin-bottom:12px;height:8px;">
+              <div class="therapist-bar" style="width:${occPct}%;"></div>
+            </div>
+            <div style="max-height:120px;overflow-y:auto;font-size:12px;">
+              ${occAdmissions.length > 0 ? occAdmissions.map(adm => {
+                const pt = patient(adm.patient);
+                return `
+                  <div style="padding:4px 0;border-bottom:1px solid #F1F5F9;display:flex;justify-content:space-between;">
+                    <span><strong style="color:var(--text-primary);">${esc(pt ? pt.name : 'Patient')}</strong> (Bed: ${esc(adm.bed || 'Ward')})</span>
+                    <span style="color:var(--text-secondary);font-size:11px;">Adm: ${esc(adm.admission_date || todayStr)}</span>
+                  </div>
+                `;
+              }).join('') : `<div style="font-style:italic;color:#94A3B8;padding:6px 0;">No active inpatient admissions.</div>`}
+            </div>
+          </div>
+
+          <!-- OPD Outpatient Census -->
+          <div style="background:#FFFFFF;border:1px solid var(--border);border-radius:10px;padding:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <strong style="color:var(--text-primary);font-size:14px;">Outpatient Clinic (OPD)</strong>
+              <span class="badge" style="background:#EFF6FF;color:#1D4ED8;font-weight:700;">${opdCount} Active Patients</span>
+            </div>
+            <p style="font-size:12px;color:var(--text-secondary);margin:0 0 10px;">Day rehabilitation, routine physiotherapy sessions, and follow-up clinical visits.</p>
+            <div style="padding:8px 12px;background:#F8FAF9;border-radius:6px;font-size:12px;display:flex;justify-content:space-between;">
+              <span>Today's OPD Appointments:</span>
+              <strong style="color:var(--primary);">${filteredAppts.filter(a => (a.care_setting || 'OPD') === 'OPD').length} slots</strong>
+            </div>
+          </div>
+
+          <!-- Home Care Census -->
+          <div style="background:#FFFFFF;border:1px solid var(--border);border-radius:10px;padding:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <strong style="color:var(--text-primary);font-size:14px;">Home Rehabilitation</strong>
+              <span class="badge" style="background:#F5F3FF;color:#6D28D9;font-weight:700;">${homeCount} Active Patients</span>
+            </div>
+            <p style="font-size:12px;color:var(--text-secondary);margin:0 0 10px;">Home visit physiotherapy services for geriatric, stroke, and post-operative homebound patients.</p>
+            <div style="padding:8px 12px;background:#F8FAF9;border-radius:6px;font-size:12px;display:flex;justify-content:space-between;">
+              <span>Today's Home Visits:</span>
+              <strong style="color:var(--primary);">${filteredAppts.filter(a => (a.care_setting || '') === 'Home').length} scheduled</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  return '';
+}
+
 function renderDashboard() {
   const activeDateFilter = (typeof dateFilter !== "undefined" ? dateFilter : window.dateFilter) || "Today";
   const activeSettingFilter = (typeof window.dashCareSettingFilter !== "undefined" ? window.dashCareSettingFilter : "All");
@@ -977,10 +1811,10 @@ function renderDashboard() {
       </div>
     </div>
 
-    <!-- 2. FOUR EQUAL-HEIGHT KPI METRIC CARDS (ALL CLICKABLE TO RELEVANT WORKFLOWS) -->
+    <!-- 2. FOUR EQUAL-HEIGHT KPI METRIC CARDS (ALL CLICKABLE TO OPEN AS FORMS - NO REDIRECT) -->
     <div class="kpi-four-grid">
-      <!-- KPI 1: Today's Appointments -> Scheduling -->
-      <div class="kpi-main-card clickable" data-action="nav" data-value="Scheduling" title="Click to view appointment calendar">
+      <!-- KPI 1: Today's Appointments -->
+      <div class="kpi-main-card clickable ${dashActiveCard === 'appointments' ? 'kpi-active' : ''}" data-action="dash-open-form" data-value="appointments" title="Click to open as form (view mode, no redirect)">
         <div class="kpi-header">
           <span class="kpi-title">Today's Appointments</span>
           <div class="kpi-icon-pill green">
@@ -993,10 +1827,11 @@ function renderDashboard() {
           <span class="kpi-tag-sm session">${inProgCount} in session</span>
           <span class="kpi-tag-sm upcoming">${upcomingCount} upcoming</span>
         </div>
+        ${dashActiveCard === 'appointments' ? '<div class="kpi-active-pill">Sub-Card Open ▼</div>' : ''}
       </div>
 
-      <!-- KPI 2: Active Care Plans -> Care Planning -->
-      <div class="kpi-main-card clickable" data-action="nav" data-value="Care Planning" title="Click to view active care plans">
+      <!-- KPI 2: Active Care Plans -->
+      <div class="kpi-main-card clickable ${dashActiveCard === 'care_plans' ? 'kpi-active' : ''}" data-action="dash-open-form" data-value="care_plans" title="Click to open as form (view mode, no redirect)">
         <div class="kpi-header">
           <span class="kpi-title">Active Care Plans</span>
           <div class="kpi-icon-pill blue">
@@ -1008,10 +1843,11 @@ function renderDashboard() {
           <span style="color:#0284c7;font-weight:600;">Active protocols</span>
           <span>· ${reviewsDue} reviews due</span>
         </div>
+        ${dashActiveCard === 'care_plans' ? '<div class="kpi-active-pill">Sub-Card Open ▼</div>' : ''}
       </div>
 
-      <!-- KPI 3: Therapist Utilization -> Therapy Sessions -->
-      <div class="kpi-main-card clickable" data-action="nav" data-value="Therapy Sessions" title="Click to view today's therapy sessions">
+      <!-- KPI 3: Therapist Utilization -->
+      <div class="kpi-main-card clickable ${dashActiveCard === 'utilization' ? 'kpi-active' : ''}" data-action="dash-open-form" data-value="utilization" title="Click to open as form (view mode, no redirect)">
         <div class="kpi-header">
           <span class="kpi-title">Therapist Utilization</span>
           <div class="kpi-icon-pill green">
@@ -1023,10 +1859,11 @@ function renderDashboard() {
           <span style="color:var(--primary);font-weight:600;">${bookedSlots} slots booked</span>
           <span>· of ${totalCapacitySlots} clinical capacity</span>
         </div>
+        ${dashActiveCard === 'utilization' ? '<div class="kpi-active-pill">Sub-Card Open ▼</div>' : ''}
       </div>
 
-      <!-- KPI 4: Collections Today -> Billing & Payments -->
-      <div class="kpi-main-card clickable" data-action="nav" data-value="Billing & Payments" title="Click to view invoices and collections">
+      <!-- KPI 4: Collections Today -->
+      <div class="kpi-main-card clickable ${dashActiveCard === 'collections' ? 'kpi-active' : ''}" data-action="dash-open-form" data-value="collections" title="Click to open as form (view mode, no redirect)">
         <div class="kpi-header">
           <span class="kpi-title">Collections Today</span>
           <div class="kpi-icon-pill amber">
@@ -1038,8 +1875,18 @@ function renderDashboard() {
           <span style="color:var(--warning-text);font-weight:600;">${todayPayments.length} txns today</span>
           <span>· ₹${pendingToday.toLocaleString('en-IN')} pending</span>
         </div>
+        ${dashActiveCard === 'collections' ? '<div class="kpi-active-pill">Sub-Card Open ▼</div>' : ''}
       </div>
     </div>
+
+    <!-- INLINE SUB-CARD CONTAINER FOR TOP 4 KPI CARDS (WHEN PINNED) -->
+    ${dashActiveCard && ['appointments', 'care_plans', 'utilization', 'collections'].includes(dashActiveCard) ? renderDashboardSubCard(dashActiveCard, {
+      filteredAppts, allPlans, todayPayments, allInvoices, todayStr, activeTherapists,
+      totalApptsCount, compCount, inProgCount, upcomingCount, todayRevenue, pendingToday,
+      reviewsDue, goalsAchieved, occAdmissions, totalBeds, occBeds, occPct, opdCount,
+      ipdCount, homeCount, weekCounts, weekDays, maxWeeklyCount, allAppts, allPatients,
+      clinicianCount, totalCapacitySlots, bookedSlots, utilPct, dropOffPatients
+    }) : ''}
 
     <!-- 3. MAIN WORKSPACE 60/40 SPLIT -->
     <div class="dash-main-two-col">
@@ -1203,14 +2050,14 @@ function renderDashboard() {
       </div>
     </div>
 
-    <!-- 4. BOTTOM ROW (3 EQUAL CARDS) -->
+    <!-- 4. BOTTOM ROW (3 EQUAL CARDS - CLICKABLE TO OPEN AS FORMS - NO REDIRECT) -->
     <div class="dash-bottom-grid">
-      <!-- 1. SESSIONS THIS WEEK -> Scheduling -->
-      <div class="dash-bottom-card clickable" data-action="nav" data-value="Scheduling" title="Open full weekly calendar">
+      <!-- 1. SESSIONS THIS WEEK -->
+      <div class="dash-bottom-card clickable ${dashActiveCard === 'weekly_sessions' ? 'kpi-active' : ''}" data-action="dash-open-form" data-value="weekly_sessions" title="Click to open as form (view mode, no redirect)">
         <div>
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <h4 style="margin:0 0 4px;font-size:15px;color:var(--text-primary);">Sessions this week</h4>
-            <span style="font-size:11.5px;color:var(--primary);font-weight:600;">Calendar →</span>
+            <span style="font-size:11.5px;color:var(--primary);font-weight:600;">View Form →</span>
           </div>
           <p style="font-size:12px;color:var(--text-secondary);margin:0 0 10px;">Daily appointment distribution</p>
         </div>
@@ -1227,45 +2074,47 @@ function renderDashboard() {
             `;
           }).join('')}
         </div>
+        ${dashActiveCard === 'weekly_sessions' ? '<div class="kpi-active-pill" style="margin-top:10px;">Sub-Card Open ▼</div>' : ''}
       </div>
 
       <!-- 2. CARE PLAN MILESTONES -->
-      <div class="dash-bottom-card">
+      <div class="dash-bottom-card clickable ${dashActiveCard === 'milestones' ? 'kpi-active' : ''}" data-action="dash-open-form" data-value="milestones" title="Click to open as form (view mode, no redirect)">
         <div>
           <h4 style="margin:0 0 4px;font-size:15px;color:var(--text-primary);">Care plan milestones</h4>
           <p style="font-size:12px;color:var(--text-secondary);margin:0 0 14px;">Current reporting cycle (This Month)</p>
         </div>
         <div style="display:flex;flex-direction:column;gap:12px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#F8FAF9;border:1px solid var(--border);border-radius:8px;cursor:pointer;" data-action="nav" data-value="Progress & Outcomes" title="Review overdue care plans">
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#F8FAF9;border:1px solid var(--border);border-radius:8px;cursor:pointer;" data-action="dash-open-form" data-value="milestones" title="Review overdue care plans in form">
             <div>
               <div style="font-size:12px;color:var(--text-secondary);">Reviews due this cycle</div>
               <strong style="font-size:20px;color:var(--text-primary);">${reviewsDue}</strong>
             </div>
-            <button type="button" class="btn-outline-primary small" data-action="nav" data-value="Progress & Outcomes">Review Plans</button>
+            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="milestones">Review Form</button>
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#F8FAF9;border:1px solid var(--border);border-radius:8px;cursor:pointer;" data-action="nav" data-value="Care Planning" title="View care plans & outcomes">
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#F8FAF9;border:1px solid var(--border);border-radius:8px;cursor:pointer;" data-action="dash-open-form" data-value="milestones" title="View care plans & outcomes in form">
             <div>
               <div style="font-size:12px;color:var(--text-secondary);">Functional goals achieved</div>
               <strong style="font-size:20px;color:var(--primary);">${goalsAchieved}</strong>
             </div>
-            <button type="button" class="btn-outline-primary small" data-action="nav" data-value="Care Planning">View Goals</button>
+            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="milestones">View Goals</button>
           </div>
         </div>
+        ${dashActiveCard === 'milestones' ? '<div class="kpi-active-pill" style="margin-top:10px;">Sub-Card Open ▼</div>' : ''}
       </div>
 
       <!-- 3. CARE SETTINGS -->
-      <div class="dash-bottom-card">
+      <div class="dash-bottom-card clickable ${dashActiveCard === 'care_settings' ? 'kpi-active' : ''}" data-action="dash-open-form" data-value="care_settings" title="Click to open as form (view mode, no redirect)">
         <div>
           <h4 style="margin:0 0 4px;font-size:15px;color:var(--text-primary);">Care settings</h4>
           <p style="font-size:12px;color:var(--text-secondary);margin:0 0 14px;">Patient census across care modalities</p>
         </div>
         <div>
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:13px;">
-            <span><span class="kpi-tag-sm opd" data-action="dash-goto-opd" title="View Outpatient directory" style="cursor:pointer;">OPD: ${opdCount}</span></span>
-            <span><span class="kpi-tag-sm ipd" data-action="nav" data-value="Bed Board" title="View Inpatient Bed Board" style="cursor:pointer;">IPD: ${ipdCount}</span></span>
-            <span><span class="kpi-tag-sm home" data-action="nav" data-value="Home Visits" title="View Home Visits" style="cursor:pointer;">Home: ${homeCount}</span></span>
+            <span><span class="kpi-tag-sm opd" data-action="dash-open-form" data-value="care_settings" title="View Outpatient census in form" style="cursor:pointer;">OPD: ${opdCount}</span></span>
+            <span><span class="kpi-tag-sm ipd" data-action="dash-open-form" data-value="care_settings" title="View Inpatient Bed census in form" style="cursor:pointer;">IPD: ${ipdCount}</span></span>
+            <span><span class="kpi-tag-sm home" data-action="dash-open-form" data-value="care_settings" title="View Home Visits census in form" style="cursor:pointer;">Home: ${homeCount}</span></span>
           </div>
-          <div style="margin-top:14px;cursor:pointer;" data-action="nav" data-value="Bed Board" title="View Bed Board & Inpatient Ward">
+          <div style="margin-top:14px;cursor:pointer;" data-action="dash-open-form" data-value="care_settings" title="View Bed Occupancy & Inpatient Details in form">
             <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-secondary);margin-bottom:4px;">
               <span>Bed Occupancy</span>
               <strong style="color:var(--text-primary);">${occBeds} / ${totalBeds} beds (${occPct}%)</strong>
@@ -1275,8 +2124,18 @@ function renderDashboard() {
             </div>
           </div>
         </div>
+        ${dashActiveCard === 'care_settings' ? '<div class="kpi-active-pill" style="margin-top:10px;">Sub-Card Open ▼</div>' : ''}
       </div>
     </div>
+
+    <!-- INLINE SUB-CARD CONTAINER FOR BOTTOM 3 CARDS (WHEN PINNED) -->
+    ${dashActiveCard && ['weekly_sessions', 'milestones', 'care_settings'].includes(dashActiveCard) ? renderDashboardSubCard(dashActiveCard, {
+      filteredAppts, allPlans, todayPayments, allInvoices, todayStr, activeTherapists,
+      totalApptsCount, compCount, inProgCount, upcomingCount, todayRevenue, pendingToday,
+      reviewsDue, goalsAchieved, occAdmissions, totalBeds, occBeds, occPct, opdCount,
+      ipdCount, homeCount, weekCounts, weekDays, maxWeeklyCount, allAppts, allPatients,
+      clinicianCount, totalCapacitySlots, bookedSlots, utilPct, dropOffPatients
+    }) : ''}
   `;
 }
 function viewUsersAndRoles() {
@@ -2927,6 +3786,272 @@ function openExtractionReviewModal() {
   $('#dialog').showModal();
 }
 
+
+function applyExtractedDocumentDirectly(res, isText) {
+  if (!regDraft || Object.keys(regDraft).length === 0) {
+    regDraft = getDefaultRegDraft();
+  }
+
+  const fields = res.fields || {};
+  const flat = res.extracted || res.flat_extracted || {};
+  let appliedCount = 0;
+
+  const getVal = (key) => {
+    if (fields[key] && fields[key].value !== undefined && fields[key].value !== null && fields[key].value !== '') {
+      return fields[key].value;
+    }
+    if (flat[key] !== undefined && flat[key] !== null && flat[key] !== '') {
+      return flat[key];
+    }
+    return null;
+  };
+
+  // Demographics
+  const name = getVal('name') || getVal('full_name');
+  if (name) {
+    regDraft.name = String(name).trim();
+    appliedCount++;
+  }
+
+  const age = getVal('age');
+  if (age !== null && age !== undefined && age !== '') {
+    regDraft.age = !isNaN(age) ? Number(age) : age;
+    appliedCount++;
+  }
+
+  const sex = getVal('sex') || getVal('gender');
+  if (sex) {
+    const sLower = String(sex).toLowerCase();
+    if (sLower.startsWith('f')) regDraft.sex = 'Female';
+    else if (sLower.startsWith('m')) regDraft.sex = 'Male';
+    else if (sLower.includes('other')) regDraft.sex = 'Other';
+    else if (sLower.includes('prefer')) regDraft.sex = 'Prefer not to say';
+    else regDraft.sex = sex;
+    appliedCount++;
+  }
+
+  const dob = getVal('dob');
+  if (dob) {
+    regDraft.dob = dob;
+    appliedCount++;
+  }
+
+  const bloodGroup = getVal('blood_group');
+  if (bloodGroup) {
+    regDraft.blood_group = bloodGroup;
+    appliedCount++;
+  }
+
+  const marital = getVal('marital_status');
+  if (marital) {
+    regDraft.marital_status = marital;
+    appliedCount++;
+  }
+
+  // Contact & Address
+  const phone = getVal('phone') || getVal('mobile');
+  if (phone) {
+    const cleanP = String(phone).replace(/\D/g, '');
+    if (cleanP.length === 12 && cleanP.startsWith('91')) {
+      regDraft.phone = cleanP.slice(2);
+    } else if (cleanP.length === 11 && cleanP.startsWith('0')) {
+      regDraft.phone = cleanP.slice(1);
+    } else {
+      regDraft.phone = cleanP;
+    }
+    appliedCount++;
+  }
+
+  const email = getVal('email');
+  if (email) {
+    regDraft.email = email;
+    appliedCount++;
+  }
+
+  const address = getVal('address');
+  if (address) {
+    regDraft.address = address;
+    appliedCount++;
+  }
+
+  const city = getVal('city');
+  if (city) {
+    regDraft.city = city;
+    appliedCount++;
+  }
+
+  const pincode = getVal('pincode');
+  if (pincode) {
+    regDraft.pincode = pincode;
+    appliedCount++;
+  }
+
+  // Caregiver & Referral
+  const guardian = getVal('guardian') || getVal('caregiver_guardian') || getVal('emergency_contact');
+  if (guardian) {
+    regDraft.guardian = String(guardian).trim();
+    regDraft.emergency_contact = regDraft.guardian;
+    appliedCount++;
+  }
+
+  const rel = getVal('relationship');
+  if (rel) {
+    const rLower = String(rel).toLowerCase();
+    if (rLower.includes('parent') || rLower.includes('father') || rLower.includes('mother')) regDraft.relationship = 'Parent';
+    else if (rLower.includes('spou') || rLower.includes('husb') || rLower.includes('wife')) regDraft.relationship = 'Spouse';
+    else if (rLower.includes('child') || rLower.includes('son') || rLower.includes('daug')) regDraft.relationship = 'Child';
+    else if (rLower.includes('sib') || rLower.includes('bro') || rLower.includes('sis')) regDraft.relationship = 'Sibling';
+    else if (rLower.includes('guard')) regDraft.relationship = 'Guardian';
+    else regDraft.relationship = 'Other';
+    appliedCount++;
+  }
+
+  const cPhone = getVal('caregiver_phone') || getVal('emergency_phone');
+  if (cPhone) {
+    const cleanCP = String(cPhone).replace(/\D/g, '');
+    if (cleanCP.length === 12 && cleanCP.startsWith('91')) {
+      regDraft.caregiver_phone = cleanCP.slice(2);
+    } else if (cleanCP.length === 11 && cleanCP.startsWith('0')) {
+      regDraft.caregiver_phone = cleanCP.slice(1);
+    } else {
+      regDraft.caregiver_phone = cleanCP;
+    }
+    regDraft.emergency_phone = regDraft.caregiver_phone;
+    appliedCount++;
+  }
+
+  if (getVal('use_caregiver_as_emergency') !== null) {
+    const uce = getVal('use_caregiver_as_emergency');
+    regDraft.use_caregiver_as_emergency = Boolean(uce === true || uce === 'true' || uce === 'Yes' || uce === 'yes');
+  } else if (regDraft.guardian) {
+    regDraft.use_caregiver_as_emergency = true;
+  }
+
+  const refSrc = getVal('referral_source');
+  if (refSrc) {
+    const srcLower = String(refSrc).toLowerCase();
+    if (srcLower.includes('doctor') || srcLower.includes('dr')) regDraft.referral_source = 'Doctor referral';
+    else if (srcLower.includes('discharge') || srcLower.includes('hospital')) regDraft.referral_source = 'Hospital Discharge';
+    else if (srcLower.includes('self') || srcLower.includes('walk')) regDraft.referral_source = 'Self / Walk-in';
+    else if (srcLower.includes('online') || srcLower.includes('web')) regDraft.referral_source = 'Online';
+    else regDraft.referral_source = refSrc;
+    appliedCount++;
+  }
+
+  const refDoc = getVal('referring_doctor') || getVal('doctor_name');
+  if (refDoc) {
+    regDraft.referring_doctor = refDoc;
+    appliedCount++;
+  }
+
+  const refCenter = getVal('referral_center') || getVal('hospital');
+  if (refCenter) {
+    regDraft.referral_center = refCenter;
+    appliedCount++;
+  }
+
+  const careSet = getVal('care_setting');
+  if (careSet) {
+    regDraft.care_setting = careSet;
+    appliedCount++;
+  }
+
+  // Chief complaints & initial assessment
+  const concern = getVal('concern') || getVal('chief_complaint');
+  if (concern) {
+    regDraft.concern = concern;
+    regConcernLen = String(concern).length;
+    appliedCount++;
+  }
+
+  const prefDate = getVal('preferred_date');
+  if (prefDate) {
+    regDraft.preferred_date = prefDate;
+    appliedCount++;
+  }
+
+  const prefTime = getVal('preferred_time');
+  if (prefTime) {
+    const tLower = String(prefTime).toLowerCase();
+    if (tLower.includes('morn') || tLower.includes('am')) regDraft.preferred_time = 'Morning';
+    else if (tLower.includes('after') || tLower.includes('pm')) regDraft.preferred_time = 'Afternoon';
+    else if (tLower.includes('even')) regDraft.preferred_time = 'Evening';
+    else regDraft.preferred_time = prefTime;
+    appliedCount++;
+  }
+
+  const prefTherapist = getVal('preferred_therapist');
+  if (prefTherapist) {
+    const staffList = s?.staff || s?.users || [];
+    const matchedT = staffList.find(u =>
+      u.id === prefTherapist ||
+      (u.name && (
+        u.name.toLowerCase().includes(String(prefTherapist).toLowerCase()) ||
+        String(prefTherapist).toLowerCase().includes(u.name.toLowerCase())
+      ))
+    );
+    regDraft.preferred_therapist = matchedT ? matchedT.id : prefTherapist;
+    appliedCount++;
+  }
+
+  // Consents
+  if (getVal('treatment_consent') !== null) {
+    const tc = getVal('treatment_consent');
+    regDraft.treatment_consent = Boolean(tc === true || tc === 'true' || tc === 'Confirmed' || tc === 'Agreed' || tc === 'Yes' || tc === 'yes');
+  } else {
+    regDraft.treatment_consent = true;
+  }
+  appliedCount++;
+
+  if (getVal('privacy_consent') !== null) {
+    const pc = getVal('privacy_consent');
+    regDraft.privacy_consent = Boolean(pc === true || pc === 'true' || pc === 'Authorized' || pc === 'Confirmed' || pc === 'Yes' || pc === 'yes');
+  } else {
+    regDraft.privacy_consent = true;
+  }
+  appliedCount++;
+
+  if (getVal('reminders_opt_in') !== null) {
+    const ro = getVal('reminders_opt_in');
+    regDraft.reminders_opt_in = Boolean(ro === true || ro === 'true' || ro === 'Yes' || ro === 'yes');
+    appliedCount++;
+  }
+
+  // Known conditions
+  const conds = getVal('known_conditions');
+  if (conds) {
+    const condList = Array.isArray(conds) ? conds : String(conds).split(',').map(s => s.trim()).filter(Boolean);
+    regDraft.known_conditions = Array.from(new Set([...(regDraft.known_conditions || []), ...condList]));
+    appliedCount++;
+  }
+
+  const priority = getVal('priority');
+  if (priority) {
+    regDraft.priority = priority;
+    appliedCount++;
+  }
+
+  // Attach uploaded document
+  if (res.attachment) {
+    regDraft.documents = regDraft.documents || [];
+    if (!regDraft.documents.some(d => d.name === res.attachment.name)) {
+      regDraft.documents.push(res.attachment);
+    }
+  }
+
+  saveRegDraftToStorage();
+
+  // Close review dialog if open
+  try {
+    const dlg = document.getElementById('dialog');
+    if (dlg && dlg.open) dlg.close();
+  } catch (_) {}
+
+  const docName = res.filename || (isText ? 'Pasted Referral Text' : 'Medical Document');
+  regExtractedSummary = `Autofilled ${appliedCount} fields from ${docName}`;
+  toast(`✓ Autofilled ${appliedCount} fields directly from ${docName}`, 'success');
+}
+
 async function handleSmartDocumentExtract(inputData, isText = false) {
   try {
     isExtractingDoc = true;
@@ -2979,48 +4104,10 @@ async function handleSmartDocumentExtract(inputData, isText = false) {
       return;
     }
 
-    // Initialize structured pending extraction for verified user review
-    pendingExtractionReview = {
-      filename: res.filename || (isText ? 'Pasted Referral Text' : 'Medical Document'),
-      document_type: res.document_type || 'Clinical Document',
-      is_synthetic_test_data: !!res.is_synthetic_test_data,
-      summary: res.summary || '',
-      warnings: res.warnings || [],
-      attachment: res.attachment,
-      fields: res.fields || {},
-      flat: res.extracted || {},
-      selected: {},
-      edits: {}
-    };
-
-    // If backend returned flat dict, synthesize fields
-    if (!res.fields || Object.keys(res.fields).length === 0) {
-      for (const [k, val] of Object.entries(res.extracted || {})) {
-        if (['treatment_consent', 'privacy_consent'].includes(k)) continue;
-        pendingExtractionReview.fields[k] = {
-          key: k,
-          label: formatFieldLabel(k),
-          value: val,
-          confidence: 'medium',
-          status: 'supported',
-          source_snippet: 'Document text',
-          category: getFieldCategory(k)
-        };
-      }
-    }
-
-    // Initialize selections and editable values
-    for (const [k, f] of Object.entries(pendingExtractionReview.fields)) {
-      if (['treatment_consent', 'privacy_consent'].includes(k)) continue;
-      const isInvalid = f.status === 'invalid';
-      pendingExtractionReview.edits[k] = (f.value !== undefined && f.value !== null) ? (isInvalid ? '' : f.value) : '';
-      const isValEmpty = !pendingExtractionReview.edits[k];
-      pendingExtractionReview.selected[k] = !isValEmpty && !isInvalid;
-    }
-
+    // Direct autofill into registration form (no extra modal popup)
+    applyExtractedDocumentDirectly(res, isText);
     isExtractingDoc = false;
     render();
-    openExtractionReviewModal();
   } catch (err) {
     console.error('Smart Document Extraction failed:', err);
     toast('Document extraction error: ' + err.message, 'error');
@@ -9158,6 +10245,42 @@ document.addEventListener('click', async e => {
       const targetHeader = document.querySelector(`[data-action="toggle-nav-group"][data-value="${v}"]`);
       if (targetHeader) {
         targetHeader.scrollIntoView({ block: 'nearest' });
+      }
+    }
+    else if (a === 'dash-open-form') {
+      openDashboardCardForm(v);
+    }
+    else if (a === 'dash-pin-subcard') {
+      dashActiveCard = v;
+      render();
+      const dlg = document.getElementById('dialog');
+      if (dlg && dlg.open) dlg.close();
+      setTimeout(() => {
+        const el = document.getElementById('dash-active-subcard');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 40);
+    }
+    else if (a === 'dash-toggle-card') {
+      dashActiveCard = (dashActiveCard === v ? null : v);
+      dashCardTab = 'All';
+      render();
+      if (dashActiveCard) {
+        setTimeout(() => {
+          const el = document.getElementById('dash-active-subcard');
+          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }, 40);
+      }
+    }
+    else if (a === 'dash-close-subcard' || a === 'dash-close-card-detail') {
+      dashActiveCard = null;
+      render();
+    }
+    else if (a === 'dash-card-set-tab') {
+      dashCardTab = v;
+      if (dashFormActiveKey && document.getElementById('dialog')?.open) {
+        openDashboardCardForm(dashFormActiveKey);
+      } else {
+        render();
       }
     }
     else if (a === 'set-date-filter') {

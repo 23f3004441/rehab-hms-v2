@@ -116,11 +116,24 @@ def execute_command(action: str, body: dict, request: Request, db: Session = Dep
                 if mperms.get(ptype, False) and mperms.get("view", False):
                     has_perm = True
 
-    # Clinical isolation: Admin alone NEVER has clinical signing authority
-    if user.role == "admin" and action in {"assessment", "plan", "complete", "review", "signNote", "amendNote",
-                                         "measureTrack", "measureUpdate", "measureRetire", "measureReorder",
-                                         "measureSuggestionDismiss", "outcomeReview", "outcomeReviewUpdate"}:
-        has_perm = False
+    # Clinical isolation: Admin alone has clinical signing authority only if configured in role permissions
+    clinical_signing_actions = {
+        "assessment", "plan", "complete", "review", "signNote", "amendNote",
+        "measureTrack", "measureUpdate", "measureRetire", "measureReorder",
+        "measureSuggestionDismiss", "outcomeReview", "outcomeReviewUpdate"
+    }
+    if user.role == "admin" and action in clinical_signing_actions:
+        role_def = db.get(RoleDefinition, user.role)
+        req = ACTION_PERMISSIONS.get(action)
+        if req and role_def and role_def.permissions:
+            mod, ptype = req
+            mperms = role_def.permissions.get(mod, {})
+            if mperms.get(ptype, False) and mperms.get("view", False):
+                has_perm = True
+            else:
+                has_perm = False
+        else:
+            has_perm = False
 
     # The identity/role lookups above already auto-began a transaction
     # (SQLAlchemy 2.x), so commit/rollback it explicitly instead of db.begin().

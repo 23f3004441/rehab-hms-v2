@@ -145,3 +145,101 @@ def test_age_dob_discrepancy_detection():
     assert "differs from calculated age" in res["fields"]["age"]["review_reason"]
     assert any("differs from calculated age" in w for w in res["warnings"])
 
+
+def test_patient_registration_summary_extraction():
+    summary_text = """
+    HospAI Rehabilitation & Physiotherapy
+    Patient Intake & Official Registration Record
+    PT-0022
+    Date: 2026-11-10
+
+    Sanvi Sharma
+    Age / Gender: 16 Yrs • Female • Blood: B+
+    Primary Mobile: +91 9988989898
+    Emergency / Caregiver: Rajesh Sharma (9876543222)
+    Care Setting: Outpatient • Priority: Routine
+    Address: Flat 402, Green Valley Apartments, Banjara Hills, Hyderabad - 500034
+
+    Clinical Presentation & Intake Notes
+    Primary Concern / Diagnosis: Post ACL reconstruction rehabilitation, knee stiffness, pain during weight bearing
+    Allergies: Penicillin
+    Surgical History: Right knee ACL reconstruction
+    Assigned / Preferred Clinician: Dr. Vikram Rao, MD
+    Referred By: Dr. Ramesh Kumar (Apollo Hospital)
+
+    Informed Consent & Data Privacy
+    Treatment Consent: Confirmed and agreed by patient/guardian.
+    Privacy & Medical Records Release: Authorized for direct care and institutional continuity.
+    Authorized Signature: Rajesh Sharma (Guardian)
+    Recorded: 2026-11-10
+    """
+    res = extract_structured_document(summary_text)
+    f = res["fields"]
+
+    # 1. Patient Details
+    assert f["name"]["value"] == "Sanvi Sharma"
+    assert f["age"]["value"] == 16
+    assert f["sex"]["value"] == "Female"
+    assert f["blood_group"]["value"] == "B+"
+    assert f["phone"]["value"] == "9988989898"
+    assert "Flat 402" in f["address"]["value"]
+    assert f["city"]["value"] == "Hyderabad"
+    assert f["pincode"]["value"] == "500034"
+
+    # 2. Caregiver & Referral
+    assert f["guardian"]["value"] == "Rajesh Sharma"
+    assert f["relationship"]["value"] == "Guardian"
+    assert f["caregiver_phone"]["value"] == "9876543222"
+    assert f["referring_doctor"]["value"] == "Dr. Ramesh Kumar"
+    assert f["referral_center"]["value"] == "Apollo Hospital"
+    assert f["referral_source"]["value"] == "Doctor referral"
+    assert f["care_setting"]["value"] == "Outpatient"
+
+    # 3. Chief Complaints & Initial Assessment
+    assert "Post ACL reconstruction" in f["concern"]["value"]
+    assert f["preferred_date"]["value"] == "2026-11-10"
+    assert "Vikram Rao" in f["preferred_therapist"]["value"]
+    assert f["treatment_consent"]["value"] is True
+    assert f["privacy_consent"]["value"] is True
+
+
+def test_sample_rehab_patient_registration_pdf():
+    pdf_path = os.path.join(os.path.dirname(__file__), "fixtures", "Sample_Rehab_Patient_Registration.pdf")
+    assert os.path.exists(pdf_path), f"File not found: {pdf_path}"
+    with open(pdf_path, "rb") as f:
+        file_bytes = f.read()
+
+    text = extract_text_from_pdf(file_bytes)
+    assert len(text.strip()) > 0
+
+    res = extract_structured_document(text)
+    f = res["fields"]
+
+    # Demographics
+    assert f["name"]["value"] == "Kavya Reddy"
+    assert f["age"]["value"] == 42
+    assert f["sex"]["value"] == "Female"
+    assert f["blood_group"]["value"] == "B+"
+    assert f["address"]["value"] == "Flat 302, Example Residency, Kondapur"
+    assert f["city"]["value"] == "Hyderabad"
+
+    # Caregiver & Referral
+    assert f["guardian"]["value"] == "Nikhil Reddy"
+    assert f["relationship"]["value"] == "Spouse"
+    assert f["caregiver_phone"]["value"] == "0000000242"
+    assert f["use_caregiver_as_emergency"]["value"] is True
+    assert f["referral_source"]["value"] == "Doctor referral"
+    assert f["referring_doctor"]["value"] == "Dr. Sahana Varma, Orthopaedics"
+    assert f["referral_center"]["value"] == "Example Orthopaedic Clinic"
+
+    # Complaints & Preferences
+    assert "Left shoulder pain for four weeks" in f["concern"]["value"]
+    assert "difficulty dressing" in f["concern"]["value"]
+    assert f["preferred_date"]["value"] == "2026-11-14"
+    assert f["preferred_time"]["value"] == "Morning"
+    assert "Priya Menon" in f["preferred_therapist"]["value"]
+    assert f["treatment_consent"]["value"] is True
+    assert f["privacy_consent"]["value"] is True
+
+
+

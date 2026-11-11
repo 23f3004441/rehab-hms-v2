@@ -2285,6 +2285,30 @@ dialog.modal-wide {
   max-width: 96vw;
   max-height: 92vh;
 }
+dialog.modal-dash-form {
+  width: 960px;
+  max-width: 95vw;
+  max-height: 74vh;
+  padding: 18px 24px;
+  position: fixed;
+  top: 70px;
+  bottom: auto;
+  margin: 0 auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 20px 60px rgba(7, 23, 33, 0.28);
+  animation: modalSlideDown 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes modalSlideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
 
 .modal-foot {
   display: flex;
@@ -5475,3 +5499,157 @@ aside { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transp
 .po-stat-go { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 22px; color: var(--text-secondary); }
 .po-link { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--text-primary); text-align: left; cursor: pointer; }
 .po-link:hover { color: var(--primary); text-decoration: underline; background: none; }
+
+/* DASHBOARD INLINE CARD DETAILS */
+.kpi-main-card.kpi-active,
+.dash-bottom-card.kpi-active {
+  border-color: var(--primary) !important;
+  box-shadow: 0 0 0 2px var(--primary-light), 0 8px 24px rgba(22, 143, 136, 0.18) !important;
+  background: #F4FAF8 !important;
+  position: relative;
+}
+.kpi-active-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--primary);
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 12px;
+  margin-top: 6px;
+  width: fit-content;
+}
+.dash-card-detail-panel {
+  background: var(--surface);
+  border: 1.5px solid var(--primary-light);
+  border-radius: 12px;
+  padding: 22px;
+  margin: 18px 0 24px 0;
+  box-shadow: 0 8px 28px rgba(16, 26, 45, 0.08);
+  animation: fadeInDown 0.2s ease-out;
+}
+@keyframes fadeInDown {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.dash-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.dash-detail-close-btn {
+  background: #F1F5F9;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: bold;
+  transition: all 0.15s ease;
+}
+.dash-detail-close-btn:hover {
+  background: #EF4444;
+  border-color: #EF4444;
+  color: #FFFFFF;
+  transform: rotate(90deg);
+}
+.dash-pill-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 140px;
+}
+
+/* Dashboard Inline Sub-Card */
+.kpi-subcard-container {
+  background: #ffffff;
+  border: 1.5px solid var(--primary);
+  border-radius: 12px;
+  padding: 20px 22px;
+  margin: 16px 0 24px 0;
+  box-shadow: 0 6px 24px rgba(13, 148, 136, 0.12);
+  animation: subcardSlideIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes subcardSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.kpi-subcard-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1.5px solid #E2E8F0;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.btn-subcard-close {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 6px;
+  background: #F1F5F9;
+  border: 1px solid #CBD5E1;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.btn-subcard-close:hover {
+  background: #FEE2E2;
+  border-color: #FCA5A5;
+  color: #DC2626;
+}
+.kpi-subcard-container .dash-card-detail-panel {
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  background: transparent !important;
+  animation: none !important;
+}
+.kpi-subcard-container .dash-card-detail-panel .dash-detail-header {
+  display: none !important;
+}
+.btn-back-dashboard {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  font-size: 13.5px;
+  font-weight: 600;
+  border-radius: 8px;
+  cursor: pointer;
+  background: #ffffff;
+  border: 1.5px solid var(--primary);
+  color: var(--primary);
+  transition: all 0.15s ease;
+}
+.btn-back-dashboard:hover {
+  background: var(--primary);
+  color: #ffffff;
+}
