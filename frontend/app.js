@@ -3407,6 +3407,45 @@ function viewRegistrationSuccess(p) {
   const lastWaNotif = waLastFor(p.id);
   const waPerm = waCurrentPermission(p.id, 'patient', p.phone);
 
+  const clinicName = s?.settings?.name || 'Restore Physiotherapy & Rehab Centre';
+  const clinicPhone = s?.settings?.phone || '080-41234567';
+  const cleanPhone = (p.phone || '').replace(/\D/g, '');
+  const e164Phone = cleanPhone.startsWith('91') && cleanPhone.length === 12 ? cleanPhone : ('91' + cleanPhone.slice(-10));
+
+  const waFullText = hasBookedAssessment ?
+`Hello ${p.name},
+Your registration at ${clinicName} is complete.
+
+Patient ID: ${patientCode}
+Assessment: ${asmtWhen}
+Therapist: ${asmtTherapistName || 'Assigned Physiotherapist'}
+Room: ${asmtAppt?.room || 'Therapy 1'}
+
+Please be ready for your assessment at the scheduled time.
+For assistance, contact ${clinicPhone}.`
+:
+`Hello ${p.name},
+Your registration at ${clinicName} is complete.
+
+Patient ID: ${patientCode}
+Registered on: ${fmtDateShort(pData.registered_at ? pData.registered_at.slice(0, 10) : C.today())}
+
+Your assessment appointment has not yet been confirmed.
+For assistance, contact ${clinicPhone}.`;
+
+  const waUrl = `https://wa.me/${e164Phone}?text=${encodeURIComponent(waFullText)}`;
+
+  const cgPhone = (pData.caregiver_phone || '').replace(/\D/g, '');
+  const cgE164 = cgPhone.startsWith('91') && cgPhone.length === 12 ? cgPhone : ('91' + cgPhone.slice(-10));
+  const cgName = (pData.guardian_name || (pData.guardian || '').split('(')[0] || 'Caregiver').trim();
+  const cgWaUrl = cgPhone ? `https://wa.me/${cgE164}?text=${encodeURIComponent(
+`Hello ${cgName},
+Registration for your ward ${p.name} at ${clinicName} is complete.
+
+Patient ID: ${patientCode}
+${hasBookedAssessment ? `Assessment: ${asmtWhen}\nTherapist: ${asmtTherapistName || 'Assigned Physiotherapist'}\nRoom: ${asmtAppt?.room || 'Therapy 1'}\n\nPlease ensure the patient is ready for assessment.` : 'Assessment appointment has not yet been confirmed.'}
+For assistance, contact ${clinicPhone}.`)}` : '';
+
 
   return `
     <div style="max-width:1100px;margin:0 auto;padding-bottom:40px;">
@@ -3426,7 +3465,7 @@ function viewRegistrationSuccess(p) {
             ▶ Start Initial Assessment →
           </button>
           ${canSendWA() ? `<button type="button" class="light wa-action-btn" data-action="wa-open" data-value="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;">${WA_ICON} Send details on WhatsApp</button>` : ''}
-          <button type="button" class="light" data-action="success-reset-reg"          <button type="button" class="light" data-action="success-reset-reg" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;">+ Register Another</button>
+          <button type="button" class="light" data-action="success-reset-reg" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;">+ Register Another</button>
           <button type="button" class="light" data-action="success-open-profile" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;">Full Profile</button>
         </div>
       </div>
@@ -3494,18 +3533,35 @@ function viewRegistrationSuccess(p) {
 
         <!-- Right Column: WhatsApp Notification & First Assessment Booking -->
         <div style="display:flex;flex-direction:column;gap:18px;">
-          <!-- WhatsApp confirmation (server-built approved template, reviewed before sending) -->
-          <div class="card" style="padding:18px 20px;border-left:4px solid #16a34a;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <!-- WhatsApp confirmation (Dual-channel: Meta Cloud API + 1-Click wa.me) -->
+          <div class="card" style="padding:18px 20px;border-left:4px solid #16a34a;background:#fff;box-shadow:0 2px 8px rgba(22,163,74,0.08);">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
               <div style="min-width:0;">
-                <h3 style="margin:0 0 4px;font-size:15px;color:#0f172a;display:flex;align-items:center;gap:8px;">${WA_ICON} WhatsApp confirmation</h3>
-                <div style="font-size:12.5px;color:#64748b;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <h3 style="margin:0 0 4px;font-size:15px;color:#0f172a;display:flex;align-items:center;gap:8px;">${WA_ICON} WhatsApp Confirmation</h3>
+                <div style="font-size:12.5px;color:#64748b;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+                  <span>Recipient: <strong>+91 ${esc(p.phone)}</strong> (${esc(p.name)})</span>
                   <span>Permission: <span class="wa-chip ${waPermissionText(waPerm).cls}">${esc(waPermissionText(waPerm).label)}</span></span>
                   <span>Status: ${lastWaNotif ? `${waStatusChip(lastWaNotif.status)} <span>${esc(waFmt(lastWaNotif.status_updated_at || lastWaNotif.created_at))}</span>` : waStatusChip('')}</span>
                 </div>
-                <div style="font-size:12px;color:#64748b;margin-top:6px;">${hasBookedAssessment ? 'The message will include the booked assessment.' : 'No assessment is booked yet, so the message will say the assessment is not yet confirmed.'} You review the exact message before it is sent.</div>
               </div>
-              ${canSendWA() ? `<button type="button" class="primary wa-action-btn" data-action="wa-open" data-value="${esc(p.id)}" style="font-size:13px;padding:8px 16px;">Send details on WhatsApp</button>` : ''}
+              ${canSendWA() ? `<button type="button" class="light wa-action-btn" data-action="wa-open" data-value="${esc(p.id)}" style="font-size:12px;padding:6px 12px;">Review (Cloud API)</button>` : ''}
+            </div>
+
+            <!-- WhatsApp Speech Bubble Preview -->
+            <div style="background:#e7f8ef;border:1px solid #bbf7d0;border-radius:10px;padding:12px 14px;margin-bottom:12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.5;color:#111827;white-space:pre-wrap;">${esc(waFullText)}</div>
+
+            <!-- Actions row -->
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <a href="${waUrl}" target="_blank" rel="noopener" class="button primary" style="background:#25D366;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:6px;text-decoration:none;box-shadow:0 2px 6px rgba(37,211,102,0.3);">
+                ${WA_ICON} 1-Click WhatsApp (wa.me) →
+              </a>
+              ${canSendWA() ? `<button type="button" class="primary wa-action-btn" data-action="wa-open" data-value="${esc(p.id)}" style="font-size:12.5px;padding:8px 14px;">Send via Cloud API</button>` : ''}
+              <button type="button" class="light" data-action="wa-copy-msg" data-text="${esc(waFullText)}" style="font-size:12px;padding:7px 12px;border-radius:8px;">📋 Copy Text</button>
+              ${cgWaUrl ? `
+                <a href="${cgWaUrl}" target="_blank" rel="noopener" class="button light" style="font-size:12px;padding:6px 12px;background:#f0fdf4;color:#166534;border:1px solid #86efac;border-radius:8px;text-decoration:none;display:inline-flex;align-items:center;gap:5px;font-weight:600;">
+                  ${WA_ICON} Send to Caregiver (${esc(cgName)})
+                </a>
+              ` : ''}
             </div>
           </div>
 
