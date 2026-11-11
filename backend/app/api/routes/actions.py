@@ -33,6 +33,7 @@ ACTION_PERMISSIONS = {
     'messagingPermission': ('patient_management', 'edit'),
     'notificationSend': ('patient_management', 'edit'),
     'notificationRetry': ('patient_management', 'edit'),
+    'notificationManual': ('patient_management', 'edit'),
     'measureTrack': ('progress_outcomes', 'edit'),
     'measureUpdate': ('progress_outcomes', 'edit'),
     'measureRetire': ('progress_outcomes', 'edit'),

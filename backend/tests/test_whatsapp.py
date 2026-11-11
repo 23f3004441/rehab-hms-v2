@@ -433,3 +433,110 @@ def test_registration_without_booking_creates_no_appointment(env):
     app, _ = env
     _, _, pid = register(app, preferred_time='Morning', preferred_therapist='therapist', preferred_date=tomorrow())
     assert _rows(app, Appointment, patient=pid) == []
+
+
+# ------------------------------------------------------------------ manual "Open in WhatsApp" hand-off
+def manual(c, csrf, pid, recipient='patient', fp=None):
+    return action(c, csrf, 'notificationManual', {'patient': pid, 'recipient_type': recipient,
+                                                  'preview_fingerprint': fp if fp is not None else preview(c, pid, recipient)['preview_fingerprint']})
+
+
+def test_manual_handoff_works_without_cloud_api_and_is_never_recorded_as_sent(env, monkeypatch):
+    from app.models import Audit
+    monkeypatch.setenv('WHATSAPP_ENABLED', 'false')                 # Cloud API not configured
+    app, _ = env
+    rc, rcsrf, pid = register(app)
+    pv = preview(rc, pid)
+    assert pv['ok'] is False and pv['manual_ok'] is False           # permission still required
+    assert 'WhatsApp is not configured on the server.' in pv['blocking']
+    assert 'WhatsApp is not configured on the server.' not in pv['manual_blocking']
+    assert manual(rc, rcsrf, pid).status_code == 409                # blocked until permission is recorded
+    grant(rc, rcsrf, pid)
+    pv = preview(rc, pid)
+    assert pv['ok'] is False and pv['manual_ok'] is True and pv['manual_blocking'] == []
+    assert pv['preview_text'].startswith('Hello Asha Menon,')
+    assert manual(rc, rcsrf, pid).status_code == 200
+    assert _rows(app, Notification, patient=pid) == []              # not a notification: never Sent / Delivered
+    ev = [a for a in _rows(app, Audit) if a.action == 'whatsapp_manual_opened']
+    assert len(ev) == 1 and ev[0].actor == 'reception' and ev[0].entity_id == f'{pid}|patient|registration'
+    st = rc.get('/api/state').json()
+    assert [(m['patient'], m['message_type'], m['by']) for m in st['whatsappManual']] == [(pid, 'Registration confirmation', 'Reception')]
+    assert st['notifications'] == []
+    assert send(rc, rcsrf, pid).status_code == 409                  # the tracked API path stays blocked
+
+
+def test_manual_handoff_rules(env, monkeypatch):
+    monkeypatch.setenv('WHATSAPP_ENABLED', 'false')
+    app, _ = env
+    rc, rcsrf, pid = register(app)
+    grant(rc, rcsrf, pid)
+    assert manual(rc, rcsrf, pid, fp='stale-fingerprint').status_code == 409      # changed since preview
+    assert manual(rc, rcsrf, pid, recipient='caregiver').status_code == 409       # no caregiver on record
+    tc, tcsrf = make_client(app, 'therapist')
+    assert manual(tc, tcsrf, pid, fp='x').status_code == 403                      # therapists cannot send
+    wa_cfg_missing = [b for b in preview(rc, pid)['manual_blocking']]
+    assert wa_cfg_missing == []
+
+
+def test_manual_handoff_blocked_for_clinic_placeholders(env, monkeypatch):
+    from app.models import Settings
+    monkeypatch.setenv('WHATSAPP_ENABLED', 'false')
+    app, _ = env
+    rc, rcsrf, pid = register(app)
+    grant(rc, rcsrf, pid)
+    with factory(app.state.engine)() as db, db.begin():
+        db.get(Settings, 1).data = {'name': 'Test Centre', 'address': 'x', 'phone': 'Configure contact number', 'bedPolicyConfirmed': True}
+    pv = preview(rc, pid)
+    assert pv['manual_ok'] is False and any('contact number' in b for b in pv['manual_blocking'])    # never send placeholder text
+    assert manual(rc, rcsrf, pid, fp=pv['preview_fingerprint']).status_code == 409
+
+
+# ------------------------------------------------------------------ assign / change therapist (care team)
+def _assign(c, csrf, pid, staff, **extra):
+    return action(c, csrf, 'assignPatient', {'patient': pid, 'staff': staff, 'role': 'therapist', 'start_date': today(), **extra})
+
+
+def test_assign_change_replaces_the_previous_therapist(env):
+    from app.models import PatientAssignment, User
+    app, _ = env
+    with factory(app.state.engine)() as db, db.begin():
+        db.add(User(id='ther2', username='ther2', name='Second Therapist', role='therapist', password_hash=db.get(User, 'therapist').password_hash, active=True))
+    _, _, pid = register(app)
+    lc, lcsrf = make_client(app, 'clinical_lead')
+    assert _assign(lc, lcsrf, pid, 'therapist').status_code == 200
+    assert _assign(lc, lcsrf, pid, 'therapist').status_code == 200                 # same person again: no duplicate row
+    assert len(_rows(app, PatientAssignment, patient=pid)) == 1
+    assert _assign(lc, lcsrf, pid, 'ther2').status_code == 200                     # change
+    active = [a.staff for a in _rows(app, PatientAssignment, patient=pid) if a.end_date is None or a.end_date >= today()]
+    assert active == ['ther2']                                                     # the first therapist is replaced
+    t1, _ = make_client(app, 'therapist')
+    assert pid not in [p['id'] for p in t1.get('/api/state').json()['patients']]   # and loses access
+    t2, _ = make_client(app, 'therapist')
+    st = lc.get('/api/state').json()
+    assert [a['staff'] for a in st['patientAssignments'] if a['patient'] == pid and (a['end_date'] is None or a['end_date'] >= today())] == ['ther2']
+
+
+def test_assign_change_can_move_upcoming_appointments_with_clash_check(env):
+    from app.models import Appointment, User
+    app, _ = env
+    with factory(app.state.engine)() as db, db.begin():
+        db.add(User(id='ther2', username='ther2', name='Second Therapist', role='therapist', password_hash=db.get(User, 'therapist').password_hash, active=True))
+    rc, rcsrf, pid = register(app)
+    appt_id = book(rc, rcsrf, pid, purpose='Initial assessment', time='10:30')
+    lc, lcsrf = make_client(app, 'clinical_lead')
+    assert _assign(lc, lcsrf, pid, 'ther2').status_code == 200
+    assert next(a for a in _rows(app, Appointment, patient=pid)).therapist == 'therapist'          # not moved unless asked
+    assert _assign(lc, lcsrf, pid, 'ther2', reassign_upcoming=True).status_code == 200
+    assert next(a for a in _rows(app, Appointment, patient=pid)).therapist == 'ther2'              # moved on request
+    _, _, pid2 = register(app, phone='9876500777', name='Another Patient')                         # ther2 busy at 10:30 -> clash
+    book(rc, rcsrf, pid2, room='Therapy 2', purpose='Therapy session', time='10:45')
+    r = _assign(lc, lcsrf, pid2, 'ther2', reassign_upcoming=True)
+    assert r.status_code == 409 and 'overlapping' in r.text
+    assert next(a for a in _rows(app, Appointment, patient=pid2)).therapist == 'therapist'         # nothing half-moved
+
+
+def test_state_tells_the_ui_who_can_see_billing(env):
+    app, _ = env
+    for role, expected in (('admin', True), ('accounts', True), ('clinical_lead', False), ('reception', False), ('therapist', False)):
+        c, _ = make_client(app, role)
+        assert c.get('/api/state').json()['financeAccess'] is expected, role

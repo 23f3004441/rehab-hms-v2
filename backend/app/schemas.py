@@ -487,6 +487,11 @@ class NotificationSendInput(PatientRef):
     # Fingerprint of the preview the staff member reviewed; a changed message must be reviewed again.
     preview_fingerprint: str = Field(default='', max_length=64)
 
+class NotificationManualInput(PatientRef):
+    # Records that staff opened WhatsApp with the reviewed message. It is never a delivery record.
+    recipient_type: Literal['patient', 'caregiver'] = 'patient'
+    preview_fingerprint: str = Field(default='', max_length=64)
+
 class NotificationRetryInput(PatientRef):
     notification: Short
     confirm_possible_duplicate: bool = False
@@ -609,6 +614,8 @@ class AssignPatientInput(Input):
     role: Literal['therapist', 'clinical_lead'] = 'therapist'
     start_date: date
     end_date: date | None = None
+    # Also hand the patient's upcoming appointments to the newly assigned therapist (clash-checked).
+    reassign_upcoming: bool = False
 
 class UnassignPatientInput(Input):
     assignment_id: Short
@@ -801,6 +808,7 @@ SCHEMAS = dict(
     messagingPermission=MessagingPermissionInput,
     notificationSend=NotificationSendInput,
     notificationRetry=NotificationRetryInput,
+    notificationManual=NotificationManualInput,
 )
 
 ROLES = {
@@ -808,13 +816,13 @@ ROLES = {
     'reception': {
         'enquiryStage', 'enquiryConvert', 'homeVisitCreate', 'invoiceCreate', 'invoicePay', 
         'patient', 'patientUpdate', 'admit', 'book', 'status', 'bedReady',
-        'messagingPermission', 'notificationSend', 'notificationRetry',
+        'messagingPermission', 'notificationSend', 'notificationRetry', 'notificationManual',
         'changePassword', 'firstLoginPassword'
     },
     'clinical_lead': {
         'enquiryStage', 'enquiryConvert', 'enquiryStage', 'clinicalDischarge', 'homeVisitCreate', 'homeVisitComplete', 'inventoryItem', 'inventoryUsage', 
         'patientUpdate', 'assessment', 'plan', 'book', 'status', 'complete', 'review', 'discharge',
-        'messagingPermission', 'notificationSend', 'notificationRetry',
+        'messagingPermission', 'notificationSend', 'notificationRetry', 'notificationManual',
         'signNote', 'amendNote', 'assignPatient', 'unassignPatient',
         'measureTrack', 'measureUpdate', 'measureRetire', 'measureReorder', 'measureSuggestionDismiss', 'outcomeReview', 'outcomeReviewUpdate',
         'changePassword', 'firstLoginPassword'

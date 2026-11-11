@@ -2,8 +2,9 @@
 
 HospAI can send patients a WhatsApp message confirming their registration, or confirming an
 initial assessment once it is booked. It uses the official **WhatsApp Cloud API** (Meta) and
-**approved utility templates**. It does not use WhatsApp Web automation. It does not use `wa.me`
-links to send, and it has no manual "mark as sent" fallback.
+**approved utility templates**. It does not use WhatsApp Web automation, and a `wa.me` link is never
+presented as API sending. Where the Cloud API is not set up yet, staff can use the clearly labelled
+**Open in WhatsApp** hand-off (see below). It is never recorded as Sent or Delivered.
 
 ## How it works
 
@@ -18,6 +19,25 @@ links to send, and it has no manual "mark as sent" fallback.
    once. Nothing is ever sent automatically, and nothing is sent before the patient record is saved.
 4. A background dispatcher in the API process submits queued messages to the Cloud API.
 5. Meta's signed webhooks move the status forward: `Sent` → `Delivered` → `Read`, or `Failed`.
+
+### Open in WhatsApp (manual hand-off)
+
+When the Cloud API is **not configured** (or when staff prefer it), **Open in WhatsApp** opens
+`https://wa.me/<number>` with the exact message from the preview already filled in. Staff press **Send**
+inside WhatsApp themselves.
+
+- The message is the same server-built text as the tracked path. Nothing is composed in the browser,
+  and no placeholder or guessed value is ever inserted.
+- The same checks apply: valid number, recorded messaging permission, real clinic name and phone,
+  and a preview that has not changed. Without permission the button is disabled and the dialog offers
+  **Record permission**. The caregiver is used only when explicitly selected.
+- The server records an audit entry (who, when, which recipient and message type). It is **not** a
+  notification: it never appears as Sent, Delivered or Read. The profile shows **Opened manually**
+  with a note that delivery is not tracked.
+- On the registration success screen the green **Open in WhatsApp** button does this in one click when
+  everything is in place. Otherwise it opens the review dialog, which shows what is missing.
+- When the Cloud API **is** configured, the dialog offers the tracked **Send WhatsApp** as the primary
+  action, with the manual hand-off as a secondary button.
 
 ### Statuses
 

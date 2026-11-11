@@ -2,14 +2,19 @@
 
 const C = {
   today: () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
-  balance: (s, id) => (s?.charges || []).filter(x => x.patient === id).reduce((n, x) => n + x.amount, 0) -
-    (s?.payments || []).filter(x => x.patient === id).reduce((n, x) => n + x.amount, 0)
+  balance: (s, id) => {
+    if (typeof getPatientFinancials === 'function') {
+      return getPatientFinancials(id).balance;
+    }
+    return (s?.charges || []).filter(x => x.patient === id).reduce((n, x) => n + x.amount, 0) -
+      (s?.payments || []).filter(x => x.patient === id).reduce((n, x) => n + x.amount, 0);
+  }
 };
 
 var dateFilter = 'Today'; window.dateFilter = 'Today';
 let s = null, user = null, csrf = '', page = 'Dashboard', selected = '', search = '', dashActiveCard = null, dashCardTab = 'All', dashFormActiveKey = null,
   scheduleFilter = 'All', scheduleDate = C.today(), from = C.today(), to = C.today(),
-  dirSearch = '', dirCareSettingFilter = 'All', dirStatusFilter = 'All',
+  dirSearch = '', dirCareSettingFilter = 'All', dirStatusFilter = 'All', dirRegToday = false,
   regCareSetting = 'Outpatient', regConcernLen = 0, dupCheckResults = null,
   profileTab = 'Overview', timelineFilter = 'All',
   assessmentTab = 'worklist', astSelectedId = null, astSelectedPatient = null,
@@ -313,6 +318,78 @@ const $ = q => document.querySelector(q);
 const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => '₹' + (Number(n || 0) / 100).toLocaleString('en-IN', { maximumFractionDigits: 0 });
 const sum = (a, k = 'amount') => (a || []).reduce((n, x) => n + Number(x[k] || 0), 0);
+
+// Comprehensive Patient Financial Ledger & Snapshot Calculator
+function getPatientFinancials(patientId) {
+  const patientInvoices = (s?.invoices || []).filter(i => i.patient === patientId);
+  const patientPayments = (s?.payments || []).filter(py => py.patient === patientId);
+  const patientCharges = (s?.charges || []).filter(c => c.patient === patientId);
+
+  // Normalize amounts: ensure values are handled in paise (e.g. 50000 = ₹500)
+  const normAmt = val => {
+    const n = Number(val || 0);
+    // If a legacy invoice total was stored in rupees (< 1000) instead of paise
+    return (n > 0 && n < 1000) ? Math.round(n * 100) : n;
+  };
+
+  const totalInvoiced = patientInvoices.reduce((sum, inv) => sum + normAmt(inv.total), 0);
+  const invoicePaid = patientInvoices.reduce((sum, inv) => sum + normAmt(inv.paid_amount), 0);
+  const invoiceBalance = patientInvoices.reduce((sum, inv) => {
+    const tot = normAmt(inv.total);
+    const pd = normAmt(inv.paid_amount);
+    return sum + Math.max(0, tot - pd);
+  }, 0);
+
+  // Total payments from payment ledger
+  const totalPayments = patientPayments.reduce((sum, py) => sum + (Number(py.amount) || 0), 0);
+  // Total paid is the effective total of recorded payments or invoice paid total
+  const totalPaid = Math.max(totalPayments, invoicePaid);
+
+  // Identify charges created directly from invoices to avoid duplicate counting
+  const invIds = new Set(patientInvoices.map(i => i.id));
+  const unbilledCharges = patientCharges.filter(c => {
+    const src = String(c.source || '');
+    if (src.startsWith('invoice:') && invIds.has(src.replace('invoice:', ''))) return false;
+    if (src.startsWith('plan_invoice:')) return false;
+    return true;
+  });
+
+  // If patient has a Care Plan Package invoice covering their sessions, don't double-charge session notes
+  const hasCarePlanInvoice = patientInvoices.some(i => i.care_plan_id);
+  const nonPackageCharges = unbilledCharges.filter(c => {
+    if (hasCarePlanInvoice && String(c.source || '').startsWith('session:')) return false;
+    return true;
+  });
+
+  const unbilledChargesTotal = nonPackageCharges.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+
+  // Real total billed: Invoices + any unbilled clinical charges (or all charges if no invoices)
+  let totalBilled = totalInvoiced > 0
+    ? (totalInvoiced + unbilledChargesTotal)
+    : patientCharges.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+
+  // If patient has already paid more than totalBilled (e.g. advance deposits or settlements), billed reflects at least payments made
+  if (totalBilled < totalPaid && patientInvoices.length > 0) {
+    totalBilled = totalPaid;
+  }
+
+  // Outstanding balance (cannot be negative)
+  const balance = Math.max(0, totalBilled - totalPaid);
+
+  return {
+    totalBilled,
+    totalPaid,
+    balance,
+    totalInvoiced,
+    invoicePaid,
+    invoiceBalance,
+    unbilledChargesTotal,
+    invoices: patientInvoices,
+    payments: patientPayments,
+    charges: patientCharges
+  };
+}
+window.getPatientFinancials = getPatientFinancials;
 const patient = id => (s?.patients || []).find(p => p.id === id);
 const name = id => esc(patient(id)?.name || 'Unknown');
 const staffName = id => esc((s?.staff || []).find(u => u.id === id)?.name || id || 'Unassigned');
@@ -902,7 +979,7 @@ function openDashboardCardForm(cardKey) {
     badgeLabel = `${utilPct}% Booked Today`;
   } else if (cardKey === 'collections') {
     formTitle = "Today's Collections & Revenue Summary Form";
-    badgeLabel = `₹${todayRevenue.toLocaleString('en-IN')} Collected`;
+    badgeLabel = `${money(todayRevenue)} Collected`;
   } else if (cardKey === 'weekly_sessions') {
     formTitle = "Weekly Clinical Sessions Schedule Form";
     badgeLabel = "Weekly Distribution";
@@ -992,7 +1069,7 @@ function renderDashboardSubCard(cardKey, data) {
     badgeLabel = `${utilPct}% Booked Today`;
   } else if (cardKey === 'collections') {
     cardTitle = "Today's Collections & Revenue Breakdown";
-    badgeLabel = `₹${todayRevenue.toLocaleString('en-IN')} Collected`;
+    badgeLabel = `${money(todayRevenue)} Collected`;
   } else if (cardKey === 'weekly_sessions') {
     cardTitle = "Weekly Clinical Sessions Schedule";
     badgeLabel = "Weekly Distribution";
@@ -1355,7 +1432,7 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
             </div>
             <div>
               <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">Today's Collections &amp; Financial Summary</h3>
-              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">₹${todayRevenue.toLocaleString('en-IN')} collected today across ${todayPayments.length} transactions · ₹${pendingToday.toLocaleString('en-IN')} pending invoices</p>
+              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">${money(todayRevenue)} collected today across ${todayPayments.length} transactions · ${money(pendingToday)} pending invoices</p>
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:10px;">
@@ -1370,23 +1447,23 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
         <div style="display:flex;flex-wrap:wrap;gap:12px;margin:10px 0 16px;">
           <div class="dash-pill-stat" style="background:#ECFDF5;border:1px solid #A7F3D0;padding:10px 16px;border-radius:8px;">
             <span style="font-size:11.5px;color:#065F46;font-weight:600;text-transform:uppercase;">Total Collected Today</span>
-            <strong style="font-size:18px;color:#047857;">₹${todayRevenue.toLocaleString('en-IN')}</strong>
+            <strong style="font-size:18px;color:#047857;">${money(todayRevenue)}</strong>
           </div>
           <div class="dash-pill-stat" style="background:#F0FDF4;border:1px solid #BBF7D0;padding:10px 16px;border-radius:8px;">
             <span style="font-size:11.5px;color:#166534;font-weight:600;text-transform:uppercase;">Cash at Desk</span>
-            <strong style="font-size:18px;color:#15803D;">₹${cashTotal.toLocaleString('en-IN')}</strong>
+            <strong style="font-size:18px;color:#15803D;">${money(cashTotal)}</strong>
           </div>
           <div class="dash-pill-stat" style="background:#EFF6FF;border:1px solid #BFDBFE;padding:10px 16px;border-radius:8px;">
             <span style="font-size:11.5px;color:#1E40AF;font-weight:600;text-transform:uppercase;">UPI / QR Payments</span>
-            <strong style="font-size:18px;color:#2563EB;">₹${upiTotal.toLocaleString('en-IN')}</strong>
+            <strong style="font-size:18px;color:#2563EB;">${money(upiTotal)}</strong>
           </div>
           <div class="dash-pill-stat" style="background:#F5F3FF;border:1px solid #DDD6FE;padding:10px 16px;border-radius:8px;">
             <span style="font-size:11.5px;color:#5B21B6;font-weight:600;text-transform:uppercase;">Card (POS)</span>
-            <strong style="font-size:18px;color:#7C3AED;">₹${cardTotal.toLocaleString('en-IN')}</strong>
+            <strong style="font-size:18px;color:#7C3AED;">${money(cardTotal)}</strong>
           </div>
           <div class="dash-pill-stat" style="background:#FFFBEB;border:1px solid #FDE68A;padding:10px 16px;border-radius:8px;">
             <span style="font-size:11.5px;color:#92400E;font-weight:600;text-transform:uppercase;">Pending Balances</span>
-            <strong style="font-size:18px;color:#D97706;">₹${pendingToday.toLocaleString('en-IN')}</strong>
+            <strong style="font-size:18px;color:#D97706;">${money(pendingToday)}</strong>
           </div>
         </div>
 
@@ -1412,7 +1489,7 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
                     <td>${esc(pt ? pt.name : 'Patient')}</td>
                     <td>${esc(p.service || p.note || 'Clinical Service')}</td>
                     <td><span class="badge" style="background:#F1F5F9;font-weight:600;">${esc(p.method || p.mode || 'Cash')}</span></td>
-                    <td><strong style="color:var(--primary);font-size:13.5px;">₹${(Number(p.amount) || 0).toLocaleString('en-IN')}</strong></td>
+                    <td><strong style="color:var(--primary);font-size:13.5px;">${money(p.amount)}</strong></td>
                     <td><span class="badge-status completed">Paid</span></td>
                   </tr>
                 `;
@@ -1870,10 +1947,10 @@ function renderDashboard() {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
           </div>
         </div>
-        <div class="kpi-big-num">₹${todayRevenue.toLocaleString('en-IN')}</div>
+        <div class="kpi-big-num">${money(todayRevenue)}</div>
         <div class="kpi-split-bar">
           <span style="color:var(--warning-text);font-weight:600;">${todayPayments.length} txns today</span>
-          <span>· ₹${pendingToday.toLocaleString('en-IN')} pending</span>
+          <span>· ${money(pendingToday)} pending</span>
         </div>
         ${dashActiveCard === 'collections' ? '<div class="kpi-active-pill">Sub-Card Open ▼</div>' : ''}
       </div>
@@ -2316,7 +2393,7 @@ function viewUsersAndRoles() {
             <div class="ur-grid-2">
               <div class="ur-form-group">
                 <label class="ur-label">Username *</label>
-                <input name="username" class="ur-input" required pattern="^[a-z0-9_.-]{3,80}$" placeholder="e.g., dr_sneha">
+                <input name="username" class="ur-input" required pattern="^[a-z0-9_.\\-]{3,80}$" placeholder="e.g., dr_sneha">
               </div>
               <div class="ur-form-group">
                 <label class="ur-label">Role *</label>
@@ -2537,12 +2614,13 @@ function mapPatientToDirRow(p, idx) {
 
   // Next upcoming visit
   const upcoming = (s?.appointments || [])
-    .filter(a => a.patient === p.id && a.date >= C.today() && a.status !== 'Cancelled')
+    .filter(a => a.patient === p.id && a.date >= C.today() && !['Cancelled', 'Completed', 'No-show'].includes(a.status))
     .sort((a, b) => (a.date + ' ' + a.time).localeCompare(b.date + ' ' + b.time));
   
   const hasAppt = upcoming.length > 0;
   let nextVisitDate = 'Not scheduled';
   let nextVisitTime = '';
+  let nextVisitTherapist = '';
   if (hasAppt) {
     const nextAppt = upcoming[0];
     const apptDate = nextAppt.date;
@@ -2559,12 +2637,12 @@ function mapPatientToDirRow(p, idx) {
       }
     }
     nextVisitTime = nextAppt.time || '';
+    nextVisitTherapist = nextAppt.therapist ? staffName(nextAppt.therapist) : '';   // already HTML-escaped
   }
 
   // Financial balance
-  const charges = (s?.charges || []).filter(c => c.patient === p.id).reduce((sum, c) => sum + (c.amount || 0), 0);
-  const payments = (s?.payments || []).filter(py => py.patient === p.id).reduce((sum, py) => sum + (py.amount || 0), 0);
-  const netBal = charges - payments;
+  const fin = getPatientFinancials(p.id);
+  const netBal = fin.balance;
   const isBalanceDue = netBal > 0;
 
   // Status computation
@@ -2574,7 +2652,7 @@ function mapPatientToDirRow(p, idx) {
   const isFollowupDue = !isDischarged && hasAppt && upcoming[0].date <= C.today();
 
   // Assigned therapist
-  const therapistId = pData.therapist || (upcoming[0]?.therapist) || null;
+  const therapistId = assignedTherapistOf(p)?.id || null;
   const therapistName = therapistId ? staffName(therapistId) : 'Unassigned';
 
   return {
@@ -2595,6 +2673,7 @@ function mapPatientToDirRow(p, idx) {
     hasAppt,
     nextVisitDate,
     nextVisitTime,
+    nextVisitTherapist,
     netBal,
     isBalanceDue,
     status: isDischarged ? 'Discharged' : 'Active',
@@ -2603,8 +2682,20 @@ function mapPatientToDirRow(p, idx) {
     isEnquiry,
     therapistId,
     therapistName,
-    created: p.created || pData.created || C.today()
+    // When the patient was registered, from the saved record. Unknown stays unknown (never assumed to be today).
+    created: String(pData.registered_at || pData.consentRecordedAt || pData.created_at || p.created || pData.created || '')
   };
+}
+
+// Every directory filter back to "show everyone".
+function dirResetAllFilters() {
+  dirSearch = '';
+  dirCareSettingFilter = 'All';
+  dirStatusFilter = 'All';
+  dirTherapistFilter = 'All';
+  dirQuickFilter = 'All';
+  dirRegToday = false;
+  dirPageNum = 1;
 }
 
 function getFilteredPatientsList() {
@@ -2626,6 +2717,7 @@ function getFilteredPatientsList() {
     // Quick filter tabs
     if (dirQuickFilter === 'Follow-up due' && !r.isFollowupDue) return false;
     if (dirQuickFilter === 'Discharged' && !r.isDischarged) return false;
+    if (dirRegToday && (r.isEnquiry || !(r.created || '').startsWith(C.today()))) return false;
 
     // Search input (Name, ID, Phone, Diagnosis)
     if (dirSearch) {
@@ -2681,8 +2773,8 @@ function viewPatientDirectory() {
   // Live KPI counts from database
   const regCount = allRows.filter(r => !r.isEnquiry).length;
   const inpatCount = (s?.admissions || []).filter(a => a.status === 'Active').length || allRows.filter(r => r.isIP && !r.isDischarged).length;
-  const opCount = allRows.filter(r => r.isOP && !r.isDischarged).length;
-  const regTodayCount = allRows.filter(r => (r.created || '').startsWith(C.today())).length;
+  const opCount = allRows.filter(r => r.isOP && !r.isDischarged && !r.isEnquiry).length;
+  const regTodayCount = allRows.filter(r => !r.isEnquiry && (r.created || '').startsWith(C.today())).length;
 
   // Tab counts
   const countAll = allRows.length;
@@ -2692,6 +2784,7 @@ function viewPatientDirectory() {
   // Active filters detection
   const hasActiveFilters = Boolean(
     dirSearch ||
+    dirRegToday ||
     dirCareSettingFilter !== 'All' ||
     dirTherapistFilter !== 'All' ||
     dirStatusFilter !== 'All' ||
@@ -2758,7 +2851,7 @@ function viewPatientDirectory() {
 
       <!-- 2. SUMMARY STRIP (1 Compact White Horizontal Strip Divided into 4 Sections) -->
       <div class="dir-summary-strip">
-        <div class="dir-summary-col" data-action="set-dir-tab" data-value="All" title="View all registered patients">
+        <div class="dir-summary-col" data-action="set-dir-kpi-filter" data-type="all" title="Show all registered patients" role="button" tabindex="0">
           <div class="dir-summary-icon">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           </div>
@@ -2768,7 +2861,7 @@ function viewPatientDirectory() {
           </div>
         </div>
 
-        <div class="dir-summary-col" data-action="set-dir-care-setting" data-value="Inpatient" title="Filter Inpatients">
+        <div class="dir-summary-col" data-action="set-dir-kpi-filter" data-type="inpatient" title="Show active inpatients" role="button" tabindex="0">
           <div class="dir-summary-icon">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 4v16M2 8h18a2 2 0 0 1 2 2v10M2 17h20M6 8v9"/></svg>
           </div>
@@ -2778,7 +2871,7 @@ function viewPatientDirectory() {
           </div>
         </div>
 
-        <div class="dir-summary-col" data-action="set-dir-care-setting" data-value="Outpatient" title="Filter Outpatients">
+        <div class="dir-summary-col" data-action="set-dir-kpi-filter" data-type="outpatient" title="Show active outpatient episodes" role="button" tabindex="0">
           <div class="dir-summary-icon">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
           </div>
@@ -2788,7 +2881,7 @@ function viewPatientDirectory() {
           </div>
         </div>
 
-        <div class="dir-summary-col" data-action="set-dir-search-today" title="Filter patients registered today">
+        <div class="dir-summary-col" data-action="set-dir-kpi-filter" data-type="today" title="Show patients registered today" role="button" tabindex="0">
           <div class="dir-summary-icon">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 14 14"/></svg>
           </div>
@@ -2873,6 +2966,7 @@ function viewPatientDirectory() {
           <div class="dir-active-chips">
             <span class="dir-chips-label">Active filters:</span>
             ${dirSearch ? `<span class="dir-chip">Search: "${esc(dirSearch)}"<button type="button" data-action="clear-dir-search">×</button></span>` : ''}
+            ${dirRegToday ? `<span class="dir-chip">Registered today<button type="button" data-action="reset-dir-today">×</button></span>` : ''}
             ${dirCareSettingFilter !== 'All' ? `<span class="dir-chip">Setting: ${esc(dirCareSettingFilter)}<button type="button" data-action="reset-dir-setting">×</button></span>` : ''}
             ${dirTherapistFilter !== 'All' ? `<span class="dir-chip">Therapist: ${esc(staffName(dirTherapistFilter))}<button type="button" data-action="reset-dir-therapist">×</button></span>` : ''}
             ${dirStatusFilter !== 'All' ? `<span class="dir-chip">Status: ${esc(dirStatusFilter)}<button type="button" data-action="reset-dir-status">×</button></span>` : ''}
@@ -3001,6 +3095,7 @@ function renderPatientDirRow(r) {
           <div class="dir-next-visit">
             <span class="dir-visit-date">${esc(r.nextVisitDate)}</span>
             <span class="dir-visit-time">${esc(r.nextVisitTime)}</span>
+            ${r.nextVisitTherapist ? `<span class="dir-visit-therapist">with ${r.nextVisitTherapist}</span>` : ''}
           </div>
         ` : `
           <div class="dir-not-scheduled">
@@ -3102,7 +3197,7 @@ function updateDirectoryTable() {
             </div>
             <div style="font-size:15px;font-weight:700;color:#111B2E;">No matching patients</div>
             <p style="margin:0;font-size:13px;color:#758395;line-height:1.4;">
-              No patient records match "${esc(dirSearch || '')}". Try clearing search or filters to see all registered patients.
+              ${dirSearch ? `No patient records match "${esc(dirSearch)}".` : 'No patient records match the active filters.'} Try clearing search or filters to see all registered patients.
             </p>
             <div style="margin-top:6px;">
               <button type="button" class="dir-btn-secondary" data-action="dir-clear-filters">Clear filters</button>
@@ -3409,43 +3504,8 @@ function viewRegistrationSuccess(p) {
 
   const clinicName = s?.settings?.name || 'Restore Physiotherapy & Rehab Centre';
   const clinicPhone = s?.settings?.phone || '080-41234567';
-  const cleanPhone = (p.phone || '').replace(/\D/g, '');
-  const e164Phone = cleanPhone.startsWith('91') && cleanPhone.length === 12 ? cleanPhone : ('91' + cleanPhone.slice(-10));
-
-  const waFullText = hasBookedAssessment ?
-`Hello ${p.name},
-Your registration at ${clinicName} is complete.
-
-Patient ID: ${patientCode}
-Assessment: ${asmtWhen}
-Therapist: ${asmtTherapistName || 'Assigned Physiotherapist'}
-Room: ${asmtAppt?.room || 'Therapy 1'}
-
-Please be ready for your assessment at the scheduled time.
-For assistance, contact ${clinicPhone}.`
-:
-`Hello ${p.name},
-Your registration at ${clinicName} is complete.
-
-Patient ID: ${patientCode}
-Registered on: ${fmtDateShort(pData.registered_at ? pData.registered_at.slice(0, 10) : C.today())}
-
-Your assessment appointment has not yet been confirmed.
-For assistance, contact ${clinicPhone}.`;
-
-  const waUrl = `https://wa.me/${e164Phone}?text=${encodeURIComponent(waFullText)}`;
-
-  const cgPhone = (pData.caregiver_phone || '').replace(/\D/g, '');
-  const cgE164 = cgPhone.startsWith('91') && cgPhone.length === 12 ? cgPhone : ('91' + cgPhone.slice(-10));
-  const cgName = (pData.guardian_name || (pData.guardian || '').split('(')[0] || 'Caregiver').trim();
-  const cgWaUrl = cgPhone ? `https://wa.me/${cgE164}?text=${encodeURIComponent(
-`Hello ${cgName},
-Registration for your ward ${p.name} at ${clinicName} is complete.
-
-Patient ID: ${patientCode}
-${hasBookedAssessment ? `Assessment: ${asmtWhen}\nTherapist: ${asmtTherapistName || 'Assigned Physiotherapist'}\nRoom: ${asmtAppt?.room || 'Therapy 1'}\n\nPlease ensure the patient is ready for assessment.` : 'Assessment appointment has not yet been confirmed.'}
-For assistance, contact ${clinicPhone}.`)}` : '';
-
+  // The message itself is built on the server from saved records (see /notifications/preview); nothing is composed here.
+  const cgName = (pData.caregiver_phone ? ((pData.guardian_name || (pData.guardian || '').split('(')[0] || '').trim() || 'Caregiver') : '');
 
   return `
     <div style="max-width:1100px;margin:0 auto;padding-bottom:40px;">
@@ -3541,27 +3601,27 @@ For assistance, contact ${clinicPhone}.`)}` : '';
                 <div style="font-size:12.5px;color:#64748b;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
                   <span>Recipient: <strong>+91 ${esc(p.phone)}</strong> (${esc(p.name)})</span>
                   <span>Permission: <span class="wa-chip ${waPermissionText(waPerm).cls}">${esc(waPermissionText(waPerm).label)}</span></span>
-                  <span>Status: ${lastWaNotif ? `${waStatusChip(lastWaNotif.status)} <span>${esc(waFmt(lastWaNotif.status_updated_at || lastWaNotif.created_at))}</span>` : waStatusChip('')}</span>
+                  <span>Status: ${(() => {
+                    const mm = waManualFor(p.id);
+                    if (mm && (!lastWaNotif || String(mm.at || '') > String(lastWaNotif.created_at || ''))) return `${WA_MANUAL_CHIP} <span>${esc(waFmt(mm.at))}</span>`;
+                    return lastWaNotif ? `${waStatusChip(lastWaNotif.status)} <span>${esc(waFmt(lastWaNotif.status_updated_at || lastWaNotif.created_at))}</span>` : waStatusChip('');
+                  })()}</span>
                 </div>
               </div>
-              ${canSendWA() ? `<button type="button" class="light wa-action-btn" data-action="wa-open" data-value="${esc(p.id)}" style="font-size:12px;padding:6px 12px;">Review (Cloud API)</button>` : ''}
             </div>
 
-            <!-- WhatsApp Speech Bubble Preview -->
-            <div style="background:#e7f8ef;border:1px solid #bbf7d0;border-radius:10px;padding:12px 14px;margin-bottom:12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.5;color:#111827;white-space:pre-wrap;">${esc(waFullText)}</div>
+            <!-- WhatsApp Speech Bubble Preview: the exact message from saved records, filled in from the server -->
+            <div id="wa-success-bubble" data-patient="${esc(p.id)}" style="background:#e7f8ef;border:1px solid #bbf7d0;border-radius:10px;padding:12px 14px;margin-bottom:6px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:13px;line-height:1.5;color:#111827;white-space:pre-wrap;min-height:56px;">Preparing the message from saved records…</div>
+            <div id="wa-success-note" class="wa-muted" style="font-size:12px;margin:0 0 12px;"></div>
 
             <!-- Actions row -->
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <a href="${waUrl}" target="_blank" rel="noopener" class="button primary" style="background:#25D366;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:6px;text-decoration:none;box-shadow:0 2px 6px rgba(37,211,102,0.3);">
-                ${WA_ICON} 1-Click WhatsApp (wa.me) →
-              </a>
-              ${canSendWA() ? `<button type="button" class="primary wa-action-btn" data-action="wa-open" data-value="${esc(p.id)}" style="font-size:12.5px;padding:8px 14px;">Send via Cloud API</button>` : ''}
-              <button type="button" class="light" data-action="wa-copy-msg" data-text="${esc(waFullText)}" style="font-size:12px;padding:7px 12px;border-radius:8px;">📋 Copy Text</button>
-              ${cgWaUrl ? `
-                <a href="${cgWaUrl}" target="_blank" rel="noopener" class="button light" style="font-size:12px;padding:6px 12px;background:#f0fdf4;color:#166534;border:1px solid #86efac;border-radius:8px;text-decoration:none;display:inline-flex;align-items:center;gap:5px;font-weight:600;">
-                  ${WA_ICON} Send to Caregiver (${esc(cgName)})
-                </a>
-              ` : ''}
+              ${canSendWA() ? `
+                <button type="button" class="primary wa-quick-btn" data-action="wa-quick" data-value="${esc(p.id)}" data-recipient="patient" style="background:#16a34a;border-color:#16a34a;font-size:12.5px;padding:8px 14px;">${WA_ICON.replace('#16a34a', '#fff')} Open in WhatsApp</button>
+                <button type="button" class="light wa-action-btn" data-action="wa-open" data-value="${esc(p.id)}" style="font-size:12.5px;padding:8px 14px;">${s?.whatsapp?.configured ? 'Review &amp; send (Cloud API)' : 'Review message'}</button>
+                ${cgName ? `<button type="button" class="light wa-quick-btn" data-action="wa-quick" data-value="${esc(p.id)}" data-recipient="caregiver" style="font-size:12px;padding:7px 12px;background:#f0fdf4;color:#166534;border:1px solid #86efac;">${WA_ICON} Open for caregiver (${esc(cgName)})</button>` : ''}
+                <button type="button" class="light" data-action="wa-copy-msg" style="font-size:12px;padding:7px 12px;border-radius:8px;">📋 Copy text</button>
+              ` : '<span class="wa-muted" style="font-size:12.5px;">Your role cannot send patient messages.</span>'}
             </div>
           </div>
 
@@ -4956,14 +5016,15 @@ function viewPatientProfile() {
 
   // Next Appointment
   const upcoming = (s?.appointments || [])
-    .filter(a => a.patient === p.id && a.date >= C.today() && a.status !== 'Cancelled')
+    .filter(a => a.patient === p.id && a.date >= C.today() && !['Cancelled', 'Completed', 'No-show'].includes(a.status))
     .sort((a, b) => (a.date + ' ' + a.time).localeCompare(b.date + ' ' + b.time));
   const nextAppt = upcoming[0] || null;
 
   // Financial Snapshot
-  const charges = (s?.charges || []).filter(c => c.patient === p.id).reduce((sum, c) => sum + (c.amount || 0), 0);
-  const payments = (s?.payments || []).filter(py => py.patient === p.id).reduce((sum, py) => sum + (py.amount || 0), 0);
-  const balance = charges - payments;
+  const fin = getPatientFinancials(p.id);
+  const charges = fin.totalBilled;
+  const payments = fin.totalPaid;
+  const balance = fin.balance;
 
   // Documents
   const docs = Array.isArray(pData.documents) ? pData.documents : (Array.isArray(p.documents) ? p.documents : []);
@@ -4993,7 +5054,7 @@ function viewPatientProfile() {
             <div style="color:#64748b;font-size:13px;margin:5px 0 8px;display:flex;gap:8px;flex-wrap:wrap;">
               <span>${esc(p.age || '—')} yrs</span> ·
               <span>${esc(p.sex || '—')}</span> ·
-              <span>Blood Group: <b>${esc(pData.blood_group || 'O+')}</b></span> ·
+              <span>Blood Group: <b>${esc(pData.blood_group || 'Not recorded')}</b></span> ·
               <span>📞 <b>${esc(p.phone)}</b></span>
             </div>
             <!-- Header Status Tags -->
@@ -5040,19 +5101,22 @@ function viewPatientProfile() {
 
     <!-- 3. TAB CONTENT DISPATCH -->
     <div class="profile-tab-content">
-      ${tab.toLowerCase() === 'overview' ? renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone, totalSessions, sessionPct, nextAppt, charges, payments, balance, docs) : ''}
+      ${tab.toLowerCase() === 'overview' ? renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone, totalSessions, sessionPct, nextAppt, charges, payments, balance, docs, fin) : ''}
       ${tab.toLowerCase() === 'demographics' ? renderProfileDemographicsTab(p, pData) : ''}
       ${tab.toLowerCase() === 'contacts' ? renderProfileContactsTab(p, pData) : ''}
       ${tab.toLowerCase() === 'documents' ? renderProfileDocumentsTab(p, docs) : ''}
       ${tab.toLowerCase() === 'medical history' ? renderProfileMedicalTab(p, pData, canViewMedical) : ''}
       ${tab.toLowerCase() === 'episodes' ? renderProfileEpisodesTab(p, pastPlans) : ''}
-      ${tab.toLowerCase() === 'billing' ? renderProfileBillingTab(p, charges, payments, balance) : ''}
+      ${tab.toLowerCase() === 'billing' ? renderProfileBillingTab(p, fin) : ''}
     </div>
   `;
 }
 
 // Sub-tab 1: Overview
-function renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone, totalSessions, sessionPct, nextAppt, charges, payments, balance, docs) {
+function renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone, totalSessions, sessionPct, nextAppt, charges, payments, balance, docs, fin) {
+  fin = fin || getPatientFinancials(p.id);
+  // Only Admin and Accounts can see charges/payments; for other roles the amounts below would be a misleading ₹0.
+  const canSeeBilling = (s?.financeAccess !== undefined) ? !!s.financeAccess : ['admin', 'accounts'].includes(user?.role);
   const relPhone = pData.emergency_phone || pData.caregiver_phone || p.phone || '';
   const refDoctor = pData.referring_doctor || (pData.referral_source && pData.referral_source !== 'Self / Walk-in' ? pData.referral_source : 'Self / Walk-in');
   const refCenter = pData.referral_center || pData.referral_source || 'Direct Clinic Intake';
@@ -5103,8 +5167,10 @@ function renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone,
                 👨‍⚕️ Assigned Therapist
               </div>
               <div style="font-size:13.5px;font-weight:700;color:#0f172a;">
-                ${pData.therapist ? staffName(pData.therapist) : 'Rahul Kumar'}
+                ${(() => { const at = assignedTherapistOf(p); return at ? esc(staffMember(at.id)?.name || 'Unknown staff') : '<span style="color:#64748b;font-weight:600;">Not assigned yet</span>'; })()}
               </div>
+              ${(() => { const at = assignedTherapistOf(p); return at ? `<div class="wa-muted" style="font-size:11.5px;margin-top:2px;">${esc(at.source)}</div>` : ''; })()}
+              ${['clinical_lead', 'admin'].includes(user?.role) ? `<button type="button" class="light" data-action="open-assign-therapist" data-value="${esc(p.id)}" style="font-size:11.5px;padding:3px 10px;margin-top:6px;">Assign / change</button>` : ''}
             </div>
             <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;">
               <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;">
@@ -5117,24 +5183,6 @@ function renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone,
           </div>
         </div>
 
-        <!-- Box 4: Pain & Recovery Trend -->
-        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;">
-          <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">
-            ⚡ Pain & Recovery Trend
-          </div>
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <span style="background:#fee2e2;color:#991b1b;border:1px solid #fecdd3;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:700;">
-              Initial Pain: ${pData.pain_score || 7}/10
-            </span>
-            <span style="color:#94a3b8;font-weight:700;font-size:14px;">→</span>
-            <span style="background:#dcfce7;color:#166534;border:1px solid #bbf7d0;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:700;">
-              Current Pain: 2/10
-            </span>
-            <span style="font-size:11.5px;color:#059669;font-weight:600;margin-left:auto;">
-              ↓ Improved (VAS -5 pts)
-            </span>
-          </div>
-        </div>
       </div>
 
       <!-- CARD 2: CONTACTS & CLINICAL REFERRAL -->
@@ -5155,7 +5203,7 @@ function renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone,
                 <span>🚨</span> Emergency Contact / Caregiver
                 ${pData.relationship ? `<span class="badge" style="font-size:10px;padding:1px 6px;background:#e2e8f0;color:#475569;text-transform:none;">${esc(pData.relationship)}</span>` : ''}
               </div>
-              <div style="font-size:14px;font-weight:700;color:#0f172a;">${esc(pData.emergency_contact || p.guardian || 'Virat Kohli')}</div>
+              <div style="font-size:14px;font-weight:700;color:#0f172a;">${esc(pData.emergency_contact || p.guardian || 'Not recorded')}</div>
               <div style="font-size:12px;color:#475569;font-weight:600;margin-top:2px;display:flex;align-items:center;gap:4px;">
                 <span>📞</span> ${esc(relPhone || '9898989898')}
               </div>
@@ -5184,20 +5232,27 @@ function renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone,
             <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;display:flex;align-items:center;gap:5px;">
               <span>💳</span> Billing Snapshot
             </div>
-            <button type="button" class="primary small" data-action="open-receive-payment" data-patient="${esc(p.id)}" style="font-size:12px;padding:4px 12px;font-weight:600;border-radius:6px;">+ Settle / Pay</button>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button type="button" class="light small" data-action="set-profile-sub-tab" data-value="Billing" style="font-size:11px;padding:3px 8px;border-radius:5px;">View Ledger</button>
+              <button type="button" class="primary small" data-action="open-receive-payment" data-patient="${esc(p.id)}" style="font-size:12px;padding:4px 12px;font-weight:600;border-radius:6px;">+ Settle / Pay</button>
+            </div>
           </div>
-          <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:10px;text-align:center;">
+          ${canSeeBilling ? '' : '<div class="wa-muted" style="font-size:12.5px;padding:6px 2px;">Billing amounts are visible to Accounts and Admin only.</div>'}
+          <div style="display:${canSeeBilling ? 'grid' : 'none'};grid-template-columns:repeat(3, 1fr);gap:10px;text-align:center;">
             <div style="background:#ffffff;border:1px solid #e2e8f0;padding:10px 12px;border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,0.02);">
               <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;">Billed</div>
-              <div style="font-size:17px;font-weight:800;color:#0f172a;margin-top:3px;">₹${charges.toLocaleString('en-IN')}</div>
+              <div style="font-size:17px;font-weight:800;color:#0f172a;margin-top:3px;">${money(fin.totalBilled)}</div>
+              <div style="font-size:10.5px;color:#94a3b8;margin-top:2px;">${fin.invoices.length} invoice${fin.invoices.length === 1 ? '' : 's'}</div>
             </div>
             <div style="background:#ecfdf5;border:1px solid #a7f3d0;padding:10px 12px;border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,0.02);">
               <div style="font-size:11px;font-weight:700;color:#047857;text-transform:uppercase;letter-spacing:0.5px;">Paid</div>
-              <div style="font-size:17px;font-weight:800;color:#065f46;margin-top:3px;">₹${payments.toLocaleString('en-IN')}</div>
+              <div style="font-size:17px;font-weight:800;color:#065f46;margin-top:3px;">${money(fin.totalPaid)}</div>
+              <div style="font-size:10.5px;color:#059669;margin-top:2px;">${fin.payments.length} receipt${fin.payments.length === 1 ? '' : 's'}</div>
             </div>
-            <div style="background:${balance > 0 ? '#fffbeb' : '#ffffff'};border:1px solid ${balance > 0 ? '#fde68a' : '#e2e8f0'};padding:10px 12px;border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,0.02);">
-              <div style="font-size:11px;font-weight:700;color:${balance > 0 ? '#b45309' : '#64748b'};text-transform:uppercase;letter-spacing:0.5px;">Balance</div>
-              <div style="font-size:17px;font-weight:800;color:${balance > 0 ? '#b45309' : '#0f172a'};margin-top:3px;">₹${balance.toLocaleString('en-IN')}</div>
+            <div style="background:${fin.balance > 0 ? '#fffbeb' : '#f8fafc'};border:1px solid ${fin.balance > 0 ? '#fde68a' : '#e2e8f0'};padding:10px 12px;border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,0.02);">
+              <div style="font-size:11px;font-weight:700;color:${fin.balance > 0 ? '#b45309' : '#64748b'};text-transform:uppercase;letter-spacing:0.5px;">Balance</div>
+              <div style="font-size:17px;font-weight:800;color:${fin.balance > 0 ? '#b45309' : '#0f172a'};margin-top:3px;">${money(fin.balance)}</div>
+              <div style="font-size:10.5px;color:${fin.balance > 0 ? '#d97706' : '#10b981'};margin-top:2px;font-weight:600;">${fin.balance > 0 ? 'Dues Pending' : '✓ Cleared'}</div>
             </div>
           </div>
         </div>
@@ -5466,9 +5521,11 @@ function renderProfileEpisodesTab(p, plans) {
 }
 
 // Sub-tab 7: Billing
-function renderProfileBillingTab(p, charges, payments, balance) {
-  const patientInvoices = (s?.invoices || []).filter(i => i.patient === p.id);
-  const patientPayments = (s?.payments || []).filter(py => py.patient === p.id);
+function renderProfileBillingTab(p, fin) {
+  fin = fin || getPatientFinancials(p.id);
+  const patientInvoices = fin.invoices || [];
+  const patientPayments = fin.payments || [];
+  const patientCharges = fin.charges || [];
 
   return `
     <div class="card" style="padding:22px;">
@@ -5483,48 +5540,126 @@ function renderProfileBillingTab(p, charges, payments, balance) {
         </div>
       </div>
 
-      <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:14px;margin-bottom:20px;">
-        <div style="background:#f8fafc;padding:14px;border-radius:8px;border:1px solid #e2e8f0;">
-          <span style="font-size:12px;color:#64748b;display:block;">Total Invoiced</span>
-          <strong style="font-size:20px;color:#0f172a;">₹${(charges / 100).toLocaleString('en-IN')}</strong>
+      <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:14px;margin-bottom:24px;">
+        <div style="background:#f8fafc;padding:16px;border-radius:10px;border:1px solid #e2e8f0;">
+          <span style="font-size:12px;font-weight:600;color:#64748b;display:block;">Total Invoiced / Billed</span>
+          <strong style="font-size:22px;color:#0f172a;display:block;margin:4px 0 2px;">${money(fin.totalBilled)}</strong>
+          <span style="font-size:11.5px;color:#94a3b8;">${patientInvoices.length} official invoice(s)</span>
         </div>
-        <div style="background:#f0fdf4;padding:14px;border-radius:8px;border:1px solid #bbf7d0;">
-          <span style="font-size:12px;color:#166534;display:block;">Total Paid</span>
-          <strong style="font-size:20px;color:#166534;">₹${(payments / 100).toLocaleString('en-IN')}</strong>
+        <div style="background:#f0fdf4;padding:16px;border-radius:10px;border:1px solid #bbf7d0;">
+          <span style="font-size:12px;font-weight:600;color:#166534;display:block;">Total Paid / Realized</span>
+          <strong style="font-size:22px;color:#166534;display:block;margin:4px 0 2px;">${money(fin.totalPaid)}</strong>
+          <span style="font-size:11.5px;color:#15803d;">${patientPayments.length} payment receipt(s)</span>
         </div>
-        <div style="background:${balance > 0 ? '#fef3c7' : '#f8fafc'};padding:14px;border-radius:8px;border:1px solid ${balance > 0 ? '#fde68a' : '#e2e8f0'};">
-          <span style="font-size:12px;color:${balance > 0 ? '#b45309' : '#64748b'};display:block;">Outstanding Balance</span>
-          <strong style="font-size:20px;color:${balance > 0 ? '#b45309' : '#0f172a'};">₹${(balance / 100).toLocaleString('en-IN')}</strong>
+        <div style="background:${fin.balance > 0 ? '#fef3c7' : '#f8fafc'};padding:16px;border-radius:10px;border:1px solid ${fin.balance > 0 ? '#fde68a' : '#e2e8f0'};">
+          <span style="font-size:12px;font-weight:600;color:${fin.balance > 0 ? '#b45309' : '#64748b'};display:block;">Outstanding Balance</span>
+          <strong style="font-size:22px;color:${fin.balance > 0 ? '#b45309' : '#0f172a'};display:block;margin:4px 0 2px;">${money(fin.balance)}</strong>
+          <span style="font-size:11.5px;color:${fin.balance > 0 ? '#b45309' : '#059669'};font-weight:600;">${fin.balance > 0 ? '⚠️ Immediate settlement required' : '✓ All accounts settled in full'}</span>
         </div>
       </div>
 
-      <h4 style="margin:16px 0 10px;">Invoices</h4>
-      <table class="schedule-table">
+      <!-- Invoices Section -->
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:20px 0 10px;">
+        <h4 style="margin:0;font-size:15px;color:#0f172a;">Invoices (${patientInvoices.length})</h4>
+      </div>
+      <table class="schedule-table" style="width:100%;margin-bottom:28px;">
         <thead>
-          <tr>
+          <tr style="background:#f8fafc;">
             <th>Invoice ID</th>
             <th>Date</th>
+            <th>Description / Care Plan</th>
             <th>Total Amount</th>
             <th>Paid</th>
+            <th>Balance Due</th>
             <th>Status</th>
             <th style="text-align:right;">Actions</th>
           </tr>
         </thead>
         <tbody>
-          ${patientInvoices.length > 0 ? patientInvoices.map(inv => `
+          ${patientInvoices.length > 0 ? patientInvoices.map(inv => {
+            const normAmt = val => {
+              const n = Number(val || 0);
+              return (n > 0 && n < 1000) ? Math.round(n * 100) : n;
+            };
+            const tot = normAmt(inv.total);
+            const pd = normAmt(inv.paid_amount);
+            const invBal = Math.max(0, tot - pd);
+            const isPaid = inv.status === 'Paid' || invBal === 0;
+            const desc = inv.data?.care_plan_code || inv.data?.line_items?.[0]?.description || 'Clinical Services';
+
+            return `
+              <tr>
+                <td><b>${esc(inv.data?.invoice_id || 'INV')}</b></td>
+                <td>${esc(inv.date)}</td>
+                <td style="color:#475569;font-size:12.5px;">${esc(desc)}</td>
+                <td><b>${money(tot)}</b></td>
+                <td style="color:#10b981;font-weight:600;">${money(pd)}</td>
+                <td style="color:${invBal > 0 ? '#b45309' : '#64748b'};font-weight:700;">${money(invBal)}</td>
+                <td><span class="badge ${isPaid ? 'green' : 'amber'}">${isPaid ? 'Paid' : esc(inv.status)}</span></td>
+                <td style="text-align:right;">
+                  ${invBal > 0 ? `<button type="button" class="primary small" data-action="open-receive-payment" data-invoice="${inv.id}" data-patient="${p.id}" data-balance="${invBal}">Settle</button>` : ''}
+                  <button type="button" class="light small" data-action="print-invoice" data-id="${inv.id}">Print Receipt</button>
+                </td>
+              </tr>
+            `;
+          }).join('') : `
+            <tr><td colspan="8" style="text-align:center;padding:24px;color:#94a3b8;">No invoices issued for this patient yet.</td></tr>
+          `}
+        </tbody>
+      </table>
+
+      <!-- Payment Receipts Section -->
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:24px 0 10px;">
+        <h4 style="margin:0;font-size:15px;color:#0f172a;">Payment Receipts & Collections (${patientPayments.length})</h4>
+      </div>
+      <table class="schedule-table" style="width:100%;margin-bottom:28px;">
+        <thead>
+          <tr style="background:#f8fafc;">
+            <th>Date</th>
+            <th>Receipt Reference</th>
+            <th>Method</th>
+            <th>Amount Collected</th>
+            <th>Collected By</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${patientPayments.length > 0 ? patientPayments.map(py => `
             <tr>
-              <td><b>${inv.data?.invoice_id || 'INV'}</b></td>
-              <td>${inv.date}</td>
-              <td><b>₹${(inv.total / 100).toLocaleString('en-IN')}</b></td>
-              <td>₹${((inv.paid_amount || 0) / 100).toLocaleString('en-IN')}</td>
-              <td><span class="badge ${inv.status === 'Paid' ? 'green' : 'amber'}">${inv.status}</span></td>
-              <td style="text-align:right;">
-                ${inv.status !== 'Paid' ? `<button type="button" class="primary small" data-action="open-receive-payment" data-invoice="${inv.id}" data-patient="${p.id}">Settle</button>` : ''}
-                <button type="button" class="light small" data-action="print-invoice" data-id="${inv.id}">Print Receipt</button>
-              </td>
+              <td>${esc(py.date)}</td>
+              <td><b>${esc(py.reference || 'General Payment')}</b></td>
+              <td><span class="badge blue" style="font-size:11px;">${esc(py.method || 'Cash')}</span></td>
+              <td style="color:#059669;font-weight:700;">${money(py.amount)}</td>
+              <td style="color:#64748b;font-size:12.5px;">${esc(staffName(py.author) || 'Accounts Team')}</td>
             </tr>
           `).join('') : `
-            <tr><td colspan="6" style="text-align:center;padding:24px;color:#94a3b8;">No invoices issued for this patient yet.</td></tr>
+            <tr><td colspan="5" style="text-align:center;padding:20px;color:#94a3b8;">No payment receipts recorded for this patient.</td></tr>
+          `}
+        </tbody>
+      </table>
+
+      <!-- Itemized Ledger Charges Section -->
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:24px 0 10px;">
+        <h4 style="margin:0;font-size:15px;color:#0f172a;">Clinical Ledger & Activity Charges (${patientCharges.length})</h4>
+      </div>
+      <table class="schedule-table" style="width:100%;">
+        <thead>
+          <tr style="background:#f8fafc;">
+            <th>Date</th>
+            <th>Description</th>
+            <th>Reference / Source</th>
+            <th>Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${patientCharges.length > 0 ? patientCharges.map(c => `
+            <tr>
+              <td>${esc(c.date)}</td>
+              <td><b>${esc(c.description)}</b></td>
+              <td style="font-size:11.5px;color:#64748b;"><code>${esc(c.source || 'ledger')}</code></td>
+              <td style="font-weight:700;color:#0f172a;">${money(c.amount)}</td>
+            </tr>
+          `).join('') : `
+            <tr><td colspan="4" style="text-align:center;padding:20px;color:#94a3b8;">No ledger charges recorded for this patient.</td></tr>
           `}
         </tbody>
       </table>
@@ -5554,6 +5689,9 @@ function getDischargeDisplayCode(ds) {
 window.getDischargeDisplayCode = getDischargeDisplayCode;
 
 function getPatientBalance(patientId) {
+  if (typeof getPatientFinancials === 'function') {
+    return getPatientFinancials(patientId).balance;
+  }
   const charges = (s?.charges || []).filter(c => c.patient === patientId).reduce((sum, c) => sum + (c.amount || 0), 0);
   const payments = (s?.payments || []).filter(py => py.patient === patientId).reduce((sum, py) => sum + (py.amount || 0), 0);
   return charges - payments;
@@ -6208,7 +6346,7 @@ function renderReadyForDischargeTab(allPatients, allAdmissions, allPlans, allSes
       reason: isDue ? `Target IPD stay (${expStay} days) reached` : `Planned IPD course (Day ${stay} of ${expStay})`,
       balance: balance,
       hasBlocker: balance > 0,
-      blockerText: balance > 0 ? `Unsettled Invoice Balance (₹${balance.toLocaleString('en-IN')})` : null,
+      blockerText: balance > 0 ? `Unsettled Invoice Balance (${money(balance)})` : null,
       bed: adm.bed
     });
   });
@@ -6230,7 +6368,7 @@ function renderReadyForDischargeTab(allPatients, allAdmissions, allPlans, allSes
         reason: `Completed rehabilitation plan (${done} of ${total} sessions)`,
         balance: balance,
         hasBlocker: balance > 0,
-        blockerText: balance > 0 ? `Unsettled Invoice Balance (₹${balance.toLocaleString('en-IN')})` : null,
+        blockerText: balance > 0 ? `Unsettled Invoice Balance (${money(balance)})` : null,
         bed: null
       });
     }
@@ -6388,7 +6526,7 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
             <div>
               <span style="font-size:11px;color:#64748b;display:block;">Account Balance</span>
               <strong style="font-size:14px;color:${balance > 0 ? '#e11d48' : '#059669'};">
-                ${balance > 0 ? `₹${balance.toLocaleString('en-IN')}` : 'Settled (₹0)'}
+                ${balance > 0 ? money(balance) : 'Settled (₹0)'}
               </strong>
             </div>
           </div>
@@ -6491,7 +6629,7 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
             <div style="display:flex;align-items:start;gap:10px;">
               <span style="font-size:22px;line-height:1;">⚠️</span>
               <div>
-                <h4 style="margin:0 0 4px;font-size:14px;color:#e11d48;">Outstanding Balance: ₹${balance.toLocaleString('en-IN')}</h4>
+                <h4 style="margin:0 0 4px;font-size:14px;color:#e11d48;">Outstanding Balance: ${money(balance)}</h4>
                 <p style="margin:0 0 12px;font-size:12.5px;color:#9f1239;line-height:1.4;">
                   Patient has an unsettled billing account. Discharge is blocked until payment is settled, unless an administrator enters an override reason.
                 </p>
@@ -10192,6 +10330,22 @@ document.addEventListener('click', async e => {
       render();
       window.scrollTo(0, 0);
     }
+    else if (a === 'open-assign-therapist') {
+      const ptId = b.dataset.value || selected;
+      const staff = (s?.staff || []).filter(u => (u.role === 'therapist' || u.role === 'clinical_lead') && u.active !== false);
+      if (!staff.length) {
+        toast('Add a physiotherapist under Users & Roles first.', 'error');
+        return;
+      }
+      const cur = assignedTherapistOf((s?.patients || []).find(p => p.id === ptId) || { id: ptId });
+      modal('Assign therapist', `
+        <input type="hidden" name="patient" value="${esc(ptId)}">
+        ${select('Physiotherapist *', 'staff', staff.map(u => [u.id, u.name + (u.role === 'clinical_lead' ? ' (Clinical Lead)' : '')]), cur?.id || '')}
+        ${input('From date *', 'start_date', 'date', C.today())}
+        <label class="wide check"><input type="checkbox" name="reassign_upcoming"> Also move this patient's upcoming appointments to this therapist</label>
+        <p class="wide" style="font-size:12px;color:#64748b;margin:0;">The selected therapist becomes the patient's assigned therapist and replaces the current one, who no longer sees this patient unless they have appointments with them. Past records are kept.</p>
+      `, 'assignPatient', {}, 'Assign therapist', 'primary');
+    }
     else if (a === 'open-schedule-home-visit') {
       const pts = (s?.patients || []).filter(p => p.data?.status !== 'Discharged').map(p => ({
         id: p.id,
@@ -10202,8 +10356,8 @@ document.addEventListener('click', async e => {
         label: u.name
       }));
       modal('Schedule Home Care Visit', `
-        ${select('Select Patient *', 'patient', pts.map(o => o.id), pts.map(o => o.label))}
-        ${select('Assigned Therapist *', 'therapist', ths.map(o => o.id), ths.map(o => o.label))}
+        ${select('Select Patient *', 'patient', pts.map(o => [o.id, o.label]), selected || '')}
+        ${select('Assigned Therapist *', 'therapist', ths.map(o => [o.id, o.label]), '')}
         ${input('Visit Date *', 'date', 'date', C.today())}
         ${input('Patient Address *', 'address', 'text', '14/B Indiranagar, 100 Feet Road')}
         ${input('Estimated Travel Time', 'travel_time', 'text', '30 mins')}
@@ -10504,8 +10658,8 @@ document.addEventListener('click', async e => {
       render();
     }
     else if (a === 'set-dir-search-today') {
-      dirSearch = C.today();
-      dirPageNum = 1;
+      dirResetAllFilters();
+      dirRegToday = true;
       render();
     }
     else if (a === 'toggle-more-filters') {
@@ -10535,11 +10689,16 @@ document.addEventListener('click', async e => {
       render();
     }
     else if (a === 'set-dir-kpi-filter') {
+      // Start from a clean slate so the list always matches the number on the card.
+      dirResetAllFilters();
       const type = b.dataset.type;
-      if (type === 'all') { dirQuickFilter = 'All'; dirCareSettingFilter = 'All'; dirStatusFilter = 'All'; }
-      else if (type === 'inpatient') { dirQuickFilter = 'Inpatient'; dirCareSettingFilter = 'Inpatient'; }
-      else if (type === 'outpatient') { dirQuickFilter = 'Outpatient'; dirCareSettingFilter = 'Outpatient'; }
-      else if (type === 'today') { dirSearch = C.today(); }
+      if (type === 'inpatient') { dirCareSettingFilter = 'Inpatient'; dirStatusFilter = 'Active'; }
+      else if (type === 'outpatient') { dirCareSettingFilter = 'Outpatient'; dirStatusFilter = 'Active'; }
+      else if (type === 'today') { dirRegToday = true; }
+      render();
+    }
+    else if (a === 'reset-dir-today') {
+      dirRegToday = false;
       dirPageNum = 1;
       render();
     }
@@ -11111,7 +11270,7 @@ document.addEventListener('click', async e => {
                 <h3 style="margin:0 0 2px;font-size:16px;color:#fff;font-weight:700;">${esc(p.name)}</h3>
                 <div style="font-size:12.5px;color:#5eead4;font-family:monospace;font-weight:700;">${esc(displayId)}</div>
                 <div style="font-size:11.5px;color:#cbd5e1;margin-top:2px;">
-                  ${pData.age ? `${pData.age} Yrs` : ''} • ${esc(pData.sex || p.gender || '')} • Blood: <strong style="color:#f87171;">${esc(pData.blood_group || p.blood_group || 'O+')}</strong>
+                  ${pData.age ? `${pData.age} Yrs` : ''} • ${esc(pData.sex || p.gender || '')} • Blood: <strong style="color:#f87171;">${esc(pData.blood_group || p.blood_group || 'Unknown')}</strong>
                 </div>
               </div>
             </div>
@@ -11405,16 +11564,8 @@ document.addEventListener('click', async e => {
       render();
     }
     else if (a === 'dir-clear-filters') {
-      dirSearch = '';
-      dirCareSettingFilter = 'All';
-      dirStatusFilter = 'All';
-      const searchInput = document.getElementById('dir-search-input');
-      if (searchInput) searchInput.value = '';
-      const setSel = document.getElementById('dir-setting-select');
-      if (setSel) setSel.value = 'All';
-      const statSel = document.getElementById('dir-status-select');
-      if (statSel) statSel.value = 'All';
-      updateDirectoryTable();
+      dirResetAllFilters();
+      render();
     }
     else if (a === 'patient-open') {
       selected = v;
@@ -11996,32 +12147,9 @@ document.addEventListener('click', async e => {
       `, 'admit', {}, 'Admit Patient', 'primary');
     }
     else if (a === 'book') {
-      const therapists = (s?.staff || []).filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
       const bd = bookDefaults || {};
       bookDefaults = null;
-      const ptId = v || bd.patient || selected || '';
-      const ptPlans = (s?.plans || []).filter(p => p.patient === ptId && p.status === 'Active');
-      const planOptions = ptPlans.length > 0 
-        ? ptPlans.map(p => [p.id, (p.data?.plan_id || 'Plan') + ' - ' + (p.goal || 'Therapy')])
-        : [['auto', 'Initial Assessment & Rehab Plan (Auto-created)']];
-      modal('Book Appointment', `
-        ${pfield(ptId)}
-        ${select('Visit type *', 'purpose', [
-          ['Therapy session', 'Therapy session'],
-          ['Initial assessment', 'Initial assessment (confirmed)']
-        ], bd.purpose || 'Therapy session')}
-        ${select('Care plan *', 'plan', planOptions, '')}
-        ${select('Care setting *', 'care_setting', [
-          ['OPD', 'OPD (Outpatient Clinic)'],
-          ['IPD', 'IPD (Inpatient / Bedside)'],
-          ['Home', 'Home Visit / Community Programme']
-        ], '')}
-        ${input('Date *', 'date', 'date', bd.date || scheduleDate || C.today())}
-        ${input('Time *', 'time', 'time', bd.time || '10:00')}
-        ${input('Duration (minutes) *', 'duration', 'number', '45')}
-        ${select('Physiotherapist *', 'therapist', therapists.length > 0 ? therapists.map(u => [u.id, u.name]) : [[user.id, user.name]], '')}
-        ${select('Treatment room *', 'room', ['Therapy 1', 'Therapy 2', 'Neuro gym', 'Bedside', 'Home visit'], '')}
-      `, 'book', {}, 'Book Appointment', 'primary');
+      openBookDialog(v || bd.patient || '', bd);
     }
     else if (a === 'open-create-invoice') {
       const ptId = b.dataset.patient || v || selected || '';
@@ -12046,11 +12174,20 @@ document.addEventListener('click', async e => {
       const targetInv = (s?.invoices || []).find(i => i.id === invId);
       const ptId = b.dataset.patient || targetInv?.patient || selected || '';
       const unpaidInvoices = (s?.invoices || []).filter(i => (!ptId || i.patient === ptId) && i.status !== 'Paid');
-      const dueBal = targetInv ? (targetInv.total - (targetInv.paid_amount || 0)) / 100 : 1000;
+      const ptFin = ptId ? getPatientFinancials(ptId) : null;
+      let dueBal = 0;
+      if (targetInv) {
+        dueBal = Math.max(0, (targetInv.total - (targetInv.paid_amount || 0)) / 100);
+      } else if (unpaidInvoices.length > 0) {
+        dueBal = Math.max(0, (unpaidInvoices[0].total - (unpaidInvoices[0].paid_amount || 0)) / 100);
+      } else if (ptFin && ptFin.balance > 0) {
+        dueBal = ptFin.balance / 100;
+      }
+      if (dueBal <= 0) dueBal = 500;
       modal('Receive Payment / Settlement', `
         ${pfield(ptId)}
-        ${unpaidInvoices.length > 0 ? select('Select Invoice to Settle', 'invoice_id', unpaidInvoices.map(i => [i.id, (i.data?.invoice_id || 'INV') + ' · Due: ₹' + ((i.total - (i.paid_amount || 0)) / 100)]), invId || '') : ''}
-        ${input('Payment Amount (₹) *', 'amount', 'number', String(dueBal > 0 ? dueBal : 500))}
+        ${unpaidInvoices.length > 0 ? select('Select Invoice to Settle', 'invoice_id', unpaidInvoices.map(i => [i.id, (i.data?.invoice_id || 'INV') + ' · Due: ' + money(Math.max(0, (i.total || 0) - (i.paid_amount || 0)))]), invId || '') : ''}
+        ${input('Payment Amount (₹) *', 'amount', 'number', String(Math.round(dueBal)))}
         ${select('Payment Method *', 'method', [
           ['Cash', 'Cash'],
           ['UPI', 'UPI / QR Code'],
@@ -12098,7 +12235,7 @@ document.addEventListener('click', async e => {
           ];
       modal('Add User', `
         ${input('Full Name *', 'name', 'text', '', true, 'placeholder="e.g., Dr. Sneha Roy"')}
-        ${input('Username *', 'username', 'text', '', true, 'placeholder="e.g., dr_sneha" pattern="^[a-z0-9_.-]{3,80}$"')}
+        ${input('Username *', 'username', 'text', '', true, 'placeholder="e.g., dr_sneha" pattern="^[a-z0-9_.\\-]{3,80}$"')}
         ${select('Role *', 'role', rolesList, 'clinical_lead', true)}
         <label class="wide" style="font-size:12px;font-weight:600;color:#475569;">
           Password *
@@ -12889,6 +13026,10 @@ document.addEventListener('submit', async e => {
   if ('patient_consent' in data) data.patient_consent = !!data.patient_consent;
   if ('admin_override' in data) data.admin_override = !!data.admin_override;
 
+  if (form.dataset.form === 'assignPatient') {
+    data.reassign_upcoming = !!data.reassign_upcoming;
+    data.role = (s?.staff || []).find(u => u.id === data.staff)?.role === 'clinical_lead' ? 'clinical_lead' : 'therapist';
+  }
   form.dataset.key ||= requestKey();
   try {
     await transact(form.dataset.form, data, form.dataset.key);
@@ -12907,6 +13048,9 @@ document.addEventListener('submit', async e => {
     }
     else if (form.dataset.form === 'invoicePay' || form.dataset.form === 'payment') {
       toast('Payment received and credited to patient ledger.');
+    }
+    else if (form.dataset.form === 'assignPatient') {
+      toast(data.reassign_upcoming ? 'Therapist changed and upcoming appointments moved.' : 'Therapist changed.');
     }
     else if (form.dataset.form === 'book') {
       toast(data.purpose === 'Initial assessment' ? 'Initial assessment booked.' : 'Appointment booked successfully with conflict protection.');
@@ -14923,7 +15067,7 @@ function openGlobalSearch() {
           html += '<div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;margin:8px 0 2px;">Invoices (' + matchInvs.length + ')</div>';
           matchInvs.slice(0, 3).forEach(i => {
             html += `<div class="risk-item" style="cursor:pointer;padding:10px 12px;border:1px solid #E2E8E7;border-radius:8px;background:#fff;display:flex;justify-content:space-between;align-items:center;" data-action="nav" data-value="Billing & Payments">
-              <div><strong style="color:#111B2E;font-size:13px;">${esc(i.invoice_id || 'INV')}</strong> <span style="font-size:11.5px;color:#758395;">${esc(patient(i.patient)?.name || '')} · Total: ₹${Number(i.total || 0).toLocaleString('en-IN')}</span></div>
+              <div><strong style="color:#111B2E;font-size:13px;">${esc(i.invoice_id || 'INV')}</strong> <span style="font-size:11.5px;color:#758395;">${esc(patient(i.patient)?.name || '')} · Total: ${money(i.total)}</span></div>
               <span class="badge" style="background:${i.status === 'Paid' ? '#EAF4EC' : '#FFF3DA'};color:${i.status === 'Paid' ? '#168F88' : '#A86405'};font-size:11px;">${i.status}</span>
             </div>`;
           });
@@ -15900,9 +16044,35 @@ function waRetryBtn(n) {
   return `<button type="button" class="light wa-retry-btn" data-action="wa-retry" data-value="${esc(n.id)}" data-status="${esc(n.status)}" data-patient="${esc(n.patient)}">Retry</button>`;
 }
 
+// Assigned therapist from saved records only: an active care-team assignment, else the next upcoming
+// appointment, else the most recent one. Never a placeholder name.
+function assignedTherapistOf(p) {
+  const today = C.today();
+  const asg = (s?.patientAssignments || [])
+    .filter(a => a.patient === p.id && a.start_date <= today && (!a.end_date || a.end_date >= today))
+    .sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)) || String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+  if (asg) return { id: asg.staff, source: 'Care team' };
+  const appts = (s?.appointments || []).filter(a => a.patient === p.id && !['Cancelled', 'No-show'].includes(a.status));
+  const next = appts.filter(a => a.date >= today).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
+  if (next) return { id: next.therapist, source: 'Next appointment' };
+  const last = appts.sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))[0];
+  return last ? { id: last.therapist, source: 'Last appointment' } : null;
+}
+
+function waManualFor(patientId) {
+  return (s?.whatsappManual || []).filter(m => m.patient === patientId)
+    .sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))[0] || null;
+}
+
+const WA_MANUAL_CHIP = '<span class="wa-chip wa-st-warn" title="Staff opened WhatsApp with the message. WhatsApp does not report delivery for messages sent this way.">Opened manually</span>';
+
 // Compact "last notification" line on the profile header.
 function waStatusLine(p) {
   const n = waLastFor(p.id);
+  const m = waManualFor(p.id);
+  if (m && (!n || String(m.at || '') > String(n.created_at || ''))) {
+    return `<div class="wa-status-line">${WA_ICON}<span>WhatsApp · ${esc(m.message_type)}:</span>${WA_MANUAL_CHIP}<span class="wa-muted">${esc(waFmt(m.at))} · by ${esc(m.by || '')} · delivery not tracked</span></div>`;
+  }
   if (!n) {
     return `<div class="wa-status-line">${WA_ICON}<span>WhatsApp:</span>${waStatusChip('')}</div>`;
   }
@@ -15940,8 +16110,10 @@ function renderCommunicationPreferences(p) {
   const privacyLine = privacy
     ? `Acknowledged ${esc(waFmt(privacy.recorded_at))} · recorded by ${esc(privacy.recorded_by_name || '')} (${esc(privacy.version || '')})`
     : (d.privacy_consent === true ? 'Acknowledged at registration (earlier form)' : 'Not recorded');
-  const history = (s?.notifications || []).filter(n => n.patient === p.id)
-    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || ''))).slice(0, 5);
+  const history = [
+    ...(s?.notifications || []).filter(n => n.patient === p.id).map(n => ({ t: n.created_at || '', n })),
+    ...(s?.whatsappManual || []).filter(m => m.patient === p.id).map(m => ({ t: m.at || '', m }))
+  ].sort((a, b) => String(b.t).localeCompare(String(a.t))).slice(0, 6);
   const cfg = s?.whatsapp || {};
 
   return `
@@ -15989,13 +16161,19 @@ function renderCommunicationPreferences(p) {
         ${history.length ? `
           <table class="wa-hist">
             <tbody>
-              ${history.map(n => `
+              ${history.map(h => h.m ? `
+                <tr>
+                  <td>${esc(h.m.message_type)}<div class="wa-muted">${h.m.recipient_type === 'caregiver' ? 'Caregiver' : 'Patient'} · opened in WhatsApp</div></td>
+                  <td>${WA_MANUAL_CHIP}<div class="wa-muted">Delivery not tracked</div></td>
+                  <td class="wa-muted">${esc(waFmt(h.m.at))}<div>by ${esc(h.m.by || '')}</div></td>
+                  <td></td>
+                </tr>` : (n => `
                 <tr>
                   <td>${esc(n.message_type)}<div class="wa-muted">${esc(n.recipient_name)} · ${esc(n.recipient_phone)}</div></td>
                   <td>${waStatusChip(n.status)}${(n.status === 'Failed' || n.status === 'Cancelled') && (n.last_error || n.cancel_reason) ? `<div class="wa-muted" style="max-width:260px;">${esc(n.last_error || n.cancel_reason)}</div>` : ''}</td>
                   <td class="wa-muted">${esc(waFmt(n.status_updated_at || n.created_at))}<div>by ${esc(n.triggered_by_name || '')}</div></td>
                   <td style="text-align:right;">${waRetryBtn(n)}</td>
-                </tr>`).join('')}
+                </tr>`)(h.n)).join('')}
             </tbody>
           </table>` : '<div class="wa-muted" style="font-size:12.5px;">No WhatsApp messages sent yet.</div>'}
       </div>
@@ -16073,6 +16251,8 @@ function renderWaDialog() {
     : perm.status === 'revoked' ? { label: 'Withdrawn', cls: 'wa-st-bad' }
     : { label: 'Not recorded', cls: 'wa-st-muted' };
   const others = (pv.recipients_available || []);
+  const apiReady = !!cfg.configured;
+  const blockList = apiReady ? (pv.blocking || []) : (pv.manual_blocking || []);   // "not configured" is not an error for the manual path
   let body;
 
   if (w.loading) {
@@ -16106,29 +16286,39 @@ function renderWaDialog() {
         <div><span class="wa-k">Recipient name / relationship</span><div class="wa-v">${esc(rec.name || '—')} · ${esc(rec.relationship || '—')}</div></div>
         <div><span class="wa-k">WhatsApp number</span><div class="wa-v" style="font-family:monospace;">${esc(rec.phone || 'Missing or invalid')}</div></div>
       </div>
+      ${perm.status === 'granted' ? '' : `
       <div class="wa-perm-inline">
         <span class="wa-k" style="margin:0;">Messaging permission</span>
         <span class="wa-chip ${pt.cls}">${esc(pt.label)}</span>
-        ${perm.status === 'granted' ? `<span class="wa-muted" style="font-size:12px;">${esc(perm.source || '')} · ${esc(waFmt(perm.recorded_at))} · ${esc(perm.recorded_by || '')}</span>` : ''}
-        ${perm.status !== 'granted' && rec.phone ? `
+        ${rec.phone ? `
           <span class="wa-perm-form">
             <select id="wa-dlg-src" aria-label="Permission source">
               ${WA_PERMISSION_SOURCES.map(src => `<option value="${esc(src)}">${esc(src)}</option>`).join('')}
             </select>
             <button type="button" class="light" data-action="wa-dlg-perm" data-status="granted">Record permission</button>
           </span>` : ''}
-      </div>
+      </div>`}
       <div style="margin:12px 0 4px;"><span class="wa-k">Message preview</span> <span class="wa-muted" style="font-size:11.5px;">approved template ${esc(pv.template_name || '')} (${esc(pv.template_language || '')})</span></div>
       <pre class="wa-preview">${esc(pv.preview_text || '')}</pre>
-      ${(pv.blocking || []).length ? `
+      ${blockList.length ? `
         <div class="wa-block-box">
-          <strong>${cfg.configured ? 'Cannot send yet' : 'WhatsApp not configured'}</strong>
-          <ul>${pv.blocking.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+          <strong>Cannot ${apiReady ? 'send' : 'open WhatsApp'} yet</strong>
+          <ul>${blockList.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+        </div>` : ''}
+      ${!apiReady && !blockList.length && !w.manual ? `
+        <div class="wa-info-box">Automatic sending is not set up on this server. <strong>Open in WhatsApp</strong> opens WhatsApp with this message ready — you press Send there. Messages sent this way are recorded as “opened manually”; delivery cannot be tracked.</div>` : ''}
+      ${w.manual ? `
+        <div class="wa-sent-box" style="margin-top:12px;">
+          <div style="font-weight:700;font-size:14px;margin-bottom:4px;">WhatsApp opened</div>
+          <div style="font-size:12.5px;">Press <strong>Send</strong> in WhatsApp to deliver the message. Recorded as “opened manually” — delivery is not tracked.
+            If nothing opened, <a href="${esc(w.manual.url)}" target="_blank" rel="noopener">open WhatsApp here</a>.</div>
         </div>` : ''}
       ${w.error ? `<div class="wa-block-box">${esc(w.error)}</div>` : ''}`;
   }
 
   const canSend = !w.loading && !w.sent && pv.ok && !w.sending;
+  const canManual = !w.loading && !w.sent && !!pv.manual_ok && !w.sending;
+  const manualBtn = (primary) => `<button type="button" class="${primary ? 'primary btn-modal-submit' : 'light'} wa-manual-btn" data-action="wa-manual" ${canManual ? '' : 'disabled aria-disabled="true"'}>${w.sending && !apiReady ? 'Opening…' : (w.manual ? 'Open again' : (primary ? 'Open in WhatsApp' : 'Open in WhatsApp (manual)'))}</button>`;
   $('#dialog').className = '';
   $('#dialog').innerHTML = `
     <div class="modal-head">
@@ -16141,7 +16331,9 @@ function renderWaDialog() {
     <div class="wa-dialog-body">${body}</div>
     <div class="modal-foot">
       <button type="button" class="btn-modal-cancel" data-action="dismiss">${w.sent ? 'Close' : 'Cancel'}</button>
-      ${w.sent ? '' : `<button type="button" class="primary btn-modal-submit" data-action="wa-send" ${canSend ? '' : 'disabled aria-disabled="true"'}>${w.sending ? 'Sending…' : 'Send WhatsApp'}</button>`}
+      ${w.sent ? '' : (apiReady
+        ? `${manualBtn(false)}<button type="button" class="primary btn-modal-submit" data-action="wa-send" ${canSend ? '' : 'disabled aria-disabled="true"'}>${w.sending ? 'Sending…' : 'Send WhatsApp'}</button>`
+        : manualBtn(true))}
     </div>`;
 }
 
@@ -16164,6 +16356,66 @@ document.addEventListener('click', async e => {
     if (a === 'wa-open') {
       document.querySelectorAll('.dir-kebab-menu').forEach(el => { el.style.display = 'none'; });
       await waOpen(b.dataset.value);
+    }
+    else if (a === 'wa-manual' && waDialog && waDialog.preview?.manual_ok && !waDialog.sending) {
+      const pv = waDialog.preview;
+      const digits = String(pv.recipient?.phone || '').replace(/\D/g, '');
+      // Open the tab inside the click (browsers allow that), then point it at WhatsApp once the server has recorded the hand-off.
+      const tab = window.open('about:blank', '_blank');
+      waDialog.sending = true;
+      waDialog.error = '';
+      renderWaDialog();
+      try {
+        await transact('notificationManual', {
+          patient: waDialog.patient, recipient_type: waDialog.recipient, preview_fingerprint: pv.preview_fingerprint
+        });
+        const url = 'https://wa.me/' + digits + '?text=' + encodeURIComponent(pv.preview_text || '');
+        waDialog.manual = { url };
+        if (tab) { try { tab.opener = null; } catch (_) {} tab.location.href = url; }
+        toast('WhatsApp opened — press Send there to deliver the message.');
+      } catch (err) {
+        if (tab) tab.close();
+        waDialog.error = err.message;
+        if (/review the preview/i.test(err.message)) {
+          waDialog.preview = await waLoadPreview(waDialog.patient, waDialog.recipient).catch(() => waDialog.preview);
+        }
+      } finally {
+        if (waDialog) waDialog.sending = false;
+        renderWaDialog();
+      }
+    }
+    else if (a === 'wa-quick') {
+      // One click from the success screen: open WhatsApp with the server-built message when everything is in
+      // place; otherwise open the review dialog, which shows what is missing and lets staff fix it.
+      const pid = b.dataset.value;
+      const recipient = b.dataset.recipient || 'patient';
+      if (b.dataset.busy) return;
+      b.dataset.busy = '1';
+      const tab = window.open('about:blank', '_blank');
+      try {
+        const pv = await waLoadPreview(pid, recipient);
+        if (!pv.manual_ok) {
+          if (tab) tab.close();
+          await waOpen(pid, recipient);
+          return;
+        }
+        await transact('notificationManual', { patient: pid, recipient_type: recipient, preview_fingerprint: pv.preview_fingerprint });
+        const digits = String(pv.recipient?.phone || '').replace(/\D/g, '');
+        const url = 'https://wa.me/' + digits + '?text=' + encodeURIComponent(pv.preview_text || '');
+        if (tab) { try { tab.opener = null; } catch (_) {} tab.location.href = url; }
+        else window.open(url, '_blank');
+        toast('WhatsApp opened — press Send there to deliver the message.');
+      } catch (err) {
+        if (tab) tab.close();
+        toast(err.message, 'error');
+      } finally {
+        delete b.dataset.busy;
+      }
+    }
+    else if (a === 'wa-copy-msg') {
+      const txt = document.getElementById('wa-success-bubble')?.textContent || '';
+      try { await navigator.clipboard.writeText(txt); toast('Message text copied.'); }
+      catch (_) { toast('Could not copy automatically — select the message text and copy it.', 'error'); }
     }
     else if (a === 'wa-recipient' && waDialog) {
       // A caregiver is used only when staff explicitly select them here.
@@ -16279,4 +16531,115 @@ function fmtTime12(t) {
   if (!m) return String(t || '');
   const h = parseInt(m[1], 10);
   return `${h % 12 || 12}:${m[2]} ${h >= 12 ? 'PM' : 'AM'}`;
+}
+
+// Registration success card: fill the message bubble with the server-built text (never composed in the browser).
+async function waFillBubbles() {
+  const el = document.getElementById('wa-success-bubble');
+  if (!el || el.dataset.loaded) return;
+  el.dataset.loaded = '1';
+  try {
+    const pv = await waLoadPreview(el.dataset.patient, 'patient');
+    el.textContent = pv.preview_text || '';
+    const note = document.getElementById('wa-success-note');
+    if (note) note.textContent = pv.manual_ok ? 'This is the exact message. WhatsApp opens with it ready; you press Send there.'
+      : 'Not ready to open yet: ' + (pv.manual_blocking || []).join(' ') + ' Use “Review message” to fix this.';
+  } catch (err) {
+    el.textContent = 'Message preview unavailable: ' + err.message;
+  }
+}
+try {
+  new MutationObserver(() => { waFillBubbles(); }).observe(document.getElementById('app'), { childList: true, subtree: true });
+} catch (_) { /* observer is a convenience; the card still works without it */ }
+
+// Directory summary cards behave like buttons for keyboard users too.
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target?.classList?.contains('dir-summary-col') && e.target.dataset.action) {
+    e.preventDefault();
+    e.target.click();
+  }
+});
+
+// A page left open keeps running the script it loaded. Tell staff when a newer version is available.
+(function watchForNewVersion() {
+  const loaded = (document.querySelector('script[src*="app.js"]')?.getAttribute('src') || '').match(/v=([\d.]+)/)?.[1];
+  if (!loaded) return;
+  async function check() {
+    try {
+      if (document.getElementById('new-version-banner')) return;
+      const html = await (await fetch('/', { cache: 'no-store', credentials: 'same-origin' })).text();
+      const latest = html.match(/app\.js\?v=([\d.]+)/)?.[1];
+      if (latest && latest !== loaded) {
+        const bar = document.createElement('div');
+        bar.id = 'new-version-banner';
+        bar.setAttribute('role', 'status');
+        bar.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:99999;background:#0f2b3d;color:#fff;padding:10px 16px;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.25);display:flex;gap:12px;align-items:center;font-size:13px;';
+        bar.innerHTML = 'A new version of HospAI is available. <button type="button" id="new-version-reload" style="background:#168F88;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-weight:600;cursor:pointer;">Reload now</button>';
+        document.body.appendChild(bar);
+        document.getElementById('new-version-reload').addEventListener('click', () => location.reload());
+      }
+    } catch (_) { /* offline or blocked: try again next time */ }
+  }
+  window.__checkForNewVersion = check;
+  setInterval(check, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+})();
+
+
+// ------------------------------------------------------------------------------------------------
+// Book Appointment dialog. Opened for a specific patient it shows that patient (not an editable list);
+// care setting, therapist and room start from the patient's record; nothing is invented.
+// ------------------------------------------------------------------------------------------------
+function openBookDialog(explicitPatientId, bd) {
+  bd = bd || {};
+  const ptId = explicitPatientId || selected || '';
+  const pt = (s?.patients || []).find(p => p.id === ptId) || null;
+  const pData = pt?.data || {};
+  const therapists = (s?.staff || []).filter(u => (u.role === 'therapist' || u.role === 'clinical_lead') && u.active !== false);
+  const today = C.today();
+
+  // Care plan: show code, diagnosis and progress; pre-select only when there is exactly one active plan.
+  const plans = (s?.plans || []).filter(p => p.patient === ptId && p.status === 'Active');
+  const planOptions = plans.length
+    ? plans.map(p => [p.id, `${p.plan_code || 'Plan'} · ${p.diagnosis || 'Care plan'} (${p.sessions_done || 0}/${p.total_sessions || '—'} sessions)`])
+    : [['auto', 'New care plan (created automatically)']];
+  const planDefault = plans.length === 1 ? plans[0].id : (plans.length ? '' : 'auto');
+
+  // Care setting, therapist and room from the patient's saved record.
+  const setting = ({ 'Outpatient': 'OPD', 'Day Care': 'OPD', 'Inpatient': 'IPD', 'Home Visit': 'Home' })[pt?.care_setting || pData.care_setting] || '';
+  const assigned = pt ? assignedTherapistOf(pt) : null;
+  const therapistDefault = assigned && therapists.some(u => u.id === assigned.id) ? assigned.id : '';
+  const roomDefault = setting === 'Home' ? 'Home visit' : setting === 'IPD' ? 'Bedside' : '';
+
+  // Date never in the past; time = next free half hour when booking for today, otherwise 10:00.
+  let date = bd.date || scheduleDate || today;
+  if (date < today) date = today;
+  let time = bd.time || '10:00';
+  if (!bd.time && date === today) {
+    const n = new Date();
+    const next = Math.ceil((n.getHours() * 60 + n.getMinutes() + 1) / 30) * 30;
+    time = next < 20 * 60 ? `${String(Math.floor(next / 60)).padStart(2, '0')}:${String(next % 60).padStart(2, '0')}` : '10:00';
+  }
+
+  const initials = (pt?.name || 'P').split(' ').map(x => x[0]).slice(0, 2).join('').toUpperCase();
+  const displayId = pData.patient_id || pt?.patient_code || '';
+  const meta = [displayId, [pt?.age || pData.age ? `${pt?.age || pData.age} yrs` : '', pt?.sex || pData.sex || ''].filter(Boolean).join(' · '), pt?.phone].filter(Boolean).join(' · ');
+  const patientField = explicitPatientId && pt
+    ? `<input type="hidden" name="patient" value="${esc(pt.id)}">
+       <div class="wide book-patient"><span class="book-patient-avatar">${esc(initials)}</span><div><strong>${esc(pt.name)}</strong><span>${esc(meta)}</span></div></div>`
+    : pfield(ptId);
+  const durations = [15, 30, 45, 60, 75, 90, 120];
+
+  modal('Book Appointment', `
+    ${patientField}
+    ${select('Visit type *', 'purpose', [['Therapy session', 'Therapy session'], ['Initial assessment', 'Initial assessment']], bd.purpose || 'Therapy session')}
+    ${select('Care setting *', 'care_setting', [['OPD', 'OPD (Outpatient clinic)'], ['IPD', 'IPD (Inpatient / bedside)'], ['Home', 'Home visit / community']], setting)}
+    ${select('Care plan *', 'plan', planOptions, planDefault).replace('<label>', '<label class="wide">')}
+    ${input('Date *', 'date', 'date', date, true, `min="${today}"`)}
+    ${input('Time *', 'time', 'time', time, true, 'step="900"')}
+    <label>Duration *<select name="duration" required>${durations.map(d => `<option value="${d}" ${d === 45 ? 'selected' : ''}>${d} minutes</option>`).join('')}</select></label>
+    ${select('Treatment room *', 'room', ['Therapy 1', 'Therapy 2', 'Neuro gym', 'Bedside', 'Home visit'], roomDefault)}
+    ${select('Physiotherapist *', 'therapist', therapists.length ? therapists.map(u => [u.id, u.name + (u.role === 'clinical_lead' ? ' (Clinical Lead)' : '')]) : [[user.id, user.name]], therapistDefault).replace('<label>', '<label class="wide">')}
+    <p class="wide book-hint">Clashes with the patient's, therapist's or room's other sessions are checked when you book.</p>
+  `, 'book', {}, 'Book Appointment', 'primary');
 }

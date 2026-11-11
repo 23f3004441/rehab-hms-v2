@@ -717,6 +717,14 @@ def apply_messaging_action(db, action, x, data, actor):
             _cancel_queued_for(db, pid, rec['phone'], f'Messaging permission {x.status}.')
         return perm
 
+    if action == 'notificationManual':
+        draft = WA.build_message(db, patient, x.recipient_type)
+        require(draft.manual_ok, 'Cannot open WhatsApp: ' + ' '.join(draft.manual_blocking), 409)
+        require(not x.preview_fingerprint or x.preview_fingerprint == WA.preview_fingerprint(draft),
+                'The message details changed since the preview was shown. Review the preview again.', 409)
+        # Audit only: a manual hand-off is not a Notification and is never reported as Sent / Delivered.
+        return Audit(actor=actor.id, action=WA.MANUAL_AUDIT_ACTION, entity_id=f'{pid}|{x.recipient_type}|{draft.template_key}')
+
     if action == 'notificationSend':
         draft = WA.build_message(db, patient, x.recipient_type)
         require(draft.ok, 'Cannot send: ' + ' '.join(draft.blocking), 409)
@@ -854,17 +862,19 @@ def apply(db, action: str, x, actor: User):
             inv_code = f"INV-{inv_count + 1:04d}"
             paid_amt = reg_fee if pay_opt == 'Paid now' else 0.0
             inv_status = 'Paid' if paid_amt >= reg_fee else 'Unpaid'
+            reg_fee_paise = int(round(reg_fee * 100))
+            paid_amt_paise = int(round(paid_amt * 100))
             inv_items = [{
                 'source': 'registration_fee',
                 'description': 'Patient Registration Fee',
-                'amount': reg_fee,
+                'amount': reg_fee_paise,
                 'quantity': 1,
                 'item_id': None
             }]
             payments = []
             if paid_amt > 0:
                 payments.append({
-                    'amount': paid_amt,
+                    'amount': paid_amt_paise,
                     'mode': pay_mode,
                     'date': today(),
                     'reference': 'At Registration',
@@ -874,8 +884,8 @@ def apply(db, action: str, x, actor: User):
                 patient=entity.id,
                 care_plan_id=None,
                 date=today(),
-                total=reg_fee,
-                paid_amount=paid_amt,
+                total=reg_fee_paise,
+                paid_amount=paid_amt_paise,
                 status=inv_status,
                 data={
                     'invoice_id': inv_code,
@@ -884,11 +894,11 @@ def apply(db, action: str, x, actor: User):
                     'patient_name': x.name,
                     'date': today(),
                     'line_items': inv_items,
-                    'subtotal': reg_fee,
+                    'subtotal': reg_fee_paise,
                     'tax': 0,
                     'discount': 0,
-                    'total': reg_fee,
-                    'paid_amount': paid_amt,
+                    'total': reg_fee_paise,
+                    'paid_amount': paid_amt_paise,
                     'status': inv_status,
                     'payments': payments,
                     'payer_type': p_type,
@@ -899,10 +909,10 @@ def apply(db, action: str, x, actor: User):
                 }
             )
             db.add(inv)
-            if reg_fee > 0:
-                charge(db, entity.id, int(round(reg_fee * 100)), 'Registration fee', f'reg_fee:{entity.id}', actor)
-            if paid_amt > 0:
-                db.add(Payment(id=uid(), patient=entity.id, date=today(), amount=int(round(paid_amt * 100)), method=pay_mode or 'Cash', reference=f'reg:{entity.id}', author=actor.id))
+            if reg_fee_paise > 0:
+                charge(db, entity.id, reg_fee_paise, 'Registration fee', f'invoice:{inv.id}', actor)
+            if paid_amt_paise > 0:
+                db.add(Payment(id=uid(), patient=entity.id, date=today(), amount=paid_amt_paise, method=pay_mode or 'Cash', reference=f'reg:{entity.id}', author=actor.id))
 
         # Optional initial-assessment booking at registration. Done only when staff explicitly chose
         # to book AND selected the date, time, therapist and room. It goes through the normal
@@ -1219,6 +1229,8 @@ def apply(db, action: str, x, actor: User):
                 }
             )
             db.add(inv)
+            if pat_pay > 0:
+                charge(db, pid, pat_pay, f"Care Plan Package ({cp_code})", f"invoice:{inv.id}", actor)
 
             # B. Automatically create appointment series in Scheduling
             per_week = data.get('sessions_per_week', 3)
@@ -1956,14 +1968,41 @@ def apply(db, action: str, x, actor: User):
     elif action == 'assignPatient':
         staff = db.get(User, x.staff)
         require(staff and staff.active and staff.role in {'therapist', 'clinical_lead'}, 'Select an active therapist or clinical lead.')
-        entity = PatientAssignment(
-            patient=x.patient,
-            staff=x.staff,
-            role=x.role,
-            start_date=data['start_date'],
-            end_date=data.get('end_date'),
-            assigned_by=actor.id
-        )
+        # "Assign / change": the new person REPLACES whoever currently holds this role for the patient.
+        start = data['start_date']
+        day_before = (date.fromisoformat(start) - timedelta(days=1)).isoformat()
+        current = list(db.scalars(select(PatientAssignment).where(
+            PatientAssignment.patient == x.patient, PatientAssignment.role == x.role,
+            or_(PatientAssignment.end_date == None, PatientAssignment.end_date >= start))))
+        already = next((a for a in current if a.staff == x.staff), None)
+        if x.reassign_upcoming:
+            moving = list(db.scalars(select(Appointment).where(
+                Appointment.patient == x.patient, Appointment.date >= today(), Appointment.therapist != x.staff,
+                Appointment.status.in_(['Scheduled', 'Booked']))))
+            for appt in moving:
+                a0 = int(appt.time[:2]) * 60 + int(appt.time[3:])
+                for other in db.scalars(select(Appointment).where(
+                        Appointment.date == appt.date, Appointment.therapist == x.staff,
+                        Appointment.status.not_in(['Cancelled', 'No-show']))):
+                    o0 = int(other.time[:2]) * 60 + int(other.time[3:])
+                    require(not (a0 < o0 + other.duration and o0 < a0 + appt.duration),
+                            f'{staff.name} already has a session overlapping {appt.date} {appt.time}. '
+                            f'Resolve it, or untick "move upcoming appointments".', 409)
+            for appt in moving:
+                appt.therapist = x.staff
+        if already is not None:
+            entity = already                                  # already assigned: no duplicate row
+        else:
+            for old in current:
+                old.end_date = day_before                     # previous holder is replaced from the day before
+            entity = PatientAssignment(
+                patient=x.patient,
+                staff=x.staff,
+                role=x.role,
+                start_date=start,
+                end_date=data.get('end_date'),
+                assigned_by=actor.id
+            )
 
     elif action == 'unassignPatient':
         assign = db.get(PatientAssignment, x.assignment_id)
@@ -2031,7 +2070,7 @@ def apply(db, action: str, x, actor: User):
 
     elif action in OUTCOME_ACTIONS:
         entity = apply_outcome_action(db, action, x, data, actor)
-    elif action in ('messagingPermission', 'notificationSend', 'notificationRetry'):
+    elif action in ('messagingPermission', 'notificationSend', 'notificationRetry', 'notificationManual'):
         entity = apply_messaging_action(db, action, x, data, actor)
 
     else:
@@ -2119,6 +2158,7 @@ def state(db, actor: User):
 
     output = {
         'version': 4,
+        'financeAccess': finance_priv,           # lets the UI say "not available" instead of showing a misleading ₹0
         'settings': setting.data if setting else {},
         'audit': [],
         'staff': staff_list,
@@ -2277,9 +2317,18 @@ def state(db, actor: User):
         output['messagingPermissions'] = [
             {**serialize(m), 'recorded_by_name': names_wa.get(m.recorded_by, 'Patient (opt-out reply)' if m.recorded_by is None else '')}
             for m in rows(db, MessagingPermission) if vis(m.patient)]
+        manual = []
+        for ev in db.scalars(select(Audit).where(Audit.action == WA.MANUAL_AUDIT_ACTION).order_by(Audit.at.desc()).limit(300)):
+            parts = (ev.entity_id or '').split('|')
+            if len(parts) == 3 and vis(parts[0]):
+                manual.append({'patient': parts[0], 'recipient_type': parts[1], 'by': names_wa.get(ev.actor, ''),
+                               'message_type': (WA.TEMPLATES.get(parts[2]) or {}).get('message_type', 'WhatsApp message'),
+                               'at': ev.at.isoformat() if ev.at else None})
+        output['whatsappManual'] = manual
     else:
         output['notifications'] = []
         output['messagingPermissions'] = []
+        output['whatsappManual'] = []
 
     # Progress & Outcomes: catalogue + server-computed summaries (single source of truth)
     output['measureCatalogue'] = OM.public_catalogue() if clinical_priv else []

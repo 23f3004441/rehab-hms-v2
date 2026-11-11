@@ -38,6 +38,8 @@ CLINIC_ID = 'default'                       # single-clinic deployment; column k
 PLACEHOLDER_VALUES = {'', 'configure contact number', 'configure centre address'}
 MOBILE_IN = re.compile(r'^[6-9]\d{9}$')
 SENDABLE_ROLES = {'admin', 'reception', 'clinical_lead'}
+NOT_CONFIGURED_MSG = 'WhatsApp is not configured on the server.'
+MANUAL_AUDIT_ACTION = 'whatsapp_manual_opened'
 ACTIVE_STATUSES = {'Queued', 'Sending', 'Submitted', 'Sent', 'Delivered', 'Read', 'Unknown'}
 RANK = {'Submitted': 1, 'Sent': 2, 'Delivered': 3, 'Read': 4}
 BACKOFF_SECONDS = [30, 120, 600, 1800]      # bounded: at most len(BACKOFF)+1 attempts for transient errors
@@ -238,6 +240,9 @@ class Draft:
     appointment_id: str | None = None
     snapshot: dict = field(default_factory=dict)
     config: dict = field(default_factory=dict)
+    # Manual "Open in WhatsApp" hand-off: everything must be valid except that the Cloud API need not be configured.
+    manual_ok: bool = False
+    manual_blocking: list[str] = field(default_factory=list)
 
     def public(self) -> dict:
         return {k: v for k, v in self.__dict__.items()}
@@ -271,7 +276,7 @@ def build_message(db, patient: Patient, recipient_type: str = 'patient') -> Draf
                          'declined': 'The recipient declined WhatsApp messages.',
                          'revoked': 'The recipient withdrew WhatsApp messaging permission.'}[pdict['status']])
     if not cfg['configured']:
-        blocking.append('WhatsApp is not configured on the server.')
+        blocking.append(NOT_CONFIGURED_MSG)
 
     clinic_name = sdata.get('name', '')
     clinic_phone = sdata.get('phone', '')
@@ -312,8 +317,12 @@ def build_message(db, patient: Patient, recipient_type: str = 'patient') -> Draf
 
     tpl = TEMPLATES[key]
     params = [str(values[p]).strip() for p in tpl['params']]
-    if any(not _usable(v) for v in params) and not blocking:
+    value_missing = any(not _usable(v) for v in params)
+    if value_missing and not blocking:
         blocking.append('A required message value is missing.')     # never send empty placeholders
+    manual_blocking = [b for b in blocking if b != NOT_CONFIGURED_MSG]
+    if value_missing and 'A required message value is missing.' not in manual_blocking:
+        manual_blocking.append('A required message value is missing.')
     snapshot = {'appointment': appt.id if appt else None, 'appointment_fingerprint': appointment_fingerprint(appt),
                 'registered_at': str(reg_raw or ''), 'recipient_phone': rec['phone'], 'values': values}
     return Draft(
@@ -324,7 +333,7 @@ def build_message(db, patient: Patient, recipient_type: str = 'patient') -> Draf
         permission=pdict, template_key=key, template_name=template_name(key), template_language=c['language'],
         template_version=tpl['version'], message_type=tpl['message_type'], params=params,
         preview_text=render_preview(key, [v or '—' for v in params]), appointment_id=appt.id if appt else None,
-        snapshot=snapshot, config=cfg)
+        snapshot=snapshot, config=cfg, manual_ok=not manual_blocking, manual_blocking=manual_blocking)
 
 
 def preview_fingerprint(draft: Draft) -> str:
