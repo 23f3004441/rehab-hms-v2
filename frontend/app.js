@@ -215,6 +215,185 @@ function getRoleLabel(roleId) {
   return r ? r.name : (roleId ? roleId.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) : 'Unknown');
 }
 
+
+function openCreateRoleModal(baseR = null) {
+  const roles = s?.roles || [];
+  const initialPerms = baseR?.permissions
+    ? JSON.parse(JSON.stringify(baseR.permissions))
+    : getDefaultRolePermissions('therapist');
+
+  const initialScope = baseR ? (baseR.patient_scope || 'assigned') : 'assigned';
+  const initialName = baseR ? `${baseR.name} (Copy)` : '';
+  const initialId = baseR ? `${baseR.id}_copy` : '';
+  const initialDesc = baseR ? (baseR.description || '') : '';
+
+  const content = `
+    <div class="modal-body-scroll" style="max-height:calc(82vh - 120px);overflow-y:auto;padding-right:6px;">
+      <div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;padding:12px 16px;margin-bottom:18px;display:flex;align-items:flex-start;gap:10px;">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2" style="flex-shrink:0;margin-top:2px;">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        </svg>
+        <div>
+          <strong style="color:#0f766e;font-size:13.5px;display:block;margin-bottom:2px;">Step 1: Role Creation & Access Matrix</strong>
+          <span style="color:#134e4a;font-size:12.5px;">Configure the role identity, access scope, and all module permissions. Once created, you will immediately add staff users for this role.</span>
+        </div>
+      </div>
+
+      <div class="ur-grid-2">
+        <div class="ur-form-group">
+          <label class="ur-label">Role Name *</label>
+          <input id="modal-role-name" name="name" class="ur-input" value="${esc(initialName)}" placeholder="e.g., Occupational Therapist" required>
+        </div>
+        <div class="ur-form-group">
+          <label class="ur-label">Role Identifier (lowercase slug) *</label>
+          <input id="modal-role-id" name="id" class="ur-input" value="${esc(initialId)}" placeholder="e.g., occ_therapist" pattern="^[a-z0-9_]{2,50}$" required>
+        </div>
+      </div>
+
+      <div class="ur-form-group">
+        <label class="ur-label">Description</label>
+        <input id="modal-role-desc" name="description" class="ur-input" value="${esc(initialDesc)}" placeholder="Brief functional scope and clinical responsibilities">
+      </div>
+
+      <div class="ur-form-group" style="margin-top:6px;">
+        <label class="ur-label">Patient Access Scope *</label>
+        <div class="radio-scope-group">
+          <label class="radio-scope-item">
+            <input type="radio" name="patient_scope" value="assigned" ${initialScope === 'assigned' ? 'checked' : ''}>
+            <span>Assigned patients / care team</span>
+          </label>
+          <label class="radio-scope-item">
+            <input type="radio" name="patient_scope" value="ward" ${initialScope === 'ward' ? 'checked' : ''}>
+            <span>Assigned ward where applicable</span>
+          </label>
+          <label class="radio-scope-item">
+            <input type="radio" name="patient_scope" value="all" ${initialScope === 'all' ? 'checked' : ''}>
+            <span>All centre patients</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Template Preset Quick Toolbar -->
+      <div style="display:flex;align-items:center;justify-content:space-between;background:#f8fafc;padding:10px 14px;border-radius:8px;border:1px solid #e2e8f0;margin:18px 0 12px;gap:12px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="font-size:12px;font-weight:600;color:#334155;">Permissions Template:</span>
+          <select id="modal-role-template-preset" data-action="apply-modal-template" style="padding:5px 28px 5px 10px;font-size:12px;border:1px solid #cbd5e1;border-radius:6px;background:#ffffff;cursor:pointer;">
+            <option value="">-- Copy from template --</option>
+            <option value="empty">Clear All (Start Empty)</option>
+            <option value="all">Full Access (All Permissions)</option>
+            ${roles.map(r => `<option value="${r.id}">Copy from ${esc(r.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="light small" data-action="modal-select-all-perms" style="font-size:11.5px;padding:4px 10px;">Select All</button>
+          <button type="button" class="light small" data-action="modal-clear-all-perms" style="font-size:11.5px;padding:4px 10px;">Clear All</button>
+        </div>
+      </div>
+
+      <h4 style="margin:16px 0 10px;font-size:14px;color:#0f172a;font-weight:700;">Module Permissions Matrix</h4>
+      <div style="overflow-x:auto;">
+        <table class="perm-table" id="modal-perm-table">
+          <thead>
+            <tr>
+              <th style="width:32%;">Module</th>
+              <th style="width:13%;">View</th>
+              <th style="width:13%;">Create</th>
+              <th style="width:14%;">Edit Draft</th>
+              <th style="width:14%;">Sign / Approve</th>
+              <th style="width:14%;">Export</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${ALL_MODULES.map(m => {
+              const mp = initialPerms[m.id] || {};
+              const isView = !!mp.view;
+              return `
+                <tr>
+                  <td><b>${esc(m.name)}</b></td>
+                  <td><input type="checkbox" id="modal-perm-${m.id}-view" ${isView ? 'checked' : ''} data-action="modal-toggle-perm" data-module="${m.id}" data-perm="view"></td>
+                  <td>${m.hasCreate ? `<input type="checkbox" id="modal-perm-${m.id}-create" ${mp.create ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="modal-toggle-perm" data-module="${m.id}" data-perm="create">` : '<span style="color:#94a3b8;">-</span>'}</td>
+                  <td>${m.hasEdit ? `<input type="checkbox" id="modal-perm-${m.id}-edit" ${mp.edit ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="modal-toggle-perm" data-module="${m.id}" data-perm="edit">` : '<span style="color:#94a3b8;">-</span>'}</td>
+                  <td>${m.hasSign ? `<input type="checkbox" id="modal-perm-${m.id}-sign" ${mp.sign ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="modal-toggle-perm" data-module="${m.id}" data-perm="sign">` : '<span style="color:#94a3b8;">-</span>'}</td>
+                  <td>${m.hasExport ? `<input type="checkbox" id="modal-perm-${m.id}-export" ${mp.export ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="modal-toggle-perm" data-module="${m.id}" data-perm="export">` : '<span style="color:#94a3b8;">-</span>'}</td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  $('#dialog').className = 'modal-wide';
+  $('#dialog').innerHTML = `
+    <div class="modal-head">
+      <div>
+        <span class="eyebrow" style="color:var(--teal);font-size:10px;font-weight:700">HOSPAI WORKSPACE · STEP 1 OF 2</span>
+        <h2 style="margin:4px 0 0">${baseR ? `Duplicate Role · ${esc(baseR.name)}` : 'Create New Role & Configure Permissions'}</h2>
+      </div>
+      <button type="button" class="icon" data-action="dismiss">×</button>
+    </div>
+    <form id="form" data-form="roleCreateCustomWithPerms">
+      ${content}
+      <p id="error" role="alert"></p>
+      <div class="modal-foot">
+        <button type="button" class="btn-modal-cancel" data-action="dismiss">Cancel</button>
+        <button type="submit" class="primary btn-modal-submit" style="font-weight:700;">
+          Create Role with Configuration
+        </button>
+      </div>
+    </form>
+  `;
+  $('#dialog').showModal();
+
+  const nameInp = document.getElementById('modal-role-name');
+  const idInp = document.getElementById('modal-role-id');
+  if (nameInp && idInp) {
+    let slugTouched = !!baseR;
+    idInp.addEventListener('input', () => { slugTouched = true; });
+    nameInp.addEventListener('input', () => {
+      if (!slugTouched) {
+        idInp.value = nameInp.value.toLowerCase().replace(/[^a-z0-9]/g, '_').replace(/_+/g, '_').slice(0, 30);
+      }
+    });
+  }
+}
+
+function openCreateUserModal(preselectedRoleId = null) {
+  const defaultRole = preselectedRoleId || (selectedRoleConfigId || 'clinical_lead');
+  const rawRoles = s?.roles || [];
+  const rolesList = rawRoles.length
+    ? rawRoles.map(r => [r.id, roleLabels[r.id] || r.name])
+    : [
+        ['clinical_lead', 'Doctor / Clinical Lead'],
+        ['therapist', 'Physiotherapist'],
+        ['nurse', 'Nurse'],
+        ['reception', 'Receptionist'],
+        ['accounts', 'Accounts & Billing'],
+        ['admin', 'Administrator']
+      ];
+  modal('Add Staff User', `
+    <div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:12.5px;color:#0f766e;">
+      <strong>Step 2 of 2: Create Staff User</strong><br>
+      Assign staff credentials to a configured role. Permissions and access scopes are inherited from the role configuration.
+    </div>
+    ${input('Full Name *', 'name', 'text', '', true, 'placeholder="e.g., Dr. Sneha Roy"')}
+    ${input('Username *', 'username', 'text', '', true, 'placeholder="e.g., dr_sneha" pattern="^[a-z0-9_.\\-]{3,80}$"')}
+    ${select('Assigned Role *', 'role', rolesList, defaultRole, true)}
+    <label class="wide" style="font-size:12px;font-weight:600;color:#475569;">
+      Initial Password *
+      <div class="pw-toggle-wrap" style="position:relative;margin-top:4px;">
+        <input type="password" id="modal-user-pw" name="password" required minlength="6" placeholder="Set an initial password">
+        <button type="button" class="pw-toggle-btn" data-action="toggle-pw-visibility" data-target="modal-user-pw" title="Show/Hide Password">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
+    </label>
+    <input type="hidden" name="active" value="true">
+    <input type="hidden" name="must_change_password" value="false">
+  `, 'user', {}, 'Add Staff User', 'primary');
+}
+
 async function api(path, options = {}) {
   const response = await fetch('/api' + path, {
     credentials: 'same-origin',
@@ -288,7 +467,15 @@ function loginScreen(message = '') {
         <h2>Staff sign in</h2>
         <p>Use your individual credentials assigned by centre administration.</p>
         <label>Username<input name="username" autocomplete="username" required></label>
-        <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+        <label>
+          Password
+          <div class="pw-toggle-wrap" style="position:relative;margin-top:4px;">
+            <input id="login-password-inp" name="password" type="password" autocomplete="current-password" required>
+            <button type="button" class="pw-toggle-btn" data-action="toggle-pw-visibility" data-target="login-password-inp" title="Show/Hide Password">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+        </label>
         <p id="login-error" role="alert" style="color:#ef4444">${esc(message)}</p>
         <button class="primary" type="submit" style="width:100%;padding:11px;font-size:14px">Sign in</button>
       </form>
@@ -574,8 +761,24 @@ function render() {
           <div class="must-change-banner">
             For security, temporary credentials must be replaced with your private password (at least 12 characters).
           </div>
-          <label>New password (12+ characters)<input name="new_password" type="password" required minlength="12" autocomplete="new-password"></label>
-          <label>Confirm new password<input name="confirm_password" type="password" required minlength="12" autocomplete="new-password"></label>
+          <label>
+            New password (12+ characters)
+            <div class="pw-toggle-wrap" style="position:relative;margin-top:4px;">
+              <input id="first-login-new-pw" name="new_password" type="password" required minlength="12" autocomplete="new-password">
+              <button type="button" class="pw-toggle-btn" data-action="toggle-pw-visibility" data-target="first-login-new-pw" title="Show/Hide Password">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </label>
+          <label>
+            Confirm new password
+            <div class="pw-toggle-wrap" style="position:relative;margin-top:4px;">
+              <input id="first-login-confirm-pw" name="confirm_password" type="password" required minlength="12" autocomplete="new-password">
+              <button type="button" class="pw-toggle-btn" data-action="toggle-pw-visibility" data-target="first-login-confirm-pw" title="Show/Hide Password">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </label>
           <p id="first-login-error" role="alert" style="color:#ef4444"></p>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:20px;">
             <button type="button" data-action="logout" class="text">Sign out</button>
@@ -734,32 +937,25 @@ function render() {
   const newAside = document.querySelector('aside');
   const newAsideNav = document.querySelector('aside nav') || document.querySelector('nav');
 
-  if (isPageChange) {
-    // Reset main page scroll to top
-    window.scrollTo(0, 0);
+  // Sidebar panel should ONLY scroll when the user scrolls it manually, never when a module is clicked
+  if (newAside && typeof asideScrollTop === 'number') {
+    newAside.scrollTop = asideScrollTop;
+  }
+  if (newAsideNav && typeof asideNavScrollTop === 'number') {
+    newAsideNav.scrollTop = asideNavScrollTop;
+  }
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      if (newAside && typeof asideScrollTop === 'number') newAside.scrollTop = asideScrollTop;
+      if (newAsideNav && typeof asideNavScrollTop === 'number') newAsideNav.scrollTop = asideNavScrollTop;
+    });
+  }
 
-    // Keep sidebar panel directly at the active module (never scroll down past it)
-    if (newAside) {
-      const activeEl = newAside.querySelector('.nav-sub-item.active, .nav.active, .nav-group-header.open');
-      if (activeEl) {
-        if (activeEl.offsetTop < 220) {
-          newAside.scrollTop = 0;
-        } else if (typeof activeEl.scrollIntoView === 'function') {
-          activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-        }
-      } else {
-        newAside.scrollTop = 0;
-      }
-    }
+  if (isPageChange) {
+    // Reset main page scroll to top on module navigation
+    window.scrollTo(0, 0);
   } else {
     // SAME PAGE ONLY (in-page filter, tab click, draft save): preserve scroll positions
-    if (newAside && asideScrollTop > 0) {
-      newAside.scrollTop = asideScrollTop;
-    }
-    if (newAsideNav && asideNavScrollTop > 0) {
-      newAsideNav.scrollTop = asideNavScrollTop;
-    }
-
     window.scrollTo(savedWindowX, savedWindowY);
     savedContainerScrolls.forEach(item => {
       if (item.sel) {
@@ -774,8 +970,6 @@ function render() {
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => {
         window.scrollTo(savedWindowX, savedWindowY);
-        if (newAside && asideScrollTop > 0) newAside.scrollTop = asideScrollTop;
-        if (newAsideNav && asideNavScrollTop > 0) newAsideNav.scrollTop = asideNavScrollTop;
       });
     }
   }
@@ -786,7 +980,7 @@ function render() {
       // Do not re-focus the search combobox if we just picked a patient
       const planSel = document.getElementById('po-plan-select');
       if (planSel) {
-        try { planSel.focus(); } catch (_) {}
+        try { planSel.focus({ preventScroll: true }); } catch (_) {}
       }
     } else {
       let el = null;
@@ -794,7 +988,7 @@ function render() {
       else if (focusInfo.name) el = document.querySelector(`[name="${focusInfo.name}"]`);
       if (el) {
         try {
-          el.focus();
+          el.focus({ preventScroll: true });
           if (focusInfo.selStart !== null && focusInfo.selEnd !== null && typeof el.setSelectionRange === 'function') {
             el.setSelectionRange(focusInfo.selStart, focusInfo.selEnd);
           }
@@ -2219,18 +2413,34 @@ function viewUsersAndRoles() {
   const staff = s?.staff || [];
   const roles = s?.roles || [];
   const activeRole = roles.find(r => r.id === selectedRoleConfigId) || roles[0] || {
-    id: 'therapist', name: 'Therapist', description: '',
+    id: 'therapist', name: 'Physiotherapist', description: 'Clinical physiotherapy and rehabilitation team',
     patient_scope: 'assigned', permissions: {}
   };
 
-  if (!localRoleDraft || localRoleDraft.id !== activeRole.id) {
-    localRoleDraft = JSON.parse(JSON.stringify(activeRole));
+  // Staff assigned specifically to the active role
+  const roleStaff = staff.filter(u => u.role === activeRole.id);
+
+  if (!isCreatingRole) {
+    if (!localRoleDraft || localRoleDraft.id !== activeRole.id) {
+      localRoleDraft = JSON.parse(JSON.stringify(activeRole));
+    }
+  } else {
+    if (!newRoleDraft) {
+      newRoleDraft = {
+        id: '',
+        name: '',
+        description: '',
+        patient_scope: 'assigned',
+        permissions: getDefaultRolePermissions('therapist')
+      };
+    }
   }
-  const curRole = localRoleDraft || activeRole;
+
+  const curRole = isCreatingRole ? newRoleDraft : (localRoleDraft || activeRole);
   const curPerms = curRole.permissions || {};
 
-  // Tab 1: Users table matching Image 1
-  const preferredOrder = ['admin', 'priya.reception', 'rahul.therapist', 'anjali.accounts', 'vikram.therapist'];
+  // Tab 2: All Users Table matching approved staff directory
+  const preferredOrder = ['admin', 'dr_vikram', 'rahul_pt', 'anitha', 'priya_nurse', 'ananya_frontdesk', 'rajesh_accounts'];
   const filteredStaff = staff.filter(u => {
     const term = (userSearch || '').trim().toLowerCase();
     const matchesSearch = !term || (u.name + ' ' + u.username + ' ' + (getRoleLabel(u.role))).toLowerCase().includes(term);
@@ -2246,275 +2456,325 @@ function viewUsersAndRoles() {
   });
 
   const allAvailableRoles = roles.length ? roles : [
-    { id: 'admin', name: 'Admin' },
-    { id: 'reception', name: 'Reception' },
-    { id: 'clinical_lead', name: 'Clinical Lead' },
-    { id: 'therapist', name: 'Therapist' },
+    { id: 'admin', name: 'Administrator' },
+    { id: 'clinical_lead', name: 'Doctor / Clinical Lead' },
+    { id: 'therapist', name: 'Physiotherapist' },
     { id: 'nurse', name: 'Nurse' },
-    { id: 'accounts', name: 'Accounts' }
+    { id: 'reception', name: 'Receptionist' },
+    { id: 'accounts', name: 'Accounts & Billing' }
   ];
 
+  // ==========================================
+  // STEP 2: STAFF ACCOUNTS & ASSIGNMENTS HTML
+  // ==========================================
   const usersTabHtml = `
-    <!-- Blue Info Banner -->
-    <div style="background:#e0f2fe;border:1px solid #bae6fd;border-radius:8px;padding:12px 18px;display:flex;align-items:center;gap:12px;margin-bottom:20px;">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
-        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-      </svg>
-      <span style="font-size:13.5px;font-weight:600;color:#0369a1;">Admin manages all roles and users. The Admin account cannot be deleted.</span>
-    </div>
-
-    <!-- Filter Bar -->
+    <!-- Filter & Action Bar -->
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;gap:16px;flex-wrap:wrap;">
-      <div style="display:flex;align-items:center;gap:10px;background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:8px 14px;width:340px;box-shadow:0 1px 2px rgba(0,0,0,0.02);">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input id="search-users" placeholder="Search by name or username" value="${esc(userSearch)}" style="border:none;outline:none;background:transparent;width:100%;font-size:13.5px;color:#0f172a;">
-      </div>
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:10px;background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:8px 14px;width:320px;box-shadow:0 1px 2px rgba(0,0,0,0.02);">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="search-users" placeholder="Search by name, username or role" value="${esc(userSearch)}" style="border:none;outline:none;background:transparent;width:100%;font-size:13.5px;color:#0f172a;">
+        </div>
 
-      <div style="display:flex;align-items:center;gap:10px;">
-        <span style="font-size:13.5px;font-weight:600;color:#334155;">Role:</span>
-        <select id="filter-user-role" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:8px 32px 8px 14px;font-size:13.5px;color:#0f172a;cursor:pointer;outline:none;appearance:none;background-image:url('data:image/svg+xml;utf8,<svg fill=\'%2364748b\' height=\'16\' viewBox=\'0 0 24 24\' width=\'16\' xmlns=\'http://www.w3.org/2000/svg\'><path d=\'M7 10l5 5 5-5z\'/></svg>');background-repeat:no-repeat;background-position:right 8px center;">
-          <option value="All" ${userRoleFilter === 'All' ? 'selected' : ''}>All Roles</option>
-          ${allAvailableRoles.map(r => `<option value="${r.id}" ${userRoleFilter === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}
-        </select>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span style="font-size:13px;font-weight:600;color:#334155;">Filter Role:</span>
+          <select id="filter-user-role" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:8px 32px 8px 12px;font-size:13px;color:#0f172a;cursor:pointer;outline:none;appearance:none;background-image:url('data:image/svg+xml;utf8,<svg fill=\'%2364748b\' height=\'16\' viewBox=\'0 0 24 24\' width=\'16\' xmlns=\'http://www.w3.org/2000/svg\'><path d=\'M7 10l5 5 5-5z\'/></svg>');background-repeat:no-repeat;background-position:right 8px center;">
+            <option value="All" ${userRoleFilter === 'All' ? 'selected' : ''}>All Roles (${staff.length})</option>
+            ${allAvailableRoles.map(r => {
+              const count = staff.filter(u => u.role === r.id).length;
+              return `<option value="${r.id}" ${userRoleFilter === r.id ? 'selected' : ''}>${esc(r.name)} (${count})</option>`;
+            }).join('')}
+          </select>
+        </div>
       </div>
     </div>
 
     <!-- Users Table Card -->
     <div class="card" style="padding:0;overflow:hidden;border-radius:12px;border:1px solid #e2e8f0;box-shadow:0 1px 3px rgba(0,0,0,0.03);">
-      <table style="width:100%;border-collapse:collapse;text-align:left;">
-        <thead>
-          <tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0;">
-            <th style="padding:14px 20px;font-size:13.5px;font-weight:600;color:#334155;width:22%;">Name</th>
-            <th style="padding:14px 20px;font-size:13.5px;font-weight:600;color:#334155;width:20%;">Username</th>
-            <th style="padding:14px 20px;font-size:13.5px;font-weight:600;color:#334155;width:18%;">Role</th>
-            <th style="padding:14px 20px;font-size:13.5px;font-weight:600;color:#334155;width:14%;">Status</th>
-            <th style="padding:14px 20px;font-size:13.5px;font-weight:600;color:#334155;width:26%;">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${filteredStaff.map(u => {
-    const isAdmin = (u.role === 'admin' || u.username === 'admin');
-    return `
-              <tr style="border-top:1px solid #f1f5f9;">
-                <td style="padding:14px 20px;"><b style="font-size:14px;color:#0f172a;">${esc(u.name)}</b></td>
-                <td style="padding:14px 20px;font-size:13.5px;color:#334155;">${esc(u.username)}</td>
-                <td style="padding:14px 20px;">
-                  ${isAdmin ? `
-                    <span class="ur-badge-admin">
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                      Admin
-                    </span>
-                  ` : `
-                    <span class="ur-badge-${esc(u.role)}">
-                      ${esc(getRoleLabel(u.role))}
-                    </span>
-                  `}
-                </td>
-                <td style="padding:14px 20px;">
-                  <span class="ur-status-${u.active !== false ? 'active' : 'inactive'}">
-                    ${u.active !== false ? 'Active' : 'Inactive'}
-                  </span>
-                </td>
-                <td style="padding:14px 20px;">
-                  ${isAdmin ? `
-                    <div style="display:flex;align-items:center;gap:14px;">
-                      <button type="button" class="btn-action-edit" data-action="edit-user" data-value="${u.id}">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                        Edit Profile
-                      </button>
-                      <span style="color:#64748b;font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                        Protected account
+      <div style="overflow-x:auto;">
+        <table style="width:100%;border-collapse:collapse;text-align:left;">
+          <thead>
+            <tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0;">
+              <th style="padding:14px 20px;font-size:13px;font-weight:600;color:#334155;width:24%;">Staff Member</th>
+              <th style="padding:14px 18px;font-size:13px;font-weight:600;color:#334155;width:18%;">Username</th>
+              <th style="padding:14px 18px;font-size:13px;font-weight:600;color:#334155;width:18%;">Assigned Role</th>
+              <th style="padding:14px 18px;font-size:13px;font-weight:600;color:#334155;width:16%;">Patient Scope</th>
+              <th style="padding:14px 18px;font-size:13px;font-weight:600;color:#334155;width:10%;">Status</th>
+              <th style="padding:14px 20px;font-size:13px;font-weight:600;color:#334155;text-align:right;width:14%;">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${filteredStaff.map(u => {
+              const isAdmin = (u.role === 'admin' || u.username === 'admin');
+              const uRoleObj = roles.find(r => r.id === u.role);
+              const scopeText = uRoleObj?.patient_scope === 'all' ? 'All Patients' : (uRoleObj?.patient_scope === 'ward' ? 'Ward' : 'Assigned');
+              return `
+                <tr style="border-top:1px solid #f1f5f9;">
+                  <td style="padding:14px 20px;">
+                    <div style="display:flex;align-items:center;gap:10px;">
+                      <div style="width:34px;height:34px;border-radius:50%;background:#e0f2fe;color:#0369a1;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0;">
+                        ${esc((u.name || 'U').split(' ').map(n=>n[0]).slice(0,2).join('').toUpperCase())}
+                      </div>
+                      <div>
+                        <b style="font-size:13.5px;color:#0f172a;display:block;">${esc(u.name)}</b>
+                        <span style="font-size:11.5px;color:#64748b;">${esc(getRoleLabel(u.role))}</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td style="padding:14px 18px;font-size:13px;color:#334155;font-family:monospace;">@${esc(u.username)}</td>
+                  <td style="padding:14px 18px;">
+                    ${isAdmin ? `
+                      <span class="ur-badge-admin">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                        Administrator
                       </span>
-                    </div>
-                  ` : `
-                    <div style="display:flex;align-items:center;gap:8px;">
-                      <button type="button" class="btn-action-edit" data-action="edit-user" data-value="${u.id}">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                        Edit
-                      </button>
-                      <button type="button" class="btn-action-delete" data-action="delete-user" data-value="${u.id}">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
-                        Delete
-                      </button>
-                    </div>
-                  `}
-                </td>
-              </tr>
-            `;
-  }).join('')}
-          ${filteredStaff.length === 0 ? `<tr><td colspan="5" style="text-align:center;padding:36px;color:#64748b;font-size:14px;">No staff accounts found matching filters.</td></tr>` : ''}
-        </tbody>
-      </table>
+                    ` : `
+                      <span class="ur-badge-${esc(u.role)}">
+                        ${esc(getRoleLabel(u.role))}
+                      </span>
+                    `}
+                  </td>
+                  <td style="padding:14px 18px;">
+                    <span style="font-size:12px;background:#f1f5f9;color:#334155;padding:3px 8px;border-radius:4px;font-weight:500;">
+                      ${esc(scopeText)}
+                    </span>
+                  </td>
+                  <td style="padding:14px 18px;">
+                    <span class="ur-status-${u.active !== false ? 'active' : 'inactive'}">
+                      ${u.active !== false ? 'Active' : 'Inactive'}
+                    </span>
+                  </td>
+                  <td style="padding:14px 20px;text-align:right;">
+                    ${isAdmin ? `
+                      <div style="display:inline-flex;align-items:center;gap:10px;">
+                        <button type="button" class="btn-action-edit" data-action="edit-user" data-value="${u.id}">
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                          Edit
+                        </button>
+                        <span style="color:#94a3b8;font-size:12px;" title="System Administrator account cannot be deleted">Protected</span>
+                      </div>
+                    ` : `
+                      <div style="display:inline-flex;align-items:center;gap:6px;">
+                        <button type="button" class="btn-action-edit" data-action="edit-user" data-value="${u.id}">
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                          Edit
+                        </button>
+                        <button type="button" class="btn-action-delete" data-action="delete-user" data-value="${u.id}">
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+                          Delete
+                        </button>
+                      </div>
+                    `}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+            ${filteredStaff.length === 0 ? `<tr><td colspan="6" style="text-align:center;padding:36px;color:#64748b;font-size:14px;">No staff accounts found matching filter.</td></tr>` : ''}
+          </tbody>
+        </table>
+      </div>
     </div>
   `;
 
-  // Tab 2: Roles & Permissions grid
+  // ==========================================
+  // STEP 1: ROLES & CONFIGURATION HTML
+  // ==========================================
   const rolesTabHtml = `
-    <div class="users-roles-grid">
-      <!-- Left Column: Staff Accounts list & inline Create User -->
+    <!-- Step 1 Information Callout -->
+    <div class="ur-step-callout step1">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-top:2px;">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+      </svg>
       <div>
-        <div class="profile-section-card" style="margin-bottom:20px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-            <h3 style="margin:0;font-size:16px;font-weight:700;color:#0f172a;">Staff Accounts</h3>
-            <button type="button" class="primary small" data-action="open-create-user-modal" style="font-size:12px;padding:5px 12px;">+ Add</button>
+        <strong style="color:#0f766e;font-size:14px;display:block;margin-bottom:3px;">Step 1: Role Creation & Access Matrix</strong>
+        <span style="color:#134e4a;font-size:13px;">First create or customize a role by specifying its identity, patient access scope, and all module permissions. Once the role is saved, you will immediately add users for it.</span>
+      </div>
+    </div>
+
+    <div class="users-roles-grid">
+      <!-- Left Column: Roles list & Staff assigned to this role -->
+      <div>
+        <!-- Card 1: Configured Roles -->
+        <div class="profile-section-card" style="margin-bottom:18px;">
+          <div style="margin-bottom:12px;">
+            <h3 style="margin:0;font-size:15px;font-weight:700;color:#0f172a;">Configured Roles</h3>
+            <p style="margin:2px 0 0;font-size:12px;color:#64748b;">Select any role to review or edit permissions</p>
           </div>
-          <table class="schedule-table" style="font-size:12px;">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Role</th>
-                <th>Status</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${staff.slice(0, 10).map(u => `
-                <tr>
-                  <td><b>${esc(u.name)}</b></td>
-                  <td><span class="badge role-${u.role}" style="font-size:10px;padding:2px 6px;">${esc(getRoleLabel(u.role))}</span></td>
-                  <td><span class="badge ${u.active !== false ? 'teal' : 'inactive'}" style="font-size:10px;padding:2px 6px;">${u.active !== false ? 'Active' : 'Inactive'}</span></td>
-                  <td>
-                    <button type="button" class="small light" data-action="edit-user" data-value="${u.id}" style="font-size:11px;padding:2px 8px;">Edit</button>
-                  </td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
+
+          <div class="role-cards-list">
+            ${roles.map(r => {
+              const count = staff.filter(u => u.role === r.id).length;
+              const isSelected = r.id === activeRole.id;
+              const scopeLabel = r.patient_scope === 'all' ? 'All Patients' : (r.patient_scope === 'ward' ? 'Ward' : 'Assigned');
+              return `
+                <div class="role-card-item ${isSelected ? 'active' : ''}" data-action="select-role-config" data-value="${r.id}">
+                  <div class="role-card-info">
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <span class="role-card-title">${esc(r.name)}</span>
+                      ${r.id === 'admin' ? '<span style="font-size:10px;background:#e2e8f0;color:#475569;padding:1px 5px;border-radius:4px;font-weight:600;">System</span>' : ''}
+                    </div>
+                    <div class="role-card-meta">
+                      <span class="role-slug-code">${esc(r.id)}</span>
+                      <span class="role-scope-pill">${esc(scopeLabel)}</span>
+                    </div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span class="role-badge-count">${count} ${count === 1 ? 'user' : 'users'}</span>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="${isSelected ? '#0d9488' : '#94a3b8'}" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
         </div>
 
+        <!-- Card 2: Staff in Selected Role -->
         <div class="profile-section-card">
-          <h3 style="margin:0 0 16px;font-size:16px;font-weight:700;color:#0f172a;">Add User</h3>
-          <form id="inline-create-user-form">
-            <div class="ur-form-group">
-              <label class="ur-label">Full Name *</label>
-              <input name="name" class="ur-input" required placeholder="e.g., Dr. Sneha Roy">
+          <div style="margin-bottom:12px;">
+            <h3 style="margin:0;font-size:15px;font-weight:700;color:#0f172a;">Staff with this Role</h3>
+            <p style="margin:2px 0 0;font-size:12px;color:#64748b;">${esc(activeRole.name)} (${roleStaff.length})</p>
+          </div>
+
+          ${roleStaff.length > 0 ? `
+            <div style="width:100%;overflow-x:auto;">
+              <table class="schedule-table staff-mini-table" style="font-size:12px;width:100%;">
+                <thead>
+                  <tr>
+                    <th style="width:42%;padding:8px 8px 8px 0;text-align:left;">Name</th>
+                    <th style="width:30%;padding:8px 6px;text-align:left;">Username</th>
+                    <th style="width:14%;padding:8px 6px;text-align:center;">Status</th>
+                    <th style="width:14%;padding:8px 0 8px 6px;text-align:right;">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${roleStaff.map(u => `
+                    <tr>
+                      <td style="padding:10px 8px 10px 0;text-align:left;"><b style="font-size:12.5px;color:#0f172a;word-break:break-word;">${esc(u.name)}</b></td>
+                      <td style="padding:10px 6px;text-align:left;font-family:monospace;color:#64748b;font-size:11.5px;">${esc(u.username)}</td>
+                      <td style="padding:10px 6px;text-align:center;"><span class="badge ${u.active !== false ? 'teal' : 'inactive'}" style="font-size:10px;padding:2px 6px;">${u.active !== false ? 'Active' : 'Inactive'}</span></td>
+                      <td style="padding:10px 0 10px 6px;text-align:right;">
+                        <button type="button" class="small light" data-action="edit-user" data-value="${u.id}" style="font-size:11px;padding:3px 10px;border-radius:5px;">Edit</button>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
             </div>
-            <div class="ur-grid-2">
-              <div class="ur-form-group">
-                <label class="ur-label">Username *</label>
-                <input name="username" class="ur-input" required pattern="^[a-z0-9_.\\-]{3,80}$" placeholder="e.g., dr_sneha">
-              </div>
-              <div class="ur-form-group">
-                <label class="ur-label">Role *</label>
-                <select name="role" class="ur-select" required>
-                  <option value="" selected>-- Select Role --</option>
-                  ${roles.map(r => `<option value="${r.id}">${esc(roleLabels[r.id] || r.name)}</option>`).join('')}
-                </select>
-              </div>
+          ` : `
+            <div style="text-align:center;padding:26px 14px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:8px;">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.8" style="margin-bottom:8px;"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+              <p style="font-size:13px;font-weight:600;color:#334155;margin:0 0 4px;">No users created for this role yet</p>
+              <p style="font-size:11.5px;color:#64748b;margin:0;">Use <b>+ Add Staff User</b> in the top bar to create accounts for ${esc(activeRole.name)}.</p>
             </div>
-            <div class="ur-form-group">
-              <label class="ur-label">Password *</label>
-              <div class="pw-toggle-wrap">
-                <input type="password" id="inline-user-pw" name="password" class="ur-input" required minlength="6" placeholder="Set an initial password">
-                <button type="button" class="pw-toggle-btn" data-action="toggle-pw-visibility" data-target="inline-user-pw" title="Show/Hide Password">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                </button>
-              </div>
-            </div>
-            <input type="hidden" name="active" value="true">
-            <input type="hidden" name="must_change_password" value="false">
-            <button type="submit" class="primary" style="width:100%;font-size:13px;padding:10px;font-weight:600;margin-top:8px;">Add User</button>
-          </form>
+          `}
         </div>
       </div>
 
-      <!-- Right Column: Role Configuration -->
+      <!-- Right Column: Role Configuration Form & Permissions Matrix -->
       <div class="profile-section-card">
-        <div class="role-config-head">
-          <h3 style="margin:0;font-size:17px;font-weight:700;color:#0f172a;">Role Configuration</h3>
-          <button type="button" class="light small" data-action="duplicate-role" data-value="${curRole.id}" style="display:flex;align-items:center;gap:6px;font-size:12px;">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-            Duplicate Role
-          </button>
+        <div class="role-config-head" style="border-bottom:1px solid #e2e8f0;padding-bottom:14px;margin-bottom:18px;">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+              <h2 style="margin:0;font-size:18px;font-weight:700;color:#0f172a;">${esc(curRole.name)}</h2>
+              <span class="role-slug-code" style="font-size:12px;">${esc(curRole.id)}</span>
+              ${curRole.id === 'admin' ? '<span class="ur-badge-admin" style="font-size:11px;">Protected System Role</span>' : ''}
+            </div>
+            <p style="margin:0;font-size:13px;color:#64748b;">${esc(curRole.description || 'Custom role configuration and operational rights')}</p>
+          </div>
+          <div>
+            ${curRole.id !== 'admin' ? `
+              <button type="button" class="small light" data-action="open-create-role-modal" data-value="${curRole.id}" title="Duplicate this role as a base for a new role" style="font-size:12px;padding:6px 12px;display:flex;align-items:center;gap:5px;">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                Duplicate
+              </button>
+            ` : ''}
+          </div>
         </div>
 
+        <!-- Role Metadata Fields -->
         <div class="ur-grid-2">
           <div class="ur-form-group">
-            <label class="ur-label" for="role-select-switch">Role *</label>
-            <select id="role-select-switch" class="ur-select">
-              ${roles.map(r => `<option value="${r.id}" ${r.id === curRole.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}
-            </select>
+            <label class="ur-label">Role Display Name *</label>
+            <input id="role-cfg-name" class="ur-input" value="${esc(curRole.name)}" ${curRole.id === 'admin' ? 'disabled' : ''} placeholder="e.g. Senior Physiotherapist">
           </div>
           <div class="ur-form-group">
-            <label class="ur-label" for="role-cfg-name">Role Name *</label>
-            <input id="role-cfg-name" class="ur-input" value="${esc(curRole.name)}" ${curRole.id === 'admin' ? 'readonly' : ''}>
+            <label class="ur-label">Description</label>
+            <input id="role-cfg-desc" class="ur-input" value="${esc(curRole.description || '')}" placeholder="Functional scope and duties">
           </div>
         </div>
 
-        <div class="ur-form-group">
-          <label class="ur-label" for="role-cfg-desc">Description</label>
-          <input id="role-cfg-desc" class="ur-input" value="${esc(curRole.description || '')}" placeholder="Role description">
-        </div>
-
-        <div class="ur-form-group" style="margin-top:4px;">
-          <label class="ur-label">Patient Access *</label>
+        <!-- Patient Access Scope -->
+        <div class="ur-form-group" style="margin-top:6px;">
+          <label class="ur-label">Patient Access Scope *</label>
           <div class="radio-scope-group">
             <label class="radio-scope-item">
-              <input type="radio" name="patient_scope" value="assigned" ${curRole.patient_scope === 'assigned' ? 'checked' : ''} data-action="set-role-scope" data-value="assigned">
+              <input type="radio" name="role_patient_scope" value="assigned" ${curRole.patient_scope === 'assigned' ? 'checked' : ''} data-action="set-role-scope" data-value="assigned">
               <span>Assigned patients / care team</span>
             </label>
             <label class="radio-scope-item">
-              <input type="radio" name="patient_scope" value="ward" ${curRole.patient_scope === 'ward' ? 'checked' : ''} data-action="set-role-scope" data-value="ward">
+              <input type="radio" name="role_patient_scope" value="ward" ${curRole.patient_scope === 'ward' ? 'checked' : ''} data-action="set-role-scope" data-value="ward">
               <span>Assigned ward where applicable</span>
             </label>
             <label class="radio-scope-item">
-              <input type="radio" name="patient_scope" value="all" ${curRole.patient_scope === 'all' ? 'checked' : ''} data-action="set-role-scope" data-value="all">
+              <input type="radio" name="role_patient_scope" value="all" ${curRole.patient_scope === 'all' ? 'checked' : ''} data-action="set-role-scope" data-value="all">
               <span>All centre patients</span>
             </label>
           </div>
         </div>
 
-        <h4 style="margin:20px 0 10px;font-size:14px;color:#0f172a;font-weight:700;">Module Permissions</h4>
+        <!-- Permissions Matrix Header & Fast Presets -->
+        <div style="display:flex;justify-content:space-between;align-items:center;margin:22px 0 12px;flex-wrap:wrap;gap:10px;">
+          <div>
+            <h4 style="margin:0;font-size:14px;color:#0f172a;font-weight:700;">Module Permissions Matrix</h4>
+            <span style="font-size:12px;color:#64748b;">Explicit capabilities assigned to users with this role</span>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="light small" data-action="select-all-perms" style="font-size:11.5px;padding:4px 10px;">Select All</button>
+            <button type="button" class="light small" data-action="clear-all-perms" style="font-size:11.5px;padding:4px 10px;">Clear All</button>
+          </div>
+        </div>
+
         <div style="overflow-x:auto;">
           <table class="perm-table">
             <thead>
               <tr>
-                <th>Module</th>
-                <th>View</th>
-                <th>Create</th>
-                <th>Edit Draft</th>
-                <th>Sign / Approve</th>
-                <th>Export</th>
+                <th style="width:32%;">Module</th>
+                <th style="width:13%;">View</th>
+                <th style="width:13%;">Create</th>
+                <th style="width:14%;">Edit Draft</th>
+                <th style="width:14%;">Sign / Approve</th>
+                <th style="width:14%;">Export</th>
               </tr>
             </thead>
             <tbody>
               ${ALL_MODULES.map(m => {
-    const mp = curPerms[m.id] || {};
-    const isView = !!mp.view;
-    return `
+                const mp = curPerms[m.id] || {};
+                const isView = !!mp.view;
+                return `
                   <tr>
                     <td><b>${esc(m.name)}</b></td>
                     <td><input type="checkbox" ${isView ? 'checked' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="view"></td>
-                    <td>
-                      ${m.hasCreate ? `<input type="checkbox" ${mp.create ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="create">` : '<span style="color:#94a3b8;">-</span>'}
-                    </td>
-                    <td>
-                      ${m.hasEdit ? `<input type="checkbox" ${mp.edit ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="edit">` : '<span style="color:#94a3b8;">-</span>'}
-                    </td>
-                    <td>
-                      ${m.hasSign ? `<input type="checkbox" ${mp.sign ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="sign">` : '<span style="color:#94a3b8;">-</span>'}
-                    </td>
-                    <td>
-                      ${m.hasExport ? `<input type="checkbox" ${mp.export ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="export">` : '<span style="color:#94a3b8;">-</span>'}
-                    </td>
+                    <td>${m.hasCreate ? `<input type="checkbox" ${mp.create ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="create">` : '<span style="color:#94a3b8;">-</span>'}</td>
+                    <td>${m.hasEdit ? `<input type="checkbox" ${mp.edit ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="edit">` : '<span style="color:#94a3b8;">-</span>'}</td>
+                    <td>${m.hasSign ? `<input type="checkbox" ${mp.sign ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="sign">` : '<span style="color:#94a3b8;">-</span>'}</td>
+                    <td>${m.hasExport ? `<input type="checkbox" ${mp.export ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="export">` : '<span style="color:#94a3b8;">-</span>'}</td>
                   </tr>
                 `;
-  }).join('')}
+              }).join('')}
             </tbody>
           </table>
         </div>
 
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:24px;flex-wrap:wrap;gap:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:24px;border-top:1px solid #e2e8f0;padding-top:16px;flex-wrap:wrap;gap:12px;">
           <div>
             ${curRole.id !== 'admin' && !curRole.is_system ? `
-              <button type="button" class="btn-action-delete" data-action="delete-role" data-value="${curRole.id}">
+              <button type="button" class="btn-action-delete" data-action="delete-role" data-value="${curRole.id}" style="font-size:12.5px;padding:7px 14px;">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
                 Delete Role
               </button>
             ` : ''}
           </div>
-          <div style="display:flex;gap:12px;">
+          <div style="display:flex;gap:10px;">
             <button type="button" class="light" data-action="discard-role-changes" style="font-size:13px;padding:9px 18px;border-radius:6px;">Discard Changes</button>
             <button type="button" class="primary" data-action="save-role-permissions" data-value="${curRole.id}" style="font-size:13px;padding:9px 20px;border-radius:6px;font-weight:600;">Save Permissions</button>
           </div>
@@ -2524,31 +2784,47 @@ function viewUsersAndRoles() {
   `;
 
   return `
-    <div class="dash-banner" style="margin-bottom:16px;display:flex;justify-content:space-between;align-items:flex-start;">
+    <div class="dash-banner" style="margin-bottom:18px;display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
       <div>
-        <h1 class="page-title">Users & Roles</h1>
-        <p style="margin:4px 0 0;color:#64748b;font-size:13.5px;">Create staff accounts and manage access</p>
+        <h1 class="page-title" style="margin:0 0 4px;">Users & Roles Management</h1>
+        <p style="margin:0;color:#64748b;font-size:13.5px;">Configure role permissions first, then create and assign staff accounts</p>
       </div>
-      <div style="display:flex;gap:12px;align-items:center;">
-        <button type="button" class="btn-create-role" data-action="open-create-role-modal">
-          <span style="font-size:16px;font-weight:600;margin-right:2px;">+</span> Create Role
+      <div style="display:flex;gap:10px;align-items:center;">
+        <button type="button" class="btn-create-role" data-action="open-create-role-modal" style="font-size:13px;padding:8px 16px;display:flex;align-items:center;gap:6px;font-weight:600;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Create Role
         </button>
-        <button type="button" class="btn-add-user" data-action="open-create-user-modal">
-          <span style="font-size:16px;font-weight:600;margin-right:2px;">+</span> Add User
+        <button type="button" class="btn-add-user" data-action="open-create-user-modal" style="font-size:13px;padding:8px 16px;display:flex;align-items:center;gap:6px;font-weight:600;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Add Staff User
         </button>
       </div>
     </div>
 
-    <div style="display:flex;gap:14px;margin-bottom:20px;align-items:center;border-bottom:1px solid #e2e8f0;">
-      <button type="button" class="tab-link-btn ${usersRolesTab === 'users' ? 'active' : ''}" data-action="set-users-roles-tab" data-value="users">
-        Users
+    <!-- Step Navigation Tabs -->
+    <div class="ur-step-nav">
+      <button type="button" class="ur-step-tab ${usersRolesTab === 'roles' ? 'active' : ''}" data-action="set-users-roles-tab" data-value="roles">
+        <span class="step-num">1</span>
+        <span class="step-text">
+          <strong>Step 1: Roles & Permissions Configuration</strong>
+          <small>Create & configure role details and module access</small>
+        </span>
       </button>
-      <button type="button" class="tab-pill-btn ${usersRolesTab === 'roles' ? 'active' : ''}" data-action="set-users-roles-tab" data-value="roles" style="margin-bottom:8px;">
-        Roles & Permissions
+
+      <div style="color:#94a3b8;font-size:18px;display:flex;align-items:center;">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+      </div>
+
+      <button type="button" class="ur-step-tab ${usersRolesTab === 'users' ? 'active' : ''}" data-action="set-users-roles-tab" data-value="users">
+        <span class="step-num">2</span>
+        <span class="step-text">
+          <strong>Step 2: Staff Accounts & Assignments</strong>
+          <small>Create users and assign them to configured roles</small>
+        </span>
       </button>
     </div>
 
-    ${usersRolesTab === 'users' ? usersTabHtml : rolesTabHtml}
+    ${usersRolesTab === 'roles' ? rolesTabHtml : usersTabHtml}
   `;
 }
 
@@ -12437,24 +12713,105 @@ document.addEventListener('click', async e => {
     }
     else if (a === 'open-create-role-modal' || a === 'duplicate-role') {
       const baseR = v ? (s?.roles || []).find(r => r.id === v) : null;
-      const rolesList = (s?.roles || []).map(r => [r.id, r.name]);
-      modal(baseR ? `Duplicate Role · ${esc(baseR.name)}` : 'Create Role', `
-        ${input('Role Identifier (lowercase slug) *', 'id', 'text', baseR ? baseR.id + '_copy' : '', true, 'pattern="^[a-z0-9_]{2,50}$"')}
-        ${input('Role Name *', 'name', 'text', baseR ? baseR.name + ' (Copy)' : '', true)}
-        ${input('Description', 'description', 'text', baseR ? baseR.description : '', false)}
-        ${select('Patient Access Scope *', 'patient_scope', [
-        ['assigned', 'Assigned patients / care team'],
-        ['ward', 'Assigned ward where applicable'],
-        ['all', 'All centre patients']
-      ], baseR ? baseR.patient_scope : 'assigned')}
-        ${select('Copy Initial Permissions From', 'base_role', rolesList, baseR ? baseR.id : 'therapist')}
-      `, 'roleCreateCustom', {}, baseR ? 'Duplicate Role' : 'Create Role', 'primary');
+      openCreateRoleModal(baseR);
+    }
+    else if (a === 'open-create-user-modal' || a === 'create-user') {
+      openCreateUserModal(v);
+    }
+    else if (a === 'modal-toggle-perm') {
+      const mod = target.dataset.module;
+      const permType = target.dataset.perm;
+      const isChecked = target.checked;
+      const viewCb = document.getElementById(`modal-perm-${mod}-view`);
+      const createCb = document.getElementById(`modal-perm-${mod}-create`);
+      const editCb = document.getElementById(`modal-perm-${mod}-edit`);
+      const signCb = document.getElementById(`modal-perm-${mod}-sign`);
+      const exportCb = document.getElementById(`modal-perm-${mod}-export`);
+
+      if (permType === 'view' && !isChecked) {
+        [createCb, editCb, signCb, exportCb].forEach(cb => {
+          if (cb) { cb.checked = false; cb.disabled = true; }
+        });
+      } else if (permType === 'view' && isChecked) {
+        [createCb, editCb, signCb, exportCb].forEach(cb => {
+          if (cb) { cb.disabled = false; }
+        });
+      } else if (permType !== 'view' && isChecked) {
+        if (viewCb) {
+          viewCb.checked = true;
+          [createCb, editCb, signCb, exportCb].forEach(cb => {
+            if (cb) { cb.disabled = false; }
+          });
+        }
+      }
+    }
+    else if (a === 'modal-select-all-perms') {
+      ALL_MODULES.forEach(m => {
+        ['view', 'create', 'edit', 'sign', 'export'].forEach(p => {
+          const cb = document.getElementById(`modal-perm-${m.id}-${p}`);
+          if (cb) { cb.checked = true; cb.disabled = false; }
+        });
+      });
+    }
+    else if (a === 'modal-clear-all-perms') {
+      ALL_MODULES.forEach(m => {
+        ['create', 'edit', 'sign', 'export'].forEach(p => {
+          const cb = document.getElementById(`modal-perm-${m.id}-${p}`);
+          if (cb) { cb.checked = false; cb.disabled = true; }
+        });
+        const vcb = document.getElementById(`modal-perm-${m.id}-view`);
+        if (vcb) { vcb.checked = false; }
+      });
+    }
+    else if (a === 'apply-modal-template') {
+      const tVal = target.value;
+      if (tVal) {
+        if (tVal === 'empty') {
+          ALL_MODULES.forEach(m => {
+            ['create', 'edit', 'sign', 'export'].forEach(p => {
+              const cb = document.getElementById(`modal-perm-${m.id}-${p}`);
+              if (cb) { cb.checked = false; cb.disabled = true; }
+            });
+            const vcb = document.getElementById(`modal-perm-${m.id}-view`);
+            if (vcb) { vcb.checked = false; }
+          });
+        } else if (tVal === 'all') {
+          ALL_MODULES.forEach(m => {
+            ['view', 'create', 'edit', 'sign', 'export'].forEach(p => {
+              const cb = document.getElementById(`modal-perm-${m.id}-${p}`);
+              if (cb) { cb.checked = true; cb.disabled = false; }
+            });
+          });
+        } else {
+          const baseRole = (s?.roles || []).find(r => r.id === tVal);
+          const baseP = baseRole?.permissions || {};
+          ALL_MODULES.forEach(m => {
+            const mp = baseP[m.id] || {};
+            const isV = !!mp.view;
+            const vcb = document.getElementById(`modal-perm-${m.id}-view`);
+            if (vcb) vcb.checked = isV;
+            ['create', 'edit', 'sign', 'export'].forEach(p => {
+              const cb = document.getElementById(`modal-perm-${m.id}-${p}`);
+              if (cb) {
+                cb.checked = !!mp[p];
+                cb.disabled = !isV;
+              }
+            });
+          });
+        }
+      }
     }
     else if (a === 'toggle-pw-visibility') {
       const targetId = target.dataset.target || target.closest('[data-target]')?.dataset.target || v;
       const el = document.getElementById(targetId);
+      const btnEl = target.closest('button') || target;
       if (el) {
-        el.type = el.type === 'password' ? 'text' : 'password';
+        const isPw = el.type === 'password';
+        el.type = isPw ? 'text' : 'password';
+        btnEl.setAttribute('aria-pressed', isPw ? 'true' : 'false');
+        btnEl.innerHTML = isPw
+          ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`
+          : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
       }
     }
     else if (a === 'nursing-obs') {
@@ -12901,6 +13258,7 @@ document.addEventListener('submit', async e => {
   if (data.attest) data.attest = true;
   if (form.dataset.form === 'settings') data.bedPolicyConfirmed = !!data.bedPolicyConfirmed;
   if (form.dataset.form === 'user') {
+    usersRolesTab = 'users';
     data.must_change_password = (data.must_change_password === 'true' || data.must_change_password === true);
     if ('active' in data) data.active = data.active === 'true' || data.active === true;
     else data.active = true;
@@ -12910,6 +13268,55 @@ document.addEventListener('submit', async e => {
     if (!data.password) delete data.password;
   }
   if (form.dataset.form === 'userResetPassword') data.must_change_password = !!data.must_change_password;
+    if (form.dataset.form === 'roleCreateCustomWithPerms') {
+    const roleName = (document.getElementById('modal-role-name')?.value || '').trim();
+    const roleId = (document.getElementById('modal-role-id')?.value || '').toLowerCase().trim();
+    const roleDesc = (document.getElementById('modal-role-desc')?.value || '').trim();
+    const roleScopeRadio = document.querySelector('input[name="patient_scope"]:checked');
+    const roleScope = roleScopeRadio ? roleScopeRadio.value : 'assigned';
+
+    if (!roleName || !roleId) {
+      toast('Role Name and Role Identifier are required.', 'error');
+      button.disabled = false;
+      return;
+    }
+
+    const perms = {};
+    ALL_MODULES.forEach(m => {
+      perms[m.id] = {
+        view: !!document.getElementById(`modal-perm-${m.id}-view`)?.checked,
+        create: !!document.getElementById(`modal-perm-${m.id}-create`)?.checked,
+        edit: !!document.getElementById(`modal-perm-${m.id}-edit`)?.checked,
+        sign: !!document.getElementById(`modal-perm-${m.id}-sign`)?.checked,
+        export: !!document.getElementById(`modal-perm-${m.id}-export`)?.checked
+      };
+    });
+
+    try {
+      await transact('roleCreate', {
+        id: roleId,
+        name: roleName,
+        description: roleDesc,
+        patient_scope: roleScope,
+        permissions: perms
+      });
+      selectedRoleConfigId = roleId;
+      usersRolesTab = 'roles';
+      localRoleDraft = null;
+      $('#dialog').close();
+      toast(`Role "${roleName}" created with configured permissions.`);
+      render();
+
+      setTimeout(() => {
+        openCreateUserModal(roleId);
+      }, 100);
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
   if (form.dataset.form === 'roleCreateCustom') {
     const baseR = (s?.roles || []).find(r => r.id === data.base_role);
     const perms = baseR ? JSON.parse(JSON.stringify(baseR.permissions)) : {};

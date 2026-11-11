@@ -51,6 +51,18 @@ def init_db(engine) -> None:
     Idempotent: safe to run multiple times without duplicating or corrupting data.
     """
     Base.metadata.create_all(engine)
+
+    # For SQLite environments, ensure any newly added optional columns on existing tables are present
+    if engine.dialect.name == "sqlite":
+        with engine.connect() as conn:
+            for table in Base.metadata.sorted_tables:
+                existing_cols = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table.name})").fetchall()}
+                for col in table.columns:
+                    if col.name not in existing_cols:
+                        type_str = col.type.compile(engine.dialect)
+                        conn.exec_driver_sql(f"ALTER TABLE {table.name} ADD COLUMN {col.name} {type_str}")
+            conn.commit()
+
     session_factory = factory(engine)
     
     with session_factory() as db, db.begin():
