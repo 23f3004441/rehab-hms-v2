@@ -6800,16 +6800,27 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
   // Active admission if inpatient
   const activeAdm = allAdmissions.find(a => a.patient === selectedPt.id && a.status === 'Active');
   
-  // Care plan & sessions progress
+  // Care plan & sessions progress (check both s.notes and s.sessions)
   const activePlan = allPlans.find(pl => pl.patient === selectedPt.id) || null;
-  const sessionsDone = allSessions.filter(s => s.patient === selectedPt.id && s.status === 'Completed').length;
-  const totalSessions = activePlan ? (activePlan.sessions || 10) : 10;
-  
-  // Pain change from sessions / assessments
-  const initialPain = selectedPt.data?.pain_initial || '7';
-  const latestSession = allSessions.filter(s => s.patient === selectedPt.id && s.data?.pain_after).pop();
-  const currentPain = latestSession ? (latestSession.data?.pain_after || '2') : '2';
-  const painDiff = Math.max(0, parseInt(initialPain, 10) - parseInt(currentPain, 10));
+  const ptNotes = [...(s?.notes || []).filter(n => n.patient === selectedPt.id)].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+  const ptAssessments = [...(s?.assessments || []).filter(a => a.patient === selectedPt.id)].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  const sessionsDone = ptNotes.length || allSessions.filter(sx => sx.patient === selectedPt.id && sx.status === 'Completed').length;
+  const totalSessions = activePlan ? (activePlan.total_sessions || activePlan.sessions || activePlan.data?.total_sessions || 10) : 10;
+
+  // Pain change from assessments & completed session notes
+  const firstNote = ptNotes[0];
+  const lastNote = ptNotes[ptNotes.length - 1];
+  const initialPainRaw = ptAssessments[0]?.pain_score ?? ptAssessments[0]?.data?.pain_score ?? firstNote?.pain_before ?? firstNote?.data?.pain_before ?? selectedPt.data?.pain_score ?? selectedPt.data?.pain_initial;
+  const currentPainRaw = lastNote?.pain_after ?? lastNote?.data?.pain_after ?? initialPainRaw;
+  const initialPain = initialPainRaw !== undefined && initialPainRaw !== null && initialPainRaw !== '' ? Number(initialPainRaw) : null;
+  const currentPain = currentPainRaw !== undefined && currentPainRaw !== null && currentPainRaw !== '' ? Number(currentPainRaw) : null;
+  const painDiff = (initialPain !== null && currentPain !== null) ? Math.max(0, initialPain - currentPain) : null;
+
+  // Complete Financial History (Registration Fee -> Assessments -> Therapy Sessions -> Discharge)
+  const ptInvoices = [...(s?.invoices || []).filter(i => i.patient === selectedPt.id)].sort((a, b) => String(a.date || a.created_at || '').localeCompare(String(b.date || b.created_at || '')) || String(a.code || a.id || '').localeCompare(String(b.code || b.id || '')));
+  const ptPayments = [...(s?.payments || []).filter(py => py.patient === selectedPt.id)].sort((a, b) => String(a.date || a.created_at || '').localeCompare(String(b.date || b.created_at || '')) || String(a.code || a.id || '').localeCompare(String(b.code || b.id || '')));
+  const totalBilled = ptInvoices.reduce((acc, inv) => acc + Number(inv.amount || 0), 0);
+  const totalPaid = ptInvoices.reduce((acc, inv) => acc + Number(inv.paid || 0), 0);
 
   // Billing balance
   const balance = getPatientBalance(selectedPt.id);
@@ -6859,11 +6870,11 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
             </div>
             <div>
               <span style="font-size:11px;color:#64748b;display:block;">Pain Reduction</span>
-              <strong style="font-size:14px;color:#059669;">${initialPain}/10 → ${currentPain}/10 (-${painDiff})</strong>
+              <strong style="font-size:14px;color:#059669;">${initialPain !== null && currentPain !== null ? `${initialPain}/10 → ${currentPain}/10 (${painDiff > 0 ? `-${painDiff}` : '0'})` : 'Not recorded'}</strong>
             </div>
             <div>
-              <span style="font-size:11px;color:#64748b;display:block;">Mobility / Function</span>
-              <strong style="font-size:14px;color:#168F88;">LEFS: +34 pts</strong>
+              <span style="font-size:11px;color:#64748b;display:block;">Total Billed / Paid</span>
+              <strong style="font-size:14px;color:#0f172a;">${money(totalBilled)} / ${money(totalPaid)}</strong>
             </div>
             <div>
               <span style="font-size:11px;color:#64748b;display:block;">Account Balance</span>
@@ -6928,6 +6939,100 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
               <textarea name="red_flags" rows="2" class="input" style="font-size:13px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:6px;">Contact centre immediately on sudden swelling, calf tenderness, warmth, severe pain, or fever >100°F.</textarea>
             </label>
 
+          </div>
+        </div>
+
+        <!-- Section 3: Complete Financial & Clinical History (Registration to Discharge) -->
+        <div class="card" style="padding:22px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+            <div>
+              <h3 style="margin:0;font-size:16px;color:#0f172a;">Complete History (Registration to Discharge)</h3>
+              <span style="font-size:12px;color:#64748b;">Full itemized ledger from registration fee through therapy sessions, receipts, and final clearance.</span>
+            </div>
+            <button type="button" class="light small" data-action="print-discharge-statement" data-patient="${esc(selectedPt.id)}">
+              Print Full Statement
+            </button>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px;">
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;">
+              <div style="font-size:11px;color:#64748b;font-weight:600;text-transform:uppercase;">Total Billed</div>
+              <div style="font-size:16px;font-weight:700;color:#0f172a;">${money(totalBilled)}</div>
+            </div>
+            <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:10px 12px;">
+              <div style="font-size:11px;color:#166534;font-weight:600;text-transform:uppercase;">Total Paid</div>
+              <div style="font-size:16px;font-weight:700;color:#166534;">${money(totalPaid)}</div>
+            </div>
+            <div style="background:${balance > 0 ? '#fff1f2' : '#f0fdfa'};border:1px solid ${balance > 0 ? '#fecdd3' : '#ccfbf1'};border-radius:8px;padding:10px 12px;">
+              <div style="font-size:11px;color:${balance > 0 ? '#9f1239' : '#0f766e'};font-weight:600;text-transform:uppercase;">Final Balance</div>
+              <div style="font-size:16px;font-weight:700;color:${balance > 0 ? '#e11d48' : '#0f766e'};">${balance > 0 ? money(balance) : 'Settled (₹0)'}</div>
+            </div>
+          </div>
+
+          <div style="font-size:12.5px;font-weight:700;color:#334155;margin-bottom:6px;">Itemized Fee &amp; Invoice History (${ptInvoices.length})</div>
+          <div class="table-scroll" style="border:1px solid #e2e8f0;border-radius:8px;margin-bottom:14px;">
+            <table class="table-modern" style="width:100%;margin:0;font-size:12.5px;">
+              <thead>
+                <tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0;">
+                  <th style="padding:9px 12px;text-align:left;">Date</th>
+                  <th style="padding:9px 12px;text-align:left;">Invoice #</th>
+                  <th style="padding:9px 12px;text-align:left;">Fee / Description</th>
+                  <th style="padding:9px 12px;text-align:right;">Billed</th>
+                  <th style="padding:9px 12px;text-align:right;">Paid</th>
+                  <th style="padding:9px 12px;text-align:right;">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${ptInvoices.length ? ptInvoices.map(inv => {
+                  const amt = Number(inv.amount || 0);
+                  const pd = Number(inv.paid || 0);
+                  const due = Math.max(0, amt - pd);
+                  const desc = inv.description || inv.category || inv.data?.description || 'Clinical Fee';
+                  return `
+                    <tr style="border-bottom:1px solid #f1f5f9;">
+                      <td style="padding:8px 12px;white-space:nowrap;">${poFmtDate(inv.date || (inv.created_at || '').slice(0, 10))}</td>
+                      <td style="padding:8px 12px;font-weight:600;color:#0f766e;white-space:nowrap;">${esc(inv.code || inv.id.slice(0, 8))}</td>
+                      <td style="padding:8px 12px;">${esc(desc)}</td>
+                      <td style="padding:8px 12px;text-align:right;font-weight:600;">${money(amt)}</td>
+                      <td style="padding:8px 12px;text-align:right;color:#059669;">${money(pd)}</td>
+                      <td style="padding:8px 12px;text-align:right;">
+                        <span class="badge ${due <= 0 ? 'teal' : 'amber'}">${esc(inv.status || (due <= 0 ? 'Paid' : 'Pending'))}</span>
+                      </td>
+                    </tr>`;
+                }).join('') : `<tr><td colspan="6" style="padding:16px;text-align:center;color:#64748b;">No invoices recorded for this patient.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+
+          ${ptPayments.length ? `
+            <div style="font-size:12.5px;font-weight:700;color:#334155;margin-bottom:6px;">Payment Receipts (${ptPayments.length})</div>
+            <div class="table-scroll" style="border:1px solid #e2e8f0;border-radius:8px;margin-bottom:14px;">
+              <table class="table-modern" style="width:100%;margin:0;font-size:12.5px;">
+                <thead>
+                  <tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0;">
+                    <th style="padding:8px 12px;text-align:left;">Date</th>
+                    <th style="padding:8px 12px;text-align:left;">Receipt #</th>
+                    <th style="padding:8px 12px;text-align:left;">Method</th>
+                    <th style="padding:8px 12px;text-align:right;">Amount Paid</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${ptPayments.map(py => `
+                    <tr style="border-bottom:1px solid #f1f5f9;">
+                      <td style="padding:8px 12px;">${poFmtDate(py.date || (py.created_at || '').slice(0, 10))}</td>
+                      <td style="padding:8px 12px;font-weight:600;">${esc(py.code || py.id.slice(0, 8))}</td>
+                      <td style="padding:8px 12px;">${esc(py.method || py.mode || 'Cash')}</td>
+                      <td style="padding:8px 12px;text-align:right;font-weight:600;color:#059669;">${money(py.amount || 0)}</td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>` : ''}
+
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;font-size:12.5px;color:#334155;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <span><b>Registered:</b> ${poFmtDate((selectedPt.created_at || '').slice(0, 10) || C.today())}</span>
+            <span><b>Assessments:</b> ${ptAssessments.length}</span>
+            <span><b>Sessions Logged:</b> ${ptNotes.length}</span>
+            <span><b>Care Plan:</b> ${activePlan ? esc(activePlan.code || activePlan.diagnosis || 'Active') : 'None'}</span>
           </div>
         </div>
 
@@ -10583,6 +10688,29 @@ document.addEventListener('click', async e => {
       } finally {
         b.disabled = false;
       }
+    }
+    else if (a === 'print-discharge-statement') {
+      const ptId = b.dataset.patient || dischargeSelectedPatient;
+      const pt = patient(ptId) || {};
+      const invs = [...(s?.invoices || []).filter(i => i.patient === ptId)].sort((a, x) => String(a.date || '').localeCompare(String(x.date || '')));
+      const pays = [...(s?.payments || []).filter(py => py.patient === ptId)].sort((a, x) => String(a.date || '').localeCompare(String(x.date || '')));
+      const notes = [...(s?.notes || []).filter(n => n.patient === ptId)];
+      const totB = invs.reduce((acc, i) => acc + Number(i.amount || 0), 0);
+      const totP = invs.reduce((acc, i) => acc + Number(i.paid || 0), 0);
+      const bal = Math.max(0, totB - totP);
+      $('#print').innerHTML = `
+        <div style="font-family:sans-serif;padding:24px;color:#0f172a;">
+          <h2 style="margin:0 0 4px;">Restore Physiotherapy &amp; Rehab — Discharge &amp; Complete Fee Statement</h2>
+          <p style="margin:0 0 16px;color:#475569;">Patient: <b>${esc(pt.name || 'Patient')}</b> (${esc(pt.code || pt.id || '')}) · Printed: ${C.today()}</p>
+          <p><b>Total Billed:</b> ${money(totB)} &nbsp;|&nbsp; <b>Total Paid:</b> ${money(totP)} &nbsp;|&nbsp; <b>Balance:</b> ${money(bal)} &nbsp;|&nbsp; <b>Sessions Completed:</b> ${notes.length}</p>
+          <h3>Itemized Invoices (Registration to Discharge)</h3>
+          <table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:16px;">
+            <thead><tr style="border-bottom:2px solid #cbd5e1;text-align:left;"><th style="padding:6px;">Date</th><th style="padding:6px;">Invoice #</th><th style="padding:6px;">Description</th><th style="padding:6px;text-align:right;">Billed</th><th style="padding:6px;text-align:right;">Paid</th><th style="padding:6px;text-align:right;">Status</th></tr></thead>
+            <tbody>${invs.map(i => `<tr style="border-bottom:1px solid #e2e8f0;"><td style="padding:6px;">${poFmtDate(i.date || (i.created_at || '').slice(0, 10))}</td><td style="padding:6px;">${esc(i.code || i.id)}</td><td style="padding:6px;">${esc(i.description || i.category || 'Clinical Fee')}</td><td style="padding:6px;text-align:right;">${money(i.amount || 0)}</td><td style="padding:6px;text-align:right;">${money(i.paid || 0)}</td><td style="padding:6px;text-align:right;">${esc(i.status || '')}</td></tr>`).join('')}</tbody>
+          </table>
+          ${pays.length ? `<h3>Payment Receipts</h3><table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr style="border-bottom:2px solid #cbd5e1;text-align:left;"><th style="padding:6px;">Date</th><th style="padding:6px;">Receipt #</th><th style="padding:6px;">Method</th><th style="padding:6px;text-align:right;">Amount</th></tr></thead><tbody>${pays.map(py => `<tr style="border-bottom:1px solid #e2e8f0;"><td style="padding:6px;">${poFmtDate(py.date || (py.created_at || '').slice(0, 10))}</td><td style="padding:6px;">${esc(py.code || py.id)}</td><td style="padding:6px;">${esc(py.method || py.mode || 'Cash')}</td><td style="padding:6px;text-align:right;">${money(py.amount || 0)}</td></tr>`).join('')}</tbody></table>` : ''}
+        </div>`;
+      window.print();
     }
     else if (a === 'send-session-wa-update') {
       openSessionUpdateModal(b.dataset.patient, b.dataset.note, b.dataset.appt);
