@@ -10574,13 +10574,24 @@ document.addEventListener('click', async e => {
         }
 
         toast(willBill ? `Session completed, billed (₹${finalFee}), stock deducted, and progress updated!` : 'Session completed and notes saved!');
+        const completedPtId = payload.patient;
         sessionDraft = null;
         page = 'Session Notes';
         await refresh();
+        if (typeof openSessionUpdateModal === 'function') openSessionUpdateModal(completedPtId);
       } catch (err) {
         toast('Completion failed: ' + err.message, 'error');
       } finally {
         b.disabled = false;
+      }
+    }
+    else if (a === 'send-session-wa-update') {
+      openSessionUpdateModal(b.dataset.patient, b.dataset.note, b.dataset.appt);
+    }
+    else if (a === 'copy-wa-update') {
+      const txt = $('#po-wa-preview-text')?.textContent || '';
+      if (txt && navigator.clipboard) {
+        navigator.clipboard.writeText(txt).then(() => toast('Session update copied to clipboard!'));
       }
     }
     else if (a === 'send-home-routine') {
@@ -15252,6 +15263,244 @@ function poReviewSummary(plan) {
     </section>`;
 }
 
+function openSessionUpdateModal(ptId, noteId, apptId) {
+  const pt = patient(ptId) || (s?.patients || []).find(x => x.id === ptId) || {};
+  const sessions = poPatientSessions(pt, null);
+  const note = (noteId ? sessions.find(n => n.id === noteId) : null) || sessions[sessions.length - 1] || null;
+  const nextAppt = (apptId ? (s?.appointments || []).find(a => a.id === apptId) : null) || poNextAppointment(pt);
+  const ptData = pt.data || {};
+  const ptPhone = (pt.phone || ptData.phone || ptData.mobile || '').replace(/\D/g, '');
+  const waMsg = buildSessionUpdateWhatsAppText(pt, note, nextAppt);
+  const waUrl = ptPhone ? `https://wa.me/${ptPhone}?text=${encodeURIComponent(waMsg)}` : `https://wa.me/?text=${encodeURIComponent(waMsg)}`;
+  modal('Session Update & Next Timing — WhatsApp', `
+    <div style="font-size:13px;line-height:1.6;">
+      <div id="po-wa-preview-text" style="background:#f0fdf4;border:1px solid #bbf7d0;padding:16px;border-radius:8px;color:#166534;margin-bottom:14px;white-space:pre-wrap;font-family:sans-serif;">${esc(waMsg)}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <span style="font-size:12px;color:#64748b;">Recipient: <b>${esc(pt.name || 'Patient')}</b> (${ptPhone || 'No phone recorded'})</span>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button type="button" class="light small" data-action="copy-wa-update">Copy Text</button>
+          <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn primary" style="background:#16a34a;border-color:#16a34a;color:#fff;text-decoration:none;padding:8px 16px;border-radius:6px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
+            ${WA_ICON} Send on WhatsApp
+          </a>
+        </div>
+      </div>
+    </div>
+  `, '', {}, 'Done', 'light');
+}
+
+function poPatientSessions(p, plan) {
+  if (!p) return [];
+  const all = (s?.notes || []).filter(n => n.patient === p.id && (!plan?.id || !n.care_plan || n.care_plan === plan.id));
+  return [...all].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+}
+
+function poNextAppointment(p) {
+  if (!p) return null;
+  const todayStr = today();
+  const upcoming = (s?.appointments || [])
+    .filter(a => a.patient === p.id && ['Scheduled', 'Confirmed', 'Checked In'].includes(a.status) && String(a.date || '') >= todayStr)
+    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.time || '').localeCompare(String(b.time || '')));
+  return upcoming[0] || null;
+}
+
+function buildSessionUpdateWhatsAppText(p, note, nextAppt) {
+  const ptName = p?.name || 'Patient';
+  const ptCode = p?.code ? ` (${p.code})` : '';
+  const lines = [
+    `Hello ${ptName}${ptCode},`,
+    ``,
+    `Here is your *Therapy Session Update* from *Restore Physiotherapy & Rehab*:`,
+  ];
+  if (note) {
+    lines.push(`• *Date:* ${poFmtDate(note.date)}`);
+    if (note.therapist) lines.push(`• *Therapist:* ${note.therapist}`);
+    const pb = note.pain_before ?? note.data?.pain_before;
+    const pa = note.pain_after ?? note.data?.pain_after;
+    if (pb != null || pa != null) {
+      const diff = (pb != null && pa != null) ? Number(pb) - Number(pa) : 0;
+      const diffTxt = diff > 0 ? ` (Improved by ${diff} pts)` : '';
+      lines.push(`• *Pain Score:* ${pb ?? '—'}/10 → ${pa ?? '—'}/10${diffTxt}`);
+    }
+    const tx = note.treatment || note.therapies_done || note.data?.therapies_done;
+    if (tx) lines.push(`• *Therapies Done:* ${tx}`);
+    const ex = note.exercises_done || note.data?.exercises_done;
+    if (ex) lines.push(`• *Exercises:* ${ex}`);
+    const prog = note.note || note.progress_note || note.data?.progress_note;
+    if (prog) lines.push(`• *Clinical Note:* ${prog}`);
+  } else {
+    lines.push(`• Your physiotherapy session has been recorded.`);
+  }
+  lines.push(``);
+  if (nextAppt) {
+    lines.push(`📅 *Next Scheduled Session:*`);
+    lines.push(`• *Date:* ${poFmtDate(nextAppt.date)}`);
+    lines.push(`• *Time:* ${nextAppt.time || 'To be confirmed'}`);
+    if (nextAppt.therapist) lines.push(`• *Therapist:* ${nextAppt.therapist}`);
+    if (nextAppt.room) lines.push(`• *Room:* ${nextAppt.room}`);
+  } else {
+    lines.push(`📅 *Next Session:* Please reply or contact our front desk to confirm your next appointment timing.`);
+  }
+  lines.push(``, `Warm regards,`, `*Restore Physiotherapy & Rehab*`);
+  return lines.join('\n');
+}
+
+function poSessionPainSvg(sessions, baselinePain) {
+  const pts = [];
+  if (baselinePain != null && !Number.isNaN(Number(baselinePain))) {
+    pts.push({ label: 'Baseline', before: Number(baselinePain), after: Number(baselinePain), date: 'Initial' });
+  }
+  sessions.forEach((n, idx) => {
+    const pb = n.pain_before ?? n.data?.pain_before;
+    const pa = n.pain_after ?? n.data?.pain_after;
+    if (pb != null || pa != null) {
+      pts.push({
+        label: `S${idx + 1}`,
+        before: pb != null ? Number(pb) : Number(pa),
+        after: pa != null ? Number(pa) : Number(pb),
+        date: poFmtDate(n.date)
+      });
+    }
+  });
+  if (!pts.length) {
+    return `<div class="po-empty">${poIcon('chart')}<b>No pain scores recorded yet</b><span>Complete a therapy session with Pain Before/After scores to plot the recovery trajectory.</span></div>`;
+  }
+  const w = 520, h = 190, pl = 34, pr = 22, pt = 18, pb = 32;
+  const cw = w - pl - pr, ch = h - pt - pb;
+  const xFor = i => pts.length === 1 ? pl + cw / 2 : pl + (i / (pts.length - 1)) * cw;
+  const yFor = val => pt + ((10 - Math.max(0, Math.min(10, val))) / 10) * ch;
+  const grid = [0, 2, 4, 6, 8, 10].map(v => {
+    const y = yFor(v);
+    return `<line x1="${pl}" y1="${y}" x2="${w - pr}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="3 3"/><text x="${pl - 8}" y="${y + 4}" text-anchor="end" font-size="10" fill="#64748b">${v}</text>`;
+  }).join('');
+  const beforePath = pts.map((d, i) => `${i === 0 ? 'M' : 'L'}${xFor(i).toFixed(1)},${yFor(d.before).toFixed(1)}`).join(' ');
+  const afterPath = pts.map((d, i) => `${i === 0 ? 'M' : 'L'}${xFor(i).toFixed(1)},${yFor(d.after).toFixed(1)}`).join(' ');
+  const areaAfter = `${afterPath} L${xFor(pts.length - 1).toFixed(1)},${yFor(0).toFixed(1)} L${xFor(0).toFixed(1)},${yFor(0).toFixed(1)} Z`;
+  const dots = pts.map((d, i) => {
+    const x = xFor(i);
+    const yb = yFor(d.before), ya = yFor(d.after);
+    return `
+      <line x1="${x}" y1="${yb}" x2="${x}" y2="${ya}" stroke="#cbd5e1" stroke-width="1.5"/>
+      <circle cx="${x}" cy="${yb}" r="4.5" fill="#f59e0b" stroke="#fff" stroke-width="1.5"><title>${esc(d.label)} (${esc(d.date)}) Pain Before: ${d.before}/10</title></circle>
+      <circle cx="${x}" cy="${ya}" r="5" fill="#0d9488" stroke="#fff" stroke-width="1.5"><title>${esc(d.label)} (${esc(d.date)}) Pain After: ${d.after}/10</title></circle>
+      <text x="${x}" y="${yb - 8}" text-anchor="middle" font-size="10" font-weight="600" fill="#b45309">${d.before}</text>
+      <text x="${x}" y="${ya + 14}" text-anchor="middle" font-size="10" font-weight="700" fill="#0f766e">${d.after}</text>
+      <text x="${x}" y="${h - 8}" text-anchor="middle" font-size="10.5" fill="#475569">${esc(d.label)}</text>`;
+  }).join('');
+  return `
+    <div class="po-chart-wrap">
+      <div class="po-chart-legend">
+        <span><i style="background:#f59e0b"></i> Pain Before Session</span>
+        <span><i style="background:#0d9488"></i> Pain After Session</span>
+      </div>
+      <svg viewBox="0 0 ${w} ${h}" class="po-pain-svg" role="img" aria-label="Pain and recovery trajectory chart">
+        <defs><linearGradient id="poPainGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0d9488" stop-opacity="0.22"/><stop offset="100%" stop-color="#0d9488" stop-opacity="0.02"/></linearGradient></defs>
+        ${grid}
+        ${pts.length > 1 ? `<path d="${areaAfter}" fill="url(#poPainGrad)"/>` : ''}
+        ${pts.length > 1 ? `<path d="${beforePath}" fill="none" stroke="#f59e0b" stroke-width="2" stroke-dasharray="5 3"/>` : ''}
+        ${pts.length > 1 ? `<path d="${afterPath}" fill="none" stroke="#0d9488" stroke-width="2.5"/>` : ''}
+        ${dots}
+      </svg>
+    </div>`;
+}
+
+function poSessionVisualsPanel(p, plan, sm) {
+  const sessions = poPatientSessions(p, plan);
+  const nextAppt = poNextAppointment(p);
+  const latest = sessions[sessions.length - 1] || null;
+  const assess = (s?.assessments || []).filter(a => a.patient === p.id).slice(-1)[0];
+  const basePain = assess?.pain_score ?? assess?.data?.pain_score ?? null;
+  const completed = sm?.attendance?.completed ?? sessions.length;
+  const planned = sm?.attendance?.planned || plan?.planned_sessions || 0;
+  const pct = planned > 0 ? Math.min(100, Math.round((completed / planned) * 100)) : (completed > 0 ? 100 : 0);
+
+  const painDrops = sessions
+    .map(n => ({ pb: n.pain_before ?? n.data?.pain_before, pa: n.pain_after ?? n.data?.pain_after }))
+    .filter(x => x.pb != null && x.pa != null);
+  const latestPain = painDrops[painDrops.length - 1];
+  const avgDrop = painDrops.length ? (painDrops.reduce((acc, x) => acc + (Number(x.pb) - Number(x.pa)), 0) / painDrops.length).toFixed(1) : null;
+
+  return `
+    <div class="po-visual-grid">
+      <section class="card po-panel po-visual-chart" aria-labelledby="po-pain-traj-h">
+        <div class="po-panel-head">
+          <div>
+            <h3 id="po-pain-traj-h">Pain & Recovery Trajectory</h3>
+            <span class="po-field-hint">Live session-by-session VAS pain reduction &amp; care plan completion</span>
+          </div>
+          ${latestPain ? `<span class="badge teal">Latest: ${latestPain.pb} → ${latestPain.pa}/10${avgDrop !== null ? ` · Avg Δ -${avgDrop}` : ''}</span>` : ''}
+        </div>
+        <div class="po-progress-box">
+          <div class="po-progress-meta">
+            <span>Care Plan Progress: <b>${completed}${planned ? ` of ${planned}` : ''} sessions</b></span>
+            <span><b>${pct}%</b></span>
+          </div>
+          <div class="po-progress-bar"><div class="po-progress-fill" style="width:${pct}%"></div></div>
+        </div>
+        ${poSessionPainSvg(sessions, basePain)}
+      </section>
+
+      <section class="card po-panel po-next-appt-card" aria-labelledby="po-next-h">
+        <div class="po-panel-head">
+          <h3 id="po-next-h">Next Session &amp; Patient Update</h3>
+          ${nextAppt ? `<span class="badge teal">${esc(nextAppt.status)}</span>` : `<span class="badge amber">Not scheduled</span>`}
+        </div>
+        ${nextAppt ? `
+          <div class="po-next-details">
+            <div class="po-next-row"><span>📅 Date</span><b>${poFmtDate(nextAppt.date)}</b></div>
+            <div class="po-next-row"><span>⏰ Time</span><b>${esc(nextAppt.time || 'TBD')}</b></div>
+            <div class="po-next-row"><span>👨‍⚕️ Therapist</span><b>${esc(nextAppt.therapist || 'Assigned Physio')}</b></div>
+            <div class="po-next-row"><span>🏥 Room</span><b>${esc(nextAppt.room || 'Main Rehab Suite')}</b></div>
+          </div>
+        ` : `
+          <div class="po-empty po-empty-compact">
+            <b>No upcoming session booked</b>
+            <span>Schedule the next visit so the patient receives confirmed timings.</span>
+            <button type="button" class="light small" data-action="nav" data-value="Book Appointment" style="margin-top:8px;">+ Book Next Session</button>
+          </div>
+        `}
+        <div class="po-wa-box">
+          <div class="po-field-hint" style="margin-bottom:8px;">Send latest session progress, pain score update, and next session timing directly to <b>${esc(p.name)}</b>.</div>
+          <button type="button" class="primary po-wa-btn" data-action="send-session-wa-update" data-patient="${esc(p.id)}" data-note="${esc(latest?.id || '')}" data-appt="${esc(nextAppt?.id || '')}">
+            💬 Send Session &amp; Next Timing Update
+          </button>
+        </div>
+      </section>
+    </div>
+    ${sessions.length ? `
+      <section class="card po-panel" aria-labelledby="po-timeline-h">
+        <div class="po-panel-head">
+          <h3 id="po-timeline-h">Session Progress Timeline</h3>
+          <button type="button" class="small text" data-action="po-goto-sessions">All session notes →</button>
+        </div>
+        <div class="po-session-timeline">
+          ${[...sessions].reverse().slice(0, 4).map(n => {
+            const pb = n.pain_before ?? n.data?.pain_before;
+            const pa = n.pain_after ?? n.data?.pain_after;
+            const tx = n.treatment || n.therapies_done || n.data?.therapies_done || 'Physiotherapy session';
+            const ex = n.exercises_done || n.data?.exercises_done || '';
+            return `
+              <div class="po-timeline-item">
+                <div class="po-timeline-head">
+                  <div>
+                    <b>${poFmtDate(n.date)}</b>
+                    <span class="po-field-hint"> · ${esc(n.therapist || 'Physiotherapist')}</span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    ${(pb != null || pa != null) ? `<span class="badge ${pa < pb ? 'teal' : ''}">Pain ${pb ?? '—'} → ${pa ?? '—'}/10</span>` : ''}
+                    <button type="button" class="light small" data-action="send-session-wa-update" data-patient="${esc(p.id)}" data-note="${esc(n.id)}" data-appt="${esc(nextAppt?.id || '')}" title="Send update &amp; next timing for this session">💬 Send Update</button>
+                  </div>
+                </div>
+                <div class="po-timeline-body">
+                  <div><b>Therapies:</b> ${esc(tx)}</div>
+                  ${ex ? `<div><b>Exercises:</b> ${esc(ex)}</div>` : ''}
+                  ${(n.note || n.progress_note) ? `<div class="po-timeline-note">${esc(n.note || n.progress_note)}</div>` : ''}
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+      </section>` : ''}`;
+}
+
 function poTrendPanel(measures, cat, compact) {
   const ordered = poOrderedForDisplay(measures);
   const trendM = ordered.find(m => m.tracked_measure === poTrendTm) || ordered[0];
@@ -15293,6 +15542,7 @@ function viewProgressOutcomes() {
         ${poStatCard('scale', 'Confirmed measures', String(active.length), active.length ? (withObs ? `${withObs} with observations` : 'No observations yet') : 'None confirmed yet', 'po-tab', 'Outcome measures', 'Open outcome measures')}
         ${poStatCard('goal', 'Goals achieved', sm.goals_total ? `${sm.goals_met} / ${sm.goals_total}` : '—', sm.goals_total ? 'Based on recorded goal status' : 'No goals in the care plan', 'po-tab', 'Care-plan goals', 'Open care-plan goals')}
       </div>
+      ${poSessionVisualsPanel(p, plan, sm)}
       <div class="po-overview">
         ${poOverviewMeasures(sm)}
         ${poGoalsSummary(sm)}
@@ -15313,7 +15563,15 @@ function viewProgressOutcomes() {
         ${poNoObservationsNote(scoped)}
       </section>`;
   } else if (poTab === 'Trends') {
-    body = `<div class="po-trends-tab">${poTrendPanel(sm.measures, cat, false)}
+    const sessions = poPatientSessions(p, plan);
+    const assess = (s?.assessments || []).filter(a => a.patient === p.id).slice(-1)[0];
+    const basePain = assess?.pain_score ?? assess?.data?.pain_score ?? null;
+    body = `<div class="po-trends-tab">
+      <section class="card po-panel" style="margin-bottom:16px;" aria-label="Session Pain &amp; Recovery Trajectory">
+        <div class="po-panel-head"><h3>Session Pain &amp; Recovery Trajectory</h3><span class="po-field-hint">${sessions.length} session(s) recorded</span></div>
+        ${poSessionPainSvg(sessions, basePain)}
+      </section>
+      ${poTrendPanel(sm.measures, cat, false)}
       ${(() => { const t = poOrderedForDisplay(sm.measures).find(m => m.tracked_measure === poTrendTm) || poOrderedForDisplay(sm.measures)[0];
         return t && t.series.length ? `<details class="more-details po-data-table"><summary>Data table <span class="more-details__hint">${t.series.length} entr${t.series.length === 1 ? 'y' : 'ies'}</span></summary><div class="more-details__body">${poHistoryTable(t, false)}</div></details>` : ''; })()}</div>`;
   } else if (poTab === 'Care-plan goals') {
