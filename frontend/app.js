@@ -10641,30 +10641,23 @@ document.addEventListener('click', async e => {
       if (n) {
         const pt = patient(n.patient) || {};
         const nData = n.data || {};
-        modal(`Session Note: ${n.session_code || nData.session_id || 'SES-0001'}`, `
+        const thDisp = n.therapist ? staffName(n.therapist) : (nData.therapist ? staffName(nData.therapist) : staffName(n.author));
+        modal(`Session Note: ${esc(n.code || n.session_code || nData.session_id || 'SES-0001')}`, `
           <div style="font-size:13px;line-height:1.6;">
-            <p><b>Patient:</b> ${esc(pt.name || 'Patient')} (${pt.data?.patient_id || n.patient.slice(0, 4)})</p>
-            <p><b>Date & Time:</b> ${nData.date || (n.created_at || '').slice(0, 10)} • <b>Therapist:</b> ${esc(nData.therapist || staffName(n.author))}</p>
+            <p><b>Patient:</b> ${esc(pt.name || 'Patient')} (${esc(pt.code || pt.data?.patient_id || n.patient.slice(0, 6))})</p>
+            <p><b>Date & Time:</b> ${poFmtDate(n.date || nData.date || (n.created_at || '').slice(0, 10))} • <b>Therapist:</b> ${thDisp}</p>
             <p><b>Pain Score:</b> <span style="color:#e11d48;font-weight:700;">${n.pain_before !== undefined && n.pain_before !== null ? n.pain_before : (nData.pain_before ?? 0)}</span> → <span style="color:#059669;font-weight:700;">${n.pain_after !== undefined && n.pain_after !== null ? n.pain_after : (nData.pain_after ?? 0)}</span> / 10</p>
-            <p><b>Therapies:</b> ${esc(nData.therapies_done || 'None recorded')}</p>
-            <p><b>Exercises Done:</b> ${esc(nData.exercises_done || 'None recorded')}</p>
-            <p><b>Equipment Used:</b> ${esc(nData.equipment_used || 'None')}</p>
+            <p><b>Therapies:</b> ${esc(n.treatment || nData.therapies_done || 'None recorded')}</p>
+            <p><b>Exercises Done:</b> ${esc(n.exercises_done || nData.exercises_done || 'None recorded')}</p>
+            <p><b>Equipment Used:</b> ${esc(n.equipment_used || nData.equipment_used || 'None')}</p>
             <hr style="margin:12px 0;border:0;border-top:1px solid #e2e8f0;">
             <p><b>Clinical Progress Note:</b></p>
-            <p style="background:#f8fafc;padding:10px;border-radius:6px;border:1px solid #e2e8f0;">${esc(nData.progress_note || n.notes || 'No progress note recorded.')}</p>
-            <p><b>Next Session Plan:</b> ${esc(nData.next_plan || 'Continue care plan progression')}</p>
-            <p><b>Handover:</b> ${esc(nData.handover_note || 'None')}</p>
+            <p style="background:#f8fafc;padding:10px;border-radius:6px;border:1px solid #e2e8f0;">${esc(n.note || nData.progress_note || n.notes || 'No progress note recorded.')}</p>
+            <p><b>Next Session Plan:</b> ${esc(n.next_plan || nData.next_plan || 'Continue care plan progression')}</p>
+            <p><b>Handover:</b> ${esc(n.handover_note || nData.handover_note || 'None')}</p>
           </div>
         `, '', {}, 'Close', 'light');
       }
-    }
-    else if (a === 'ses-history-switch-patient') {
-      progressSelectedPatientId = b.value;
-      render();
-    }
-    else if (a === 'progress-switch-patient') {
-      progressSelectedPatientId = b.value;
-      render();
     }
     else if (a === 'set-progress-tab') {
       progressTab = v;
@@ -13784,6 +13777,16 @@ document.addEventListener('submit', async e => {
 });
 
 // Dynamic form change listeners
+document.addEventListener('change', e => {
+  const b = e.target.closest('[data-action]');
+  if (!b) return;
+  if (b.dataset.action === 'ses-history-switch-patient' || b.dataset.action === 'progress-switch-patient') {
+    progressSelectedPatientId = b.value;
+    selected = b.value;
+    render();
+  }
+});
+
 document.addEventListener('change', e => {
   if (e.target.id === 'ast-patient-picker') {
     astSelectedPatient = e.target.value;
@@ -17034,6 +17037,16 @@ document.addEventListener('input', e => {
   }
 });
 document.addEventListener('change', e => {
+  const b = e.target.closest('[data-action]');
+  if (!b) return;
+  if (b.dataset.action === 'ses-history-switch-patient' || b.dataset.action === 'progress-switch-patient') {
+    progressSelectedPatientId = b.value;
+    selected = b.value;
+    render();
+  }
+});
+
+document.addEventListener('change', e => {
   if (e.target.id === 'ast-filter-ep-sel') {
     astEpisodeFilter = e.target.value;
     render();
@@ -17053,6 +17066,16 @@ document.addEventListener('keydown', e => {
   }
 });
 
+
+document.addEventListener('change', e => {
+  const b = e.target.closest('[data-action]');
+  if (!b) return;
+  if (b.dataset.action === 'ses-history-switch-patient' || b.dataset.action === 'progress-switch-patient') {
+    progressSelectedPatientId = b.value;
+    selected = b.value;
+    render();
+  }
+});
 
 document.addEventListener('change', e => {
   if (e.target.id === 'role-switcher') {
@@ -17214,6 +17237,16 @@ document.addEventListener('input', e => {
 });
 
 document.addEventListener('change', e => {
+  const b = e.target.closest('[data-action]');
+  if (!b) return;
+  if (b.dataset.action === 'ses-history-switch-patient' || b.dataset.action === 'progress-switch-patient') {
+    progressSelectedPatientId = b.value;
+    selected = b.value;
+    render();
+  }
+});
+
+document.addEventListener('change', e => {
   if (e.target.id === 'ast-patient-picker') {
     astSelectedPatient = e.target.value;
     astSelectedId = null;
@@ -17296,6 +17329,16 @@ window.addEventListener('keydown', e => {
     e.preventDefault();
     const searchInp = document.getElementById('global-search-input');
     if (searchInp) { searchInp.focus(); searchInp.select(); }
+  }
+});
+
+document.addEventListener('change', e => {
+  const b = e.target.closest('[data-action]');
+  if (!b) return;
+  if (b.dataset.action === 'ses-history-switch-patient' || b.dataset.action === 'progress-switch-patient') {
+    progressSelectedPatientId = b.value;
+    selected = b.value;
+    render();
   }
 });
 
@@ -17845,6 +17888,16 @@ function astConsentFields(patientId, astType, isFinal) {
 }
 
 // Registration: the assessment slot fields appear only when staff tick "Book the initial assessment now".
+document.addEventListener('change', e => {
+  const b = e.target.closest('[data-action]');
+  if (!b) return;
+  if (b.dataset.action === 'ses-history-switch-patient' || b.dataset.action === 'progress-switch-patient') {
+    progressSelectedPatientId = b.value;
+    selected = b.value;
+    render();
+  }
+});
+
 document.addEventListener('change', e => {
   if (e.target?.id !== 'reg-book-assessment') return;
   const fields = document.getElementById('reg-assessment-fields');
