@@ -111,20 +111,34 @@ aside {
   text-align: center;
 }
 .brand-logo-img {
-  width: 120px;
-  max-width: 130px;
+  width: 132px;
+  max-width: 145px;
   height: auto;
   object-fit: contain;
   display: block;
   margin: 0 auto;
 }
-.brand-subtitle {
-  font-size: 11.5px;
-  color: #8CE0D1;
-  letter-spacing: 0.3px;
-  margin-top: 6px;
+.brand-tagline {
+  font-size: 11px;
+  color: #e2e8f0;
   font-weight: 500;
+  letter-spacing: 0.2px;
+  margin-top: 5px;
+  line-height: 1.3;
   text-align: center;
+  white-space: nowrap;
+}
+.brand-subtitle {
+  font-size: 13.5px;
+  color: #5eead4;
+  letter-spacing: 0.35px;
+  margin-top: 8px;
+  font-weight: 600;
+  text-align: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(94, 234, 212, 0.1);
+  border: 1px solid rgba(94, 234, 212, 0.25);
 }
 
 nav {

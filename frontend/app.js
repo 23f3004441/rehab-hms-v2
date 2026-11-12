@@ -853,7 +853,8 @@ function render() {
   $('#app').innerHTML = `
     <aside>
       <div class="brand-hospai">
-        <img src="/assets/logo-transparent.png?v=1.2.19" alt="HospAI" class="brand-logo-img">
+        <img src="/assets/logo-transparent.png?v=1.2.20" alt="HospAI" class="brand-logo-img">
+        <div class="brand-tagline">AI-Driven Healthcare Optimization</div>
         <div class="brand-subtitle">Physiotherapy &amp; Rehab</div>
       </div>
       <nav aria-label="Main navigation">
