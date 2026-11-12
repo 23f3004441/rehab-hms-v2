@@ -3531,7 +3531,7 @@ function getDefaultRegDraft() {
     use_caregiver_as_emergency: true,
     emergency_contact: '',
     emergency_phone: '',
-    referral_source: '',
+    referral_source: 'Self / Walk-in',
     referring_doctor: '',
     referral_center: '',
     care_setting: 'Outpatient',
@@ -3556,7 +3556,7 @@ function getDefaultRegDraft() {
     assessment_therapist: '',
     assessment_room: '',
     documents: [],
-    privacy_consent: false,
+    privacy_consent: true,
     signature_image: '',
     signature_file: null,
     photo: '',
@@ -3595,7 +3595,7 @@ function getRegValidationState(d) {
     if (!hasCaregiverPhone) missing.push('Caregiver Contact (required for age < 18)');
     sec2CaregiverValid = hasCaregiverName && hasCaregiverRel && hasCaregiverPhone;
   }
-  const hasRefSource = !!d.referral_source;
+  const hasRefSource = !!(d.referral_source || 'Self / Walk-in');
   if (!hasRefSource) missing.push('Referral Source');
   const sec2Valid = sec2CaregiverValid && hasRefSource;
 
@@ -4830,11 +4830,10 @@ function viewNewRegistration() {
               <!-- Referral Source & Doctor -->
               <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:14px;">
                 <div>
-                  <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Referral Source *</label>
-                  <select id="reg-referral-source" name="referral_source" required style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
-                    <option value="" ${!d.referral_source ? 'selected' : ''}>-- Select Referral Source --</option>
+                  <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Referral Source</label>
+                  <select id="reg-referral-source" name="referral_source" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
+                    <option value="Self / Walk-in" ${(!d.referral_source || d.referral_source === 'Self / Walk-in') ? 'selected' : ''}>Self / Walk-in</option>
                     <option value="Doctor referral" ${d.referral_source === 'Doctor referral' ? 'selected' : ''}>Doctor referral</option>
-                    <option value="Self / Walk-in" ${d.referral_source === 'Self / Walk-in' ? 'selected' : ''}>Self / Walk-in</option>
                     <option value="Online" ${d.referral_source === 'Online' ? 'selected' : ''}>Online / Website</option>
                     <option value="Hospital Discharge" ${d.referral_source === 'Hospital Discharge' ? 'selected' : ''}>Hospital Discharge</option>
                     <option value="Other" ${d.referral_source === 'Other' ? 'selected' : ''}>Other / Friend</option>
@@ -5085,11 +5084,8 @@ function viewNewRegistration() {
             </button>
           </div>
           <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
-            <button type="button" class="primary" data-action="reg-submit-patient" data-book="false" style="font-size:13px;padding:9px 20px;font-weight:600;">
+            <button type="button" class="primary" data-action="reg-submit-patient" style="font-size:14px;padding:10px 28px;font-weight:700;background:#168F88;color:#FFFFFF;border-radius:8px;border:none;cursor:pointer;box-shadow:0 2px 8px rgba(22,143,136,0.35);">
               Register Patient
-            </button>
-            <button type="button" class="primary" data-action="reg-submit-patient" data-book="true" style="font-size:13px;padding:9px 20px;font-weight:600;background:#0f766e;">
-              Register & Book Assessment →
             </button>
           </div>
         </div>
@@ -11349,7 +11345,6 @@ document.addEventListener('click', async e => {
     }
     else if (a === 'reg-submit-patient') {
       syncRegDraftFromDOM();
-      const isBooking = b.dataset.book === 'true';
 
       const regForm = document.getElementById('single-page-reg-form');
       if (regForm && !regForm.reportValidity()) return;
@@ -11363,25 +11358,17 @@ document.addEventListener('click', async e => {
         return;
       }
 
-      // "Register & Book Assessment" books in the same step, so staff must pick the slot here.
-      if (isBooking && !regDraft.book_assessment) {
-        regDraft.book_assessment = true;
-        const cb = document.getElementById('reg-book-assessment');
-        if (cb) cb.checked = true;
-        const fields = document.getElementById('reg-assessment-fields');
-        if (fields) fields.style.display = 'grid';
-      }
-      if (regDraft.book_assessment) {
-        const need = [['assessment_date', 'reg-asmt-date', 'date'], ['assessment_time', 'reg-asmt-time', 'time'],
-                      ['assessment_therapist', 'reg-asmt-therapist', 'physiotherapist'], ['assessment_room', 'reg-asmt-room', 'room']]
-          .filter(([k]) => !String(regDraft[k] || '').trim());
-        if (need.length) {
-          toast('To book the initial assessment, select the ' + need.map(n => n[2]).join(', ') + '.', 'error');
-          const el = document.getElementById(need[0][1]);
-          if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus(); }
-          return;
-        }
-      }
+      // Assessment booking is optional: only book alongside registration if user completed all 4 slot fields.
+      // If left unfilled or unticked, patient registers cleanly without blocking.
+      const hasAllSlotDetails = !!(
+        regDraft.assessment_date &&
+        regDraft.assessment_time &&
+        regDraft.assessment_therapist &&
+        regDraft.assessment_room
+      );
+      const willBookAssessment = Boolean(regDraft.book_assessment && hasAllSlotDetails);
+
+      if (!regDraft.referral_source) regDraft.referral_source = 'Self / Walk-in';
 
       const val = getRegValidationState(regDraft);
       if (!val.isSubmittable) {
@@ -11402,6 +11389,7 @@ document.addEventListener('click', async e => {
 
       const payload = {
         ...regDraft,
+        referral_source: regDraft.referral_source || 'Self / Walk-in',
         care_setting: regDraft.care_setting || 'Outpatient',
         priority: regDraft.priority || 'Routine',
         mobility_aid: regDraft.mobility_aid || 'None',
@@ -11414,11 +11402,11 @@ document.addEventListener('click', async e => {
         age: parseInt(regDraft.age, 10) || 0,
         registration_fee: parseFloat(regDraft.registration_fee) || 0,
         confirm_duplicate: dupOverride,
-        book_assessment: regDraft.book_assessment === true,
-        assessment_date: regDraft.book_assessment === true ? (regDraft.assessment_date || null) : null,
-        assessment_time: regDraft.book_assessment === true ? (regDraft.assessment_time || '') : '',
-        assessment_therapist: regDraft.book_assessment === true ? (regDraft.assessment_therapist || '') : '',
-        assessment_room: regDraft.book_assessment === true ? (regDraft.assessment_room || '') : ''
+        book_assessment: willBookAssessment,
+        assessment_date: willBookAssessment ? (regDraft.assessment_date || null) : null,
+        assessment_time: willBookAssessment ? (regDraft.assessment_time || '') : '',
+        assessment_therapist: willBookAssessment ? (regDraft.assessment_therapist || '') : '',
+        assessment_room: willBookAssessment ? (regDraft.assessment_room || '') : ''
       };
       delete payload.whatsapp_opt_in;   // WhatsApp permission is never recorded at registration
       // preferred_time is a part of day (Morning / Afternoon / Evening); a clock time such as
