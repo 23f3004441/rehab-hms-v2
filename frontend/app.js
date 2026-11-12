@@ -21,7 +21,7 @@ let s = null, user = null, csrf = '', page = 'Dashboard', selected = '', search 
   astSearchQuery = '', astEpisodeFilter = 'All', astStatusFilter = 'All', astClinicianFilter = 'All',
   astSelectedTemplate = 'Musculoskeletal', astReviewComments = '', astIsSigned = false,
   openNavGroups = {},
-  usersRolesTab = 'users', selectedRoleConfigId = 'therapist', userSearch = '', localRoleDraft = null, userMenuOpen = false, userRoleFilter = 'All', schedView = 'daily',
+  usersRolesTab = 'users', selectedRoleConfigId = 'therapist', userSearch = '', localRoleDraft = null, isCreatingRole = false, newRoleDraft = null, userMenuOpen = false, userRoleFilter = 'All', schedView = 'daily',
   enquiryStageFilter = 'All', regStep = 1, dirQuickFilter = 'All', dirTherapistFilter = 'All', dirMoreFiltersOpen = false,
   dirPageSize = 10, dirPageNum = 1, profileSubTab = 'Overview', enquiryDraft = null, regDraft = {}, regDraftSavedTime = null, regSuccessPatient = null, bookDefaults = null, waDialog = null, selectedSuccessSlot = '10:00', successAssessmentBooked = false, dupOverride = false, dupSearchQuery = '', activeRegSection = '', regExtractedSummary = '', isExtractingDoc = false, pendingExtractionReview = null,
   liveQueueTab = 'All', carePlanFilter = 'All', therapySessionFilter = 'All',
@@ -450,35 +450,112 @@ function loginScreen(message = '') {
   s = null;
   user = null;
   csrf = '';
-  $('#dialog').close();
+  try { $('#dialog').close(); } catch (_) {}
   $('#dialog').innerHTML = '';
   $('#print').innerHTML = '';
+
+  const cleanMsg = (message && !message.includes('is not defined') && message !== 'Please sign in.') ? message : '';
+
   $('#app').innerHTML = `
     <div class="login-shell">
       <div class="login-brand">
         <div class="login-logo-card">
-          <img src="/assets/logo-dark.png" alt="HospAI Logo" class="login-logo-img">
+          <img src="/assets/logo-horizontal.png" alt="HospAI Logo" class="login-logo-img" onerror="this.src='/assets/logo-dark.png'">
         </div>
-        <br>
-        <span class="eyebrow" style="color:#2dd4bf;font-weight:700;letter-spacing:1px">HOSPAI · HEALTHCARE WORKSPACE</span>
-        <p class="login-sub">Connected care · One patient record.<br>Sign in to your centre workspace.</p>
-      </div>
-      <form id="login-form" class="card">
-        <h2>Staff sign in</h2>
-        <p>Use your individual credentials assigned by centre administration.</p>
-        <label>Username<input name="username" autocomplete="username" required></label>
-        <label>
-          Password
-          <div class="pw-toggle-wrap" style="position:relative;margin-top:4px;">
-            <input id="login-password-inp" name="password" type="password" autocomplete="current-password" required>
-            <button type="button" class="pw-toggle-btn" data-action="toggle-pw-visibility" data-target="login-password-inp" title="Show/Hide Password">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-            </button>
+        <div style="display:inline-flex;align-items:center;gap:8px;padding:4px 12px;background:rgba(45,212,191,0.12);border:1px solid rgba(45,212,191,0.25);border-radius:20px;margin-bottom:16px;">
+          <span style="width:7px;height:7px;border-radius:50%;background:#2dd4bf;display:inline-block;"></span>
+          <span style="font-size:11px;font-weight:700;letter-spacing:1px;color:#2dd4bf;text-transform:uppercase;">Clinical OS • Rehab Edition</span>
+        </div>
+        <h1 class="login-title">HospAI Physiotherapy & Rehabilitation</h1>
+        <p class="login-sub">
+          Enterprise clinical operations, patient intake, objective assessment scoring, multi-session care planning, and unified patient ledgers.
+        </p>
+
+        <div class="login-features">
+          <div class="login-feature-item">
+            <div class="login-feature-icon">📋</div>
+            <div><strong>One Patient Record:</strong> Intake, ROM evaluation, SOAP notes & digital ID card.</div>
           </div>
-        </label>
-        <p id="login-error" role="alert" style="color:#ef4444">${esc(message)}</p>
-        <button class="primary" type="submit" style="width:100%;padding:11px;font-size:14px">Sign in</button>
-      </form>
+          <div class="login-feature-item">
+            <div class="login-feature-icon">🩺</div>
+            <div><strong>Clinical Governance:</strong> Objective assessment sign-offs, doctor approvals & care protocols.</div>
+          </div>
+          <div class="login-feature-item">
+            <div class="login-feature-icon">💬</div>
+            <div><strong>Instant Patient Messaging:</strong> Direct WhatsApp appointment confirmations & receipts.</div>
+          </div>
+        </div>
+
+        <div style="font-size:11.5px;color:#64748b;display:flex;align-items:center;gap:6px;margin-top:20px;">
+          <span>🔒</span>
+          <span>Role-Based Access Control • Full Audit Trail • Enterprise Security</span>
+        </div>
+      </div>
+
+      <div class="login-card-wrap">
+        <form id="login-form" class="card">
+          <div style="margin-bottom:20px;">
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+              <div style="width:34px;height:34px;border-radius:8px;background:#e6fffa;color:#0f766e;display:flex;align-items:center;justify-content:center;font-size:18px;">
+                🔐
+              </div>
+              <div>
+                <h2 style="margin:0;font-size:19px;color:#0f172a;font-weight:700;">Staff Portal Sign In</h2>
+              </div>
+            </div>
+            <p style="margin:0;font-size:13px;color:#64748b;">Enter your credentials assigned by centre administration.</p>
+          </div>
+
+          ${cleanMsg ? `
+            <div id="login-error-box" style="background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;padding:10px 14px;border-radius:8px;font-size:12.5px;margin-bottom:16px;display:flex;align-items:center;gap:8px;">
+              <span>⚠️</span>
+              <span id="login-error">${esc(cleanMsg)}</span>
+            </div>
+          ` : `
+            <div id="login-error-box" style="display:none;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;padding:10px 14px;border-radius:8px;font-size:12.5px;margin-bottom:16px;">
+              <span id="login-error"></span>
+            </div>
+          `}
+
+          <label>
+            Username
+            <input id="login-username-inp" name="username" type="text" autocomplete="username" placeholder="e.g. admin or therapist" required>
+          </label>
+
+          <label>
+            Password
+            <div class="pw-toggle-wrap">
+              <input id="login-password-inp" name="password" type="password" autocomplete="current-password" placeholder="Enter password" style="padding-right:38px;" required>
+              <button type="button" class="pw-toggle-btn" data-action="toggle-pw-visibility" data-target="login-password-inp" title="Show/Hide Password">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </label>
+
+          <button class="primary" type="submit" style="margin-top:14px;">Sign in to Workspace</button>
+
+          <!-- Quick Fill Demo Accounts -->
+          <div style="margin-top:22px;padding-top:16px;border-top:1px solid #f1f5f9;">
+            <div style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:0.8px;margin-bottom:10px;text-align:center;">
+              Quick Demo Login (Click to Fill)
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:8px;">
+              <button type="button" class="demo-chip-btn" data-action="fill-demo-login" data-user="admin" data-pw="admin123" title="Full System Administrator">
+                👑 <span>Admin</span>
+              </button>
+              <button type="button" class="demo-chip-btn" data-action="fill-demo-login" data-user="therapist" data-pw="admin123" title="Senior Physiotherapist">
+                🏃 <span>Physiotherapist</span>
+              </button>
+              <button type="button" class="demo-chip-btn" data-action="fill-demo-login" data-user="clinical_lead" data-pw="admin123" title="Dr. Ayesha Clinical Lead">
+                🩺 <span>Clinical Lead</span>
+              </button>
+              <button type="button" class="demo-chip-btn" data-action="fill-demo-login" data-user="reception" data-pw="admin123" title="Front Desk Reception">
+                📋 <span>Reception</span>
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
     </div>`;
 }
 
@@ -12769,6 +12846,16 @@ document.addEventListener('click', async e => {
           ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`
           : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
       }
+    }
+    else if (a === 'fill-demo-login') {
+      const uInp = document.getElementById('login-username-inp');
+      const pInp = document.getElementById('login-password-inp');
+      const errBox = document.getElementById('login-error-box');
+      if (uInp) uInp.value = target.closest('[data-user]')?.dataset?.user || '';
+      if (pInp) pInp.value = target.closest('[data-pw]')?.dataset?.pw || '';
+      if (errBox) errBox.style.display = 'none';
+      const submitBtn = document.querySelector('#login-form button[type="submit"]');
+      if (submitBtn) submitBtn.focus();
     }
     else if (a === 'nursing-obs') {
       const ptId = v || selected;
