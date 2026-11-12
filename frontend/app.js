@@ -457,104 +457,67 @@ function loginScreen(message = '') {
   const cleanMsg = (message && !message.includes('is not defined') && message !== 'Please sign in.') ? message : '';
 
   $('#app').innerHTML = `
-    <div class="login-shell">
-      <div class="login-brand">
-        <div class="login-logo-card">
-          <img src="/assets/logo-horizontal.png" alt="HospAI Logo" class="login-logo-img" onerror="this.src='/assets/logo-dark.png'">
-        </div>
-        <div style="display:inline-flex;align-items:center;gap:8px;padding:4px 12px;background:rgba(45,212,191,0.12);border:1px solid rgba(45,212,191,0.25);border-radius:20px;margin-bottom:16px;">
-          <span style="width:7px;height:7px;border-radius:50%;background:#2dd4bf;display:inline-block;"></span>
-          <span style="font-size:11px;font-weight:700;letter-spacing:1px;color:#2dd4bf;text-transform:uppercase;">Clinical OS • Rehab Edition</span>
-        </div>
-        <h1 class="login-title">HospAI Physiotherapy & Rehabilitation</h1>
-        <p class="login-sub">
-          Enterprise clinical operations, patient intake, objective assessment scoring, multi-session care planning, and unified patient ledgers.
-        </p>
-
-        <div class="login-features">
-          <div class="login-feature-item">
-            <div class="login-feature-icon">📋</div>
-            <div><strong>One Patient Record:</strong> Intake, ROM evaluation, SOAP notes & digital ID card.</div>
+    <div class="login-split-page">
+      <div class="login-left-section">
+        <div class="login-brand-wrapper">
+          <img src="/assets/logo-horizontal-transparent.png" alt="HospAI • Ai Driven Healthcare Optimization" class="login-brand-logo" onerror="this.src='/assets/logo.png'">
+          <div class="login-brand-divider">
+            <span class="login-divider-line login-divider-line-left"></span>
+            <span class="login-runner-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="#142D52">
+                <path d="M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3c1.3 1.5 3.3 2.5 5.5 2.5v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7z"/>
+              </svg>
+            </span>
+            <span class="login-divider-line login-divider-line-right"></span>
           </div>
-          <div class="login-feature-item">
-            <div class="login-feature-icon">🩺</div>
-            <div><strong>Clinical Governance:</strong> Objective assessment sign-offs, doctor approvals & care protocols.</div>
-          </div>
-          <div class="login-feature-item">
-            <div class="login-feature-icon">💬</div>
-            <div><strong>Instant Patient Messaging:</strong> Direct WhatsApp appointment confirmations & receipts.</div>
-          </div>
-        </div>
-
-        <div style="font-size:11.5px;color:#64748b;display:flex;align-items:center;gap:6px;margin-top:20px;">
-          <span>🔒</span>
-          <span>Role-Based Access Control • Full Audit Trail • Enterprise Security</span>
+          <div class="login-brand-sub">PHYSIOTHERAPY &amp; REHABILITATION</div>
         </div>
       </div>
-
-      <div class="login-card-wrap">
-        <form id="login-form" class="card">
-          <div style="margin-bottom:20px;">
-            <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
-              <div style="width:34px;height:34px;border-radius:8px;background:#e6fffa;color:#0f766e;display:flex;align-items:center;justify-content:center;font-size:18px;">
-                🔐
-              </div>
-              <div>
-                <h2 style="margin:0;font-size:19px;color:#0f172a;font-weight:700;">Staff Portal Sign In</h2>
-              </div>
+      <div class="login-right-section">
+        <div class="login-card-container">
+          <form id="login-form" class="login-card" novalidate>
+            <div class="login-lock-badge" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#142D52" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="11" width="16" height="11" rx="2.5" ry="2.5"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                <circle cx="12" cy="16.5" r="1.3" fill="#142D52"></circle>
+              </svg>
             </div>
-            <p style="margin:0;font-size:13px;color:#64748b;">Enter your credentials assigned by centre administration.</p>
-          </div>
-
-          ${cleanMsg ? `
-            <div id="login-error-box" style="background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;padding:10px 14px;border-radius:8px;font-size:12.5px;margin-bottom:16px;display:flex;align-items:center;gap:8px;">
-              <span>⚠️</span>
+            <h1 class="login-card-title">Login</h1>
+            <div id="login-error-box" class="login-error-alert" style="${cleanMsg ? 'display:flex;' : 'display:none;'}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#DC2626" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
               <span id="login-error">${esc(cleanMsg)}</span>
             </div>
-          ` : `
-            <div id="login-error-box" style="display:none;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;padding:10px 14px;border-radius:8px;font-size:12.5px;margin-bottom:16px;">
-              <span id="login-error"></span>
+            <div class="login-field">
+              <span class="login-field-icon" aria-hidden="true">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                  <circle cx="12" cy="7" r="4"></circle>
+                </svg>
+              </span>
+              <input id="login-username-inp" name="username" type="text" autocomplete="username" placeholder="Username" required autofocus>
             </div>
-          `}
-
-          <label>
-            Username
-            <input id="login-username-inp" name="username" type="text" autocomplete="username" placeholder="e.g. admin or therapist" required>
-          </label>
-
-          <label>
-            Password
-            <div class="pw-toggle-wrap">
-              <input id="login-password-inp" name="password" type="password" autocomplete="current-password" placeholder="Enter password" style="padding-right:38px;" required>
-              <button type="button" class="pw-toggle-btn" data-action="toggle-pw-visibility" data-target="login-password-inp" title="Show/Hide Password">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-              </button>
-            </div>
-          </label>
-
-          <button class="primary" type="submit" style="margin-top:14px;">Sign in to Workspace</button>
-
-          <!-- Quick Fill Demo Accounts -->
-          <div style="margin-top:22px;padding-top:16px;border-top:1px solid #f1f5f9;">
-            <div style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:0.8px;margin-bottom:10px;text-align:center;">
-              Quick Demo Login (Click to Fill)
-            </div>
-            <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:8px;">
-              <button type="button" class="demo-chip-btn" data-action="fill-demo-login" data-user="admin" data-pw="admin123" title="Full System Administrator">
-                👑 <span>Admin</span>
-              </button>
-              <button type="button" class="demo-chip-btn" data-action="fill-demo-login" data-user="therapist" data-pw="admin123" title="Senior Physiotherapist">
-                🏃 <span>Physiotherapist</span>
-              </button>
-              <button type="button" class="demo-chip-btn" data-action="fill-demo-login" data-user="clinical_lead" data-pw="admin123" title="Dr. Ayesha Clinical Lead">
-                🩺 <span>Clinical Lead</span>
-              </button>
-              <button type="button" class="demo-chip-btn" data-action="fill-demo-login" data-user="reception" data-pw="admin123" title="Front Desk Reception">
-                📋 <span>Reception</span>
+            <div class="login-field">
+              <span class="login-field-icon" aria-hidden="true">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                </svg>
+              </span>
+              <input id="login-password-inp" name="password" type="password" autocomplete="current-password" placeholder="Password" required>
+              <button type="button" class="login-pw-toggle" data-action="toggle-pw-visibility" data-target="login-password-inp" aria-label="Toggle password visibility" title="Show/Hide Password">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
               </button>
             </div>
-          </div>
-        </form>
+            <button class="login-btn-primary" type="submit">
+              <span>Login</span>
+              <span class="login-btn-arrow">&rarr;</span>
+            </button>
+          </form>
+        </div>
       </div>
     </div>`;
 }
@@ -13280,8 +13243,15 @@ document.addEventListener('submit', async e => {
 
   if (e.target.id === 'login-form') {
     e.preventDefault();
-    const button = e.target.querySelector('button');
-    button.disabled = true;
+    const button = e.target.querySelector('button[type="submit"]') || e.target.querySelector('button');
+    const errBox = $('#login-error-box');
+    const errText = $('#login-error');
+    if (errBox) errBox.style.display = 'none';
+
+    if (button) {
+      button.disabled = true;
+      button.innerHTML = `<span>Signing in...</span>`;
+    }
     try {
       const auth = await api('/auth/login', {
         method: 'POST',
@@ -13292,10 +13262,13 @@ document.addEventListener('submit', async e => {
       page = getLandingPageForRole(user?.role);
       await refresh();
     } catch (err) {
-      const el = $('#login-error');
-      if (el) el.textContent = err.message;
+      if (errBox) errBox.style.display = 'flex';
+      if (errText) errText.textContent = err.message || 'Invalid username or password.';
     } finally {
-      button.disabled = false;
+      if (button) {
+        button.disabled = false;
+        button.innerHTML = `<span>Login</span><span class="login-btn-arrow">&rarr;</span>`;
+      }
     }
     return;
   }
