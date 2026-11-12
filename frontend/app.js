@@ -10348,8 +10348,9 @@ document.addEventListener('click', async e => {
 
     
     // --- THERAPY SESSIONS ACTIONS ---
-    else if (a === 'select-today-session') {
-      todaySessionPatientId = b.dataset.patient;
+    else if (a === 'select-today-session' || a === 'select-today-session-dropdown') {
+      syncSessionDraftFromDOM();
+      todaySessionPatientId = b.dataset.patient || b.value;
       sessionDraft = null;
       render();
     }
@@ -10374,7 +10375,34 @@ document.addEventListener('click', async e => {
       const el = document.getElementById('session-timer-display');
       if (el) el.textContent = formatTimer(0);
     }
+    else if (a === 'ses-min-adj') {
+      const th = b.dataset.therapy;
+      const delta = parseInt(b.dataset.delta) || 5;
+      const inp = document.querySelector(`.ses-therapy-min[data-therapy="${CSS.escape(th)}"]`);
+      if (inp) {
+        let cur = parseInt(inp.value) || 15;
+        cur = Math.max(5, Math.min(120, cur + delta));
+        inp.value = cur;
+        inp.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+    else if (a === 'ses-quick-chip') {
+      const targetId = b.dataset.target;
+      const chipText = b.dataset.text;
+      const el = document.getElementById(targetId);
+      if (el && chipText) {
+        const cur = el.value.trim();
+        if (!cur) {
+          el.value = chipText;
+        } else if (!cur.includes(chipText)) {
+          el.value = cur + (cur.endsWith('.') || cur.endsWith(',') ? ' ' : '. ') + chipText;
+        }
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.focus();
+      }
+    }
     else if (a === 'ses-equipment-toggle') {
+      syncSessionDraftFromDOM();
       if (!sessionDraft) sessionDraft = {};
       if (!sessionDraft.equipment_used) sessionDraft.equipment_used = [];
       const eq = b.dataset.equipment;
@@ -10384,9 +10412,11 @@ document.addEventListener('click', async e => {
       render();
     }
     else if (a === 'ses-save-draft') {
+      syncSessionDraftFromDOM();
       toast('Session draft note saved successfully.');
     }
     else if (a === 'ses-complete-only' || a === 'ses-complete-bill') {
+      syncSessionDraftFromDOM();
       b.disabled = true;
       try {
         const apptId = b.dataset.appt;
@@ -10396,22 +10426,27 @@ document.addEventListener('click', async e => {
         // Collect therapies checked
         const therapiesChecked = Array.from(document.querySelectorAll('.ses-therapy-check:checked')).map(cb => cb.dataset.therapy);
         const exercisesChecked = Array.from(document.querySelectorAll('.ses-exercise-check:checked')).map(cb => cb.dataset.exercise);
-        const pBefore = parseInt($('#ses-pain-before')?.value) || sessionDraft?.pain_before || 4;
-        const pAfter = parseInt($('#ses-pain-after')?.value) || sessionDraft?.pain_after || 2;
-        const progNote = $('#ses-progress-note')?.value || sessionDraft?.progress_note || 'Session completed per care plan protocol.';
-        const nextPlan = $('#ses-next-plan')?.value || sessionDraft?.next_plan || '';
-        const handover = $('#ses-handover')?.value || sessionDraft?.handover_note || '';
+        
+        const rawPB = $('#ses-pain-before')?.value;
+        const rawPA = $('#ses-pain-after')?.value;
+        const pBefore = rawPB !== undefined && rawPB !== '' ? parseInt(rawPB) : (sessionDraft?.pain_before ?? 0);
+        const pAfter = rawPA !== undefined && rawPA !== '' ? parseInt(rawPA) : (sessionDraft?.pain_after ?? 0);
+        
+        const progNote = $('#ses-progress-note')?.value?.trim() || sessionDraft?.progress_note?.trim() || 'Session completed per care plan protocol.';
+        const nextPlan = $('#ses-next-plan')?.value?.trim() || sessionDraft?.next_plan?.trim() || 'Continue scheduled care plan cadence.';
+        const handover = $('#ses-handover')?.value?.trim() || sessionDraft?.handover_note?.trim() || '';
         const eqStr = (sessionDraft?.equipment_used || []).join(', ');
+        const finalFee = parseInt($('#ses-fee-input')?.value) || sessionDraft?.fee || 750;
 
         const payload = {
           appointment: apptId,
           patient: patientId,
-          subjective: $('#ses-patient-report')?.value || 'Patient attended therapy session',
-          objective: `Pain Before: ${pBefore}/10, Pain After: ${pAfter}/10, Exercises: ${exercisesChecked.join(', ')}`,
+          subjective: $('#ses-patient-report')?.value?.trim() || 'Patient attended therapy session without complaints',
+          objective: `Pain Before: ${pBefore}/10, Pain After: ${pAfter}/10, Exercises: ${exercisesChecked.join(', ') || 'None'}`,
           treatment: therapiesChecked.join(', ') || 'Physical therapy modalities',
           response: progNote,
-          next: nextPlan || 'Continue care plan cadence',
-          fee: willBill ? (sessionDraft?.fee || 750) * 100 : 0,
+          next: nextPlan,
+          fee: willBill ? finalFee * 100 : 0,
           pain_before: pBefore,
           pain_after: pAfter,
           therapies_done: therapiesChecked.join(', '),
@@ -10431,7 +10466,8 @@ document.addEventListener('click', async e => {
           toast('Routine sent to patient via WhatsApp!');
         }
 
-        toast(willBill ? 'Session completed, billed, stock deducted, and progress updated!' : 'Session completed and notes saved!');
+        toast(willBill ? `Session completed, billed (₹${finalFee}), stock deducted, and progress updated!` : 'Session completed and notes saved!');
+        sessionDraft = null;
         page = 'Session Notes';
         await refresh();
       } catch (err) {
@@ -10441,16 +10477,29 @@ document.addEventListener('click', async e => {
       }
     }
     else if (a === 'send-home-routine') {
-      modal('Home Exercise Routine WhatsApp Preview', `
-        <div style="background:#f0fdf4;border:1px solid #bbf7d0;padding:16px;border-radius:8px;font-family:sans-serif;font-size:13px;line-height:1.6;color:#166534;">
-          <p><b>Dear Patient,</b></p>
-          <p>Here is your prescribed home exercise routine from today's therapy session at <b>Restore Physiotherapy</b>:</p>
-          <ul style="margin:8px 0 12px 20px;">
-            <li><b>McKenzie Lumbar Extension</b>: 3 sets × 10 reps (Lie prone, press chest up, hold 3s)</li>
-            <li><b>Supine Core Bridging</b>: 3 sets × 12 reps (Lift hips, engage deep core, hold 5s)</li>
-          </ul>
-          <p>⚠️ <i>Stop immediately if sharp or radiating pain occurs. Maintain comfortable breathing.</i></p>
-          <p>Next appointment scheduled for <b>Wednesday 10:00 AM</b>.</p>
+      syncSessionDraftFromDOM();
+      const ptId = todaySessionPatientId || curAppt?.patient || (selected ? selected : null);
+      const pt = patient(ptId) || (s?.patients && s.patients[0]) || {};
+      const ptData = pt.data || {};
+      const ptPhone = (pt.phone || ptData.phone || ptData.mobile || '').replace(/\D/g, '');
+      const exDone = (sessionDraft?.exercises && sessionDraft.exercises.length)
+        ? sessionDraft.exercises
+        : ['Prescribed Active Range of Motion', 'Core Stabilization Breathing'];
+      
+      const exListText = exDone.map(ex => `• *${ex}*: 3 sets × 10 reps (maintain comfortable breathing, stop if pain increases)`).join('\n');
+      const waMsg = `Hello ${pt.name || 'Patient'},\n\nHere is your prescribed Home Exercise Routine from today's therapy session at *Restore Physiotherapy & Rehab*:\n\n${exListText}\n\n*Key Instructions:*\n✓ Perform 1-2 times daily.\n✓ Stop immediately if sharp or radiating pain occurs.\n✓ Maintain gentle breathing during holds.\n\nNext appointment scheduled soon. Feel free to contact us with any questions!\n\nWarm regards,\n*Restore Physiotherapy Team*`;
+      
+      const waUrl = ptPhone ? `https://wa.me/${ptPhone}?text=${encodeURIComponent(waMsg)}` : `https://wa.me/?text=${encodeURIComponent(waMsg)}`;
+
+      modal('Prescribed Home Routine — WhatsApp Message', `
+        <div style="font-size:13px;line-height:1.6;">
+          <div style="background:#f0fdf4;border:1px solid #bbf7d0;padding:16px;border-radius:8px;color:#166534;margin-bottom:14px;white-space:pre-wrap;font-family:sans-serif;">${esc(waMsg)}</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <span style="font-size:12px;color:#64748b;">Recipient: <b>${esc(pt.name || 'Patient')}</b> (${ptPhone || 'No phone recorded'})</span>
+            <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn primary" style="background:#16a34a;border-color:#16a34a;color:#fff;text-decoration:none;padding:8px 16px;border-radius:6px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
+              ${WA_ICON} Open in WhatsApp
+            </a>
+          </div>
         </div>
       `, '', {}, 'Close Preview', 'light');
     }
@@ -10478,15 +10527,15 @@ document.addEventListener('click', async e => {
           <div style="font-size:13px;line-height:1.6;">
             <p><b>Patient:</b> ${esc(pt.name || 'Patient')} (${pt.data?.patient_id || n.patient.slice(0, 4)})</p>
             <p><b>Date & Time:</b> ${nData.date || (n.created_at || '').slice(0, 10)} • <b>Therapist:</b> ${esc(nData.therapist || staffName(n.author))}</p>
-            <p><b>Pain Score:</b> <span style="color:#e11d48;font-weight:700;">${n.pain_before || 5}</span> → <span style="color:#059669;font-weight:700;">${n.pain_after || 2}</span> / 10</p>
-            <p><b>Therapies:</b> ${esc(nData.therapies_done || 'Manual Therapy, Core Stabilization')}</p>
-            <p><b>Exercises Done:</b> ${esc(nData.exercises_done || 'McKenzie Extension, Bridging')}</p>
-            <p><b>Equipment Used:</b> ${esc(nData.equipment_used || 'Ultrasound, Resistance Bands')}</p>
+            <p><b>Pain Score:</b> <span style="color:#e11d48;font-weight:700;">${n.pain_before !== undefined && n.pain_before !== null ? n.pain_before : (nData.pain_before ?? 0)}</span> → <span style="color:#059669;font-weight:700;">${n.pain_after !== undefined && n.pain_after !== null ? n.pain_after : (nData.pain_after ?? 0)}</span> / 10</p>
+            <p><b>Therapies:</b> ${esc(nData.therapies_done || 'None recorded')}</p>
+            <p><b>Exercises Done:</b> ${esc(nData.exercises_done || 'None recorded')}</p>
+            <p><b>Equipment Used:</b> ${esc(nData.equipment_used || 'None')}</p>
             <hr style="margin:12px 0;border:0;border-top:1px solid #e2e8f0;">
             <p><b>Clinical Progress Note:</b></p>
-            <p style="background:#f8fafc;padding:10px;border-radius:6px;border:1px solid #e2e8f0;">${esc(nData.progress_note || n.notes || 'Tolerated session well with marked reduction in pain.')}</p>
-            <p><b>Next Session Plan:</b> ${esc(nData.next_plan || 'Advance core loading')}</p>
-            <p><b>Handover:</b> ${esc(nData.handover_note || 'Home routine prescribed')}</p>
+            <p style="background:#f8fafc;padding:10px;border-radius:6px;border:1px solid #e2e8f0;">${esc(nData.progress_note || n.notes || 'No progress note recorded.')}</p>
+            <p><b>Next Session Plan:</b> ${esc(nData.next_plan || 'Continue care plan progression')}</p>
+            <p><b>Handover:</b> ${esc(nData.handover_note || 'None')}</p>
           </div>
         `, '', {}, 'Close', 'light');
       }
@@ -13752,6 +13801,90 @@ const DEFAULT_EXERCISES = [
   { id: 'ex-0006', name: 'Standing Eccentric Calf Raises', body_area: 'Ankle & Calf', instructions: 'Stand on edge of step with heels hanging off. Push up onto toes, slowly lower heels over 4 seconds.', media_url: '', default_sets: 3, default_reps: '15 reps' }
 ];
 
+const THERAPY_MODALITIES = [
+  { name: 'Manual Therapy & Joint Mobilization', category: 'Manual Therapy (Grade I-IV)', defMin: 15 },
+  { name: 'Core Stabilization & Postural Re-ed', category: 'Therapeutic Exercise', defMin: 20 },
+  { name: 'Therapeutic Ultrasound (1 MHz / 3 MHz)', category: 'Electrotherapy', defMin: 10 },
+  { name: 'Interferential Therapy (IFT / TENS)', category: 'Electrotherapy', defMin: 15 },
+  { name: 'Cervical / Lumbar Mechanical Traction', category: 'Spinal Decompression', defMin: 15 },
+  { name: 'Active Assisted Range of Motion (AAROM)', category: 'Kinesiology & Movement', defMin: 10 },
+  { name: 'Myofascial Release & Deep Tissue Work', category: 'Soft Tissue Mobilization', defMin: 15 },
+  { name: 'Cryotherapy / Superficial Heat Therapy', category: 'Thermal Agents', defMin: 10 }
+];
+
+function painDesc(val) {
+  const n = parseInt(val) || 0;
+  if (n === 0) return { label: 'No Pain', color: '#059669' };
+  if (n <= 3) return { label: 'Mild', color: '#0284c7' };
+  if (n <= 6) return { label: 'Moderate', color: '#d97706' };
+  if (n <= 8) return { label: 'Severe', color: '#ea580c' };
+  return { label: 'Very Severe', color: '#dc2626' };
+}
+
+function painDeltaText(b, a) {
+  const before = parseInt(b) || 0;
+  const after = parseInt(a) || 0;
+  if (after === 0 && before === 0) return 'No pain reported on arrival or exit';
+  if (after < before) {
+    const diff = before - after;
+    return `✓ Pain reduced by ${diff} point${diff > 1 ? 's' : ''} (${before} → ${after})`;
+  }
+  if (after === before) return `Pain stable at ${after} / 10`;
+  return `Pain increased to ${after} / 10 (Review tolerance)`;
+}
+
+function updateTherapyTotalMinutes() {
+  const checked = document.querySelectorAll('.ses-therapy-check:checked');
+  let total = 0;
+  checked.forEach(cb => {
+    const th = cb.dataset.therapy;
+    const minInp = document.querySelector(`.ses-therapy-min[data-therapy="${CSS.escape(th)}"]`);
+    if (minInp) total += parseInt(minInp.value) || 15;
+  });
+  const totalEl = document.getElementById('ses-modality-total-val');
+  if (totalEl) totalEl.textContent = total;
+}
+
+function syncSessionDraftFromDOM() {
+  if (!sessionDraft) sessionDraft = {};
+  
+  const pBeforeEl = document.getElementById('ses-pain-before');
+  if (pBeforeEl) sessionDraft.pain_before = parseInt(pBeforeEl.value) || 0;
+
+  const pAfterEl = document.getElementById('ses-pain-after');
+  if (pAfterEl) sessionDraft.pain_after = parseInt(pAfterEl.value) || 0;
+
+  const repEl = document.getElementById('ses-patient-report');
+  if (repEl) sessionDraft.patient_report = repEl.value;
+
+  const progEl = document.getElementById('ses-progress-note');
+  if (progEl) sessionDraft.progress_note = progEl.value;
+
+  const nextEl = document.getElementById('ses-next-plan');
+  if (nextEl) sessionDraft.next_plan = nextEl.value;
+
+  const handEl = document.getElementById('ses-handover');
+  if (handEl) sessionDraft.handover_note = handEl.value;
+
+  const waEl = document.getElementById('ses-send-home-wa');
+  if (waEl) sessionDraft.send_home_exercises = waEl.checked;
+
+  const feeEl = document.getElementById('ses-fee-input');
+  if (feeEl) sessionDraft.fee = parseInt(feeEl.value) || sessionDraft.fee || 750;
+
+  const thChecks = document.querySelectorAll('.ses-therapy-check:checked');
+  sessionDraft.therapies = Array.from(thChecks).map(cb => cb.dataset.therapy);
+
+  if (!sessionDraft.therapies_minutes) sessionDraft.therapies_minutes = {};
+  document.querySelectorAll('.ses-therapy-min').forEach(inp => {
+    const th = inp.dataset.therapy;
+    if (th) sessionDraft.therapies_minutes[th] = parseInt(inp.value) || 15;
+  });
+
+  const exChecks = document.querySelectorAll('.ses-exercise-check:checked');
+  sessionDraft.exercises = Array.from(exChecks).map(cb => cb.dataset.exercise);
+}
+
 function formatTimer(sec) {
   const m = Math.floor(sec / 60).toString().padStart(2, '0');
   const s = (sec % 60).toString().padStart(2, '0');
@@ -13773,7 +13906,7 @@ function viewTodaysSessions() {
   const todayStr = C.today();
   let todayAppts = allAppts.filter(a => (a.date || '').slice(0, 10) === todayStr);
   
-  // If no appointments scheduled for today in seed data, fallback to recent/upcoming or create mock queue
+  // If no appointments scheduled for today in seed data, fallback to recent/upcoming
   if (todayAppts.length === 0 && allAppts.length > 0) {
     todayAppts = allAppts.slice(0, 6);
   }
@@ -13811,32 +13944,37 @@ function viewTodaysSessions() {
   const totalSessions = plan.total_sessions || plan.data?.total_sessions || 12;
   const sessionsDone = plan.sessions_done || plan.data?.sessions_done || 0;
   const sessionNum = Math.min(totalSessions, sessionsDone + 1);
+  const sessionFee = plan.fee_per_session || plan.data?.cost_per_session || (plan.amount && totalSessions ? Math.round(plan.amount / totalSessions) : 750);
+  const baselinePain = (pData.pain_score !== undefined && pData.pain_score !== null && pData.pain_score !== '') ? Number(pData.pain_score) : 0;
 
-  // Initialize draft for active patient if switching
+  // Initialize draft for active patient if switching or empty - START CLEAN WITH NO DUMMY DATA!
   if (!sessionDraft || sessionDraft.patientId !== p.id) {
     sessionDraft = {
       patientId: p.id,
       apptId: curAppt?.id,
       planId: plan.id,
-      pain_before: pData.pain_score || 5,
-      pain_after: 2,
-      patient_report: 'Reports mild soreness after prolonged driving, improved sleep quality.',
-      therapies: ['Manual Therapy & Joint Mobilization', 'Core Stabilization & Postural Re-ed'],
-      therapies_minutes: { 'Manual Therapy & Joint Mobilization': 15, 'Core Stabilization & Postural Re-ed': 20, 'Therapeutic Ultrasound': 10 },
-      exercises: ['McKenzie Lumbar Extension in Prone', 'Supine Bridging with Core Bracing'],
-      equipment_used: ['Ultrasound Machine', 'Resistance Bands'],
-      progress_note: 'Tolerated manual lumbar mobilization well. Restoration of lumbar extension without peripheralizing pain.',
-      next_plan: 'Progress to standing core stabilization and eccentric hamstring loading.',
-      handover_note: 'Patient advised to perform McKenzie extensions 3x daily. No red flags reported.',
-      send_home_exercises: true,
-      fee: 750
+      pain_before: baselinePain,
+      pain_after: 0,
+      patient_report: '',
+      therapies: [],
+      therapies_minutes: {},
+      exercises: [],
+      equipment_used: [],
+      progress_note: '',
+      next_plan: '',
+      handover_note: '',
+      send_home_exercises: false,
+      fee: sessionFee
     };
   }
 
   const isCompleted = curAppt?.status === 'Completed' || (allNotes.some(n => n.appointment === curAppt?.id));
 
   // Equipment options from Inventory
-  const eqList = allInv.length ? allInv.map(i => i.name) : ['Ultrasound Machine', 'Resistance Bands', 'Traction Table', 'IFT Unit', 'Swiss Ball', 'Cryo Pack'];
+  const eqList = allInv.length ? allInv.map(i => i.name) : ['Ultrasound Gel & Machine', 'Resistance Loop Bands', 'Cervical / Lumbar Traction Harness', 'IFT / TENS Electrode Pads', 'Swiss Exercise Ball', 'Cryo / Hot Pack Unit'];
+
+  // Avatar initials
+  const initials = (p.name || 'P').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
   return `
     <div class="breadcrumb-nav">
@@ -13846,29 +13984,32 @@ function viewTodaysSessions() {
     <!-- Header Banner -->
     <div class="dash-banner" style="margin-bottom:18px;">
       <div class="dash-title-wrap">
-        <h1>Active Therapy Sessions</h1>
-        <p>Real-time treatment execution, digital timer, exercise check-off, inventory consumption, and instant billing.</p>
+        <h1>Clinical Therapy Sessions</h1>
+        <p>Real-time treatment execution, digital stopwatch, exercise check-off, inventory consumption, and instant billing.</p>
       </div>
       <div style="display:flex;gap:10px;align-items:center;">
         <button type="button" class="light" data-action="nav" data-value="Exercise Library" style="font-size:13px;padding:8px 14px;">
           📚 Exercise Library
         </button>
         <button type="button" class="primary" data-action="nav" data-value="Session Notes" style="font-size:13px;padding:8px 16px;">
-          📋 Session Notes History
+          📋 Session Notes Archive
         </button>
       </div>
     </div>
 
-    <!-- Two Column Layout: Left Session List (1fr) + Right Session Record (2.2fr) -->
+    <!-- Two Column Layout: Left Session List + Right Active Session Record -->
     <div class="split-aside">
       
       <!-- LEFT PANEL: TODAY'S APPOINTMENT ROSTER -->
-      <div class="card" style="padding:0;overflow:hidden;">
-        <div style="padding:14px 18px;background:#f8fafc;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;">
-          <b style="font-size:13px;color:#0f172a;">Today's Roster (${todayAppts.length})</b>
-          <span style="font-size:11.5px;color:#64748b;font-weight:600;">${todayStr}</span>
+      <div class="ts-roster-card">
+        <div class="ts-roster-header">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="font-size:16px;">📅</span>
+            <b style="font-size:13px;color:#0f172a;">Today's Roster (${todayAppts.length})</b>
+          </div>
+          <span style="font-size:11.5px;color:#64748b;font-weight:600;background:#f1f5f9;padding:2px 8px;border-radius:4px;">${todayStr}</span>
         </div>
-        <div style="max-height:680px;overflow-y:auto;">
+        <div style="max-height:720px;overflow-y:auto;">
           ${todayAppts.length > 0 ? todayAppts.map(apt => {
             const pt = patient(apt.patient) || {};
             const ptData = pt.data || {};
@@ -13882,7 +14023,7 @@ function viewTodaysSessions() {
                             apt.status === 'Waiting' ? 'badge-amber' : 'badge-blue';
 
             return `
-              <div class="today-session-item ${isSel ? 'active' : ''}" data-action="select-today-session" data-patient="${pt.id}" data-appt="${apt.id}" style="padding:14px 18px;border-bottom:1px solid #f1f5f9;cursor:pointer;background:${isSel ? '#f0fdfa' : '#fff'};border-left:${isSel ? '4px solid var(--teal)' : '4px solid transparent'};transition:all 0.15s ease;">
+              <div class="ts-roster-item ${isSel ? 'active' : ''}" data-action="select-today-session" data-patient="${pt.id}" data-appt="${apt.id}">
                 <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px;">
                   <span style="font-weight:700;font-size:13.5px;color:#0f172a;">${esc(pt.name || 'Patient')}</span>
                   <span class="badge ${stBadge}" style="font-size:11px;">${apt.status || 'Booked'}</span>
@@ -13894,7 +14035,7 @@ function viewTodaysSessions() {
                   <span style="color:#168F88;font-weight:600;">
                     ${ptPlan.plan_code || 'CP-0001'} • Session #${Math.min(tot, done + 1)}/${tot}
                   </span>
-                  <span style="color:#94a3b8;">${ptData.patient_id || ('PT-' + (pt.id || '').slice(0, 4))}</span>
+                  <span style="color:#94a3b8;font-family:monospace;">${ptData.patient_id || ('PT-' + (pt.id || '').slice(0, 4))}</span>
                 </div>
               </div>
             `;
@@ -13906,105 +14047,143 @@ function viewTodaysSessions() {
         </div>
       </div>
 
-      <!-- RIGHT PANEL: ACTIVE SESSION RECORD & TIMER -->
+      <!-- RIGHT PANEL: ACTIVE SESSION RECORD & CLINICAL TIMER -->
       <div>
         
         <!-- Patient Banner & Plan Information -->
-        <div class="card" style="padding:16px 20px;margin-bottom:18px;border-left:4px solid var(--teal);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
-          <div>
-            <div style="display:flex;align-items:center;gap:10px;">
-              <h2 style="margin:0;font-size:18px;color:#0f172a;">${esc(p.name)}</h2>
-              <span style="font-family:monospace;font-weight:700;color:#168F88;background:#f0fdfa;padding:2px 8px;border-radius:4px;border:1px solid #ccfbf1;">
-                ${pData.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase())}
-              </span>
-              <span class="badge badge-blue">${plan.care_setting || 'OPD'}</span>
-              <span class="badge badge-green">Session #${sessionNum} of ${totalSessions}</span>
-            </div>
-            <div style="font-size:12.5px;color:#64748b;margin-top:4px;">
-              <b>Diagnosis:</b> ${esc(plan.diagnosis || pData.concern || 'Musculoskeletal rehabilitation')} • <b>Therapist:</b> ${esc(user?.name || 'Assigned Therapist')}
+        <div class="ts-hero-card">
+          <div style="display:flex;align-items:center;gap:14px;flex:1;min-width:280px;">
+            <div class="ts-patient-avatar">${initials}</div>
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <h2 style="margin:0;font-size:18px;font-weight:700;color:#0f172a;">${esc(p.name)}</h2>
+                <span style="font-family:monospace;font-weight:700;color:#168F88;background:#f0fdfa;padding:2px 8px;border-radius:4px;border:1px solid #ccfbf1;font-size:12px;">
+                  ${pData.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase())}
+                </span>
+                <span class="badge badge-blue">${plan.care_setting || 'OPD'}</span>
+                <span class="badge badge-green">Session #${sessionNum} of ${totalSessions}</span>
+              </div>
+              <div style="font-size:12.5px;color:#64748b;margin-top:4px;">
+                <b>Diagnosis:</b> ${esc(plan.diagnosis || pData.concern || 'Musculoskeletal rehabilitation')}
+                ${pData.phone ? ` • <b>Phone:</b> ${esc(pData.phone)}` : ''}
+                • <b>Therapist:</b> ${esc(user?.name || 'Assigned Physiotherapist')}
+              </div>
             </div>
           </div>
-          <div style="display:flex;align-items:center;gap:10px;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <select class="ts-patient-select" data-action="select-today-session-dropdown" style="padding:6px 10px;font-size:12.5px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;" title="Switch patient">
+              ${allPatients.map(pt => `
+                <option value="${pt.id}" ${pt.id === p.id ? 'selected' : ''}>
+                  Switch: ${esc(pt.name)} (${pt.data?.patient_id || ('PT-' + pt.id.slice(0, 4))})
+                </option>
+              `).join('')}
+            </select>
             ${isCompleted ? `
-              <span class="badge badge-green" style="font-size:13px;padding:6px 14px;">✓ Session Completed & Billed</span>
+              <span class="badge badge-green" style="font-size:12.5px;padding:6px 14px;">✓ Session Completed & Billed</span>
             ` : `
               <span class="badge badge-purple" style="font-size:12px;padding:6px 12px;">● Session In Progress</span>
             `}
           </div>
         </div>
 
-        <!-- Interactive Session Timer Bar -->
-        <div class="card" style="padding:16px 22px;margin-bottom:18px;background:#0f172a;color:#fff;display:flex;justify-content:space-between;align-items:center;border-radius:8px;">
+        <!-- Treatment Stopwatch Console -->
+        <div class="ts-timer-console">
           <div style="display:flex;align-items:center;gap:16px;">
-            <div style="font-size:24px;">⏱️</div>
+            <div style="width:40px;height:40px;border-radius:8px;background:rgba(255,255,255,0.08);display:flex;align-items:center;justify-content:center;font-size:20px;">
+              ⏱️
+            </div>
             <div>
-              <div style="font-size:11.5px;color:#94a3b8;text-transform:uppercase;letter-spacing:1px;font-weight:700;">Treatment Stopwatch</div>
-              <div id="session-timer-display" style="font-family:monospace;font-size:26px;font-weight:800;color:#2dd4bf;letter-spacing:2px;">
+              <div style="font-size:11.5px;color:#94a3b8;text-transform:uppercase;letter-spacing:1px;font-weight:700;display:flex;align-items:center;">
+                <span class="ts-timer-pulse" style="display:${sessionTimerRunning ? 'inline-block' : 'none'};"></span>
+                Treatment Session Timer
+              </div>
+              <div id="session-timer-display" class="ts-timer-digits">
                 ${formatTimer(sessionTimerSeconds)}
               </div>
             </div>
           </div>
-          <div style="display:flex;gap:10px;align-items:center;">
-            <button type="button" class="primary" data-action="timer-start" style="font-size:12.5px;padding:7px 16px;background:#059669;border-color:#059669;">
-              ▶ Start Timer
-            </button>
-            <button type="button" class="light" data-action="timer-pause" style="font-size:12.5px;padding:7px 14px;background:#334155;color:#fff;border-color:#475569;">
-              ⏸ Pause
-            </button>
-            <button type="button" class="light" data-action="timer-reset" style="font-size:12.5px;padding:7px 14px;background:#334155;color:#f87171;border-color:#475569;">
-              ⏹ Stop / Reset
-            </button>
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+            <div style="font-size:12px;color:#94a3b8;text-align:right;">
+              <div>Target Duration: <b>45m</b></div>
+              <div style="color:#64748b;font-size:11px;">Status: <b>${sessionTimerRunning ? 'Running' : (sessionTimerSeconds > 0 ? 'Paused' : 'Ready')}</b></div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="primary" data-action="timer-start" style="font-size:12.5px;padding:7px 16px;background:#059669;border-color:#059669;">
+                ▶ Start Timer
+              </button>
+              <button type="button" class="light" data-action="timer-pause" style="font-size:12.5px;padding:7px 14px;background:#334155;color:#fff;border-color:#475569;">
+                ⏸ Pause
+              </button>
+              <button type="button" class="light" data-action="timer-reset" style="font-size:12.5px;padding:7px 14px;background:#334155;color:#f87171;border-color:#475569;">
+                ⏹ Reset
+              </button>
+            </div>
           </div>
         </div>
 
         <!-- SECTION 1: CHECK-IN & PAIN BEFORE -->
-        <div class="card" style="padding:20px;margin-bottom:18px;">
-          <h3 style="margin:0 0 14px;font-size:14.5px;color:#0f172a;display:flex;align-items:center;gap:8px;">
-            <span>⚡</span> 1. Patient Check-In & Arrival Pain
-          </h3>
-          <div style="display:grid;grid-template-columns:1fr 2fr;gap:20px;align-items:start;">
-            <div style="background:#f8fafc;padding:14px;border-radius:8px;border:1px solid #e2e8f0;">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                <label style="font-size:12.5px;font-weight:600;color:#0f172a;">Pain Before (0-10)</label>
-                <span id="ses-pain-before-val" style="font-size:15px;font-weight:700;color:#e11d48;">${sessionDraft.pain_before} / 10</span>
+        <div class="ts-section-card">
+          <div class="ts-section-title">
+            <div><span class="ts-section-num">1</span> Patient Check-In & Arrival Pain (VAS 0–10)</div>
+            <span style="font-size:12px;color:#64748b;font-weight:500;">Pre-session baseline score</span>
+          </div>
+          <div style="display:grid;grid-template-columns:minmax(240px, 1fr) 2fr;gap:20px;align-items:start;">
+            <div style="background:#f8fafc;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <label style="font-size:12.5px;font-weight:600;color:#0f172a;">Pain on Arrival</label>
+                <span id="ses-pain-before-val" style="font-size:13px;font-weight:700;color:${painDesc(sessionDraft.pain_before).color};background:#fff;padding:2px 8px;border-radius:4px;border:1px solid #e2e8f0;">
+                  ${sessionDraft.pain_before} / 10 — ${painDesc(sessionDraft.pain_before).label}
+                </span>
               </div>
-              <input type="range" id="ses-pain-before" min="0" max="10" value="${sessionDraft.pain_before}" data-action="ses-slider-change" data-target="ses-pain-before-val" style="width:100%;accent-color:#e11d48;">
-              <div style="display:flex;justify-content:space-between;font-size:10.5px;color:#94a3b8;margin-top:2px;">
-                <span>0 (None)</span><span>5 (Moderate)</span><span>10 (Severe)</span>
+              <input type="range" id="ses-pain-before" min="0" max="10" value="${sessionDraft.pain_before}" data-action="ses-slider-change" data-target="ses-pain-before-val" style="width:100%;accent-color:#e11d48;cursor:pointer;">
+              <div style="display:flex;justify-content:space-between;font-size:11px;color:#94a3b8;margin-top:4px;">
+                <span>0 (No Pain)</span><span>5 (Moderate)</span><span>10 (Severe)</span>
               </div>
             </div>
             <div>
-              <label style="font-size:12.5px;font-weight:600;display:block;margin-bottom:4px;">Patient Reports & Symptoms Since Last Visit</label>
-              <textarea id="ses-patient-report" rows="3" placeholder="Any new stiffness, aggravating incidents, medication use..." style="width:100%;padding:8px 12px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">${esc(sessionDraft.patient_report)}</textarea>
+              <label style="font-size:12.5px;font-weight:600;display:block;margin-bottom:6px;color:#0f172a;">
+                Patient Reports & Symptoms Since Last Visit
+              </label>
+              <textarea id="ses-patient-report" rows="3" placeholder="Document patient subjective symptoms, changes in morning stiffness, aggravating movements, or pain triggers since last session..." style="width:100%;padding:10px 12px;font-size:13px;border:1px solid #cbd5e1;border-radius:8px;resize:vertical;">${esc(sessionDraft.patient_report)}</textarea>
+              <div class="ts-chip-bank">
+                <span style="font-size:11px;color:#64748b;font-weight:600;align-self:center;margin-right:4px;">Quick Insert:</span>
+                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-patient-report" data-text="No new pain or aggravating incidents reported.">+ No new pain</button>
+                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-patient-report" data-text="Reports pain reduced following rest and ice application.">+ Pain reduced post-rest</button>
+                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-patient-report" data-text="Mild morning stiffness lasting under 15 minutes.">+ Morning stiffness (<15m)</button>
+                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-patient-report" data-text="Improved walking tolerance and functional range.">+ Improved mobility</button>
+                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-patient-report" data-text="Mild muscle soreness following prolonged sitting or driving.">+ Soreness after activity</button>
+                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-patient-report" data-text="Reports improved sleep quality with less night waking.">+ Better sleep</button>
+              </div>
             </div>
           </div>
         </div>
 
         <!-- SECTION 2: TREATMENT GIVEN -->
-        <div class="card" style="padding:20px;margin-bottom:18px;">
-          <h3 style="margin:0 0 14px;font-size:14.5px;color:#0f172a;display:flex;align-items:center;gap:8px;">
-            <span>🩺</span> 2. Treatment Given & Therapy Modalities (with Minutes)
-          </h3>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-            ${[
-              { name: 'Manual Therapy & Joint Mobilization', defMin: 15 },
-              { name: 'Core Stabilization & Postural Re-ed', defMin: 20 },
-              { name: 'Therapeutic Ultrasound (1 MHz)', defMin: 10 },
-              { name: 'Interferential Therapy (IFT / TENS)', defMin: 15 },
-              { name: 'Cervical / Lumbar Mechanical Traction', defMin: 15 },
-              { name: 'Active Assisted Range of Motion', defMin: 10 }
-            ].map((t, idx) => {
+        <div class="ts-section-card">
+          <div class="ts-section-title">
+            <div><span class="ts-section-num">2</span> Treatment Given & Therapy Modalities</div>
+            <span id="ses-modality-total-badge" style="font-size:12px;color:#168F88;font-weight:600;background:#f0fdfa;padding:3px 10px;border-radius:12px;border:1px solid #ccfbf1;">
+              Total Duration: <b id="ses-modality-total-val">0</b> min
+            </span>
+          </div>
+          <div class="ts-modality-grid">
+            ${THERAPY_MODALITIES.map((t, idx) => {
               const active = (sessionDraft.therapies || []).includes(t.name);
               const curMin = (sessionDraft.therapies_minutes && sessionDraft.therapies_minutes[t.name]) || t.defMin;
               return `
-                <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border:1px solid ${active ? '#99f6e4' : '#e2e8f0'};border-radius:6px;background:${active ? '#f0fdfa' : '#fff'};">
-                  <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;cursor:pointer;flex:1;">
-                    <input type="checkbox" class="ses-therapy-check" data-therapy="${t.name}" ${active ? 'checked' : ''}>
-                    <span>${t.name}</span>
+                <div class="ts-modality-card ${active ? 'active' : ''}">
+                  <label style="display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600;cursor:pointer;flex:1;color:#0f172a;">
+                    <input type="checkbox" class="ses-therapy-check" data-therapy="${esc(t.name)}" ${active ? 'checked' : ''} style="width:16px;height:16px;accent-color:#168F88;cursor:pointer;">
+                    <div>
+                      <div>${esc(t.name)}</div>
+                      <span style="font-size:10.5px;color:#64748b;font-weight:500;">${esc(t.category)}</span>
+                    </div>
                   </label>
                   <div style="display:flex;align-items:center;gap:4px;">
-                    <input type="number" class="ses-therapy-min" data-therapy="${t.name}" min="5" max="60" value="${curMin}" style="width:50px;padding:3px 6px;font-size:12px;border:1px solid #cbd5e1;border-radius:4px;text-align:center;">
-                    <span style="font-size:11px;color:#64748b;">min</span>
+                    <button type="button" class="ts-stepper-btn" data-action="ses-min-adj" data-therapy="${esc(t.name)}" data-delta="-5" title="Decrease 5m">−</button>
+                    <input type="number" class="ses-therapy-min" data-therapy="${esc(t.name)}" min="5" max="90" step="5" value="${curMin}" style="width:48px;padding:3px 4px;font-size:12px;border:1px solid #cbd5e1;border-radius:4px;text-align:center;font-weight:600;">
+                    <span style="font-size:11px;color:#64748b;margin-right:2px;">min</span>
+                    <button type="button" class="ts-stepper-btn" data-action="ses-min-adj" data-therapy="${esc(t.name)}" data-delta="5" title="Increase 5m">+</button>
                   </div>
                 </div>
               `;
@@ -14013,25 +14192,31 @@ function viewTodaysSessions() {
         </div>
 
         <!-- SECTION 3: EXERCISES FROM LIBRARY -->
-        <div class="card" style="padding:20px;margin-bottom:18px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-            <h3 style="margin:0;font-size:14.5px;color:#0f172a;display:flex;align-items:center;gap:8px;">
-              <span>🏋️</span> 3. Exercises Performed (Exercise Library)
-            </h3>
-            <span style="font-size:12px;color:#168F88;font-weight:600;">Tick checkbox when completed by patient</span>
+        <div class="ts-section-card">
+          <div class="ts-section-title">
+            <div><span class="ts-section-num">3</span> Exercises Performed (Exercise Protocol)</div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span style="font-size:11.5px;color:#64748b;">Tick when verified by therapist</span>
+              <button type="button" class="light small" data-action="nav" data-value="Exercise Library" style="font-size:11.5px;padding:3px 10px;">
+                📚 Library
+              </button>
+            </div>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div class="ts-exercise-grid">
             ${exercises.map(ex => {
               const active = (sessionDraft.exercises || []).includes(ex.name);
               return `
-                <div style="display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid ${active ? '#bbf7d0' : '#e2e8f0'};border-radius:6px;background:${active ? '#f0fdf4' : '#fff'};">
-                  <input type="checkbox" class="ses-exercise-check" data-exercise="${ex.name}" ${active ? 'checked' : ''} style="margin-top:3px;">
+                <div class="ts-exercise-card ${active ? 'active' : ''}">
+                  <input type="checkbox" class="ses-exercise-check" data-exercise="${esc(ex.name)}" ${active ? 'checked' : ''} style="margin-top:3px;width:16px;height:16px;accent-color:#059669;cursor:pointer;">
                   <div style="flex:1;">
-                    <div style="font-weight:600;font-size:13px;color:#0f172a;">${ex.name}</div>
-                    <div style="font-size:11.5px;color:#64748b;margin:2px 0;">
-                      <span class="badge badge-blue" style="font-size:10px;">${ex.body_area}</span> • ${ex.default_sets || 3} sets × ${ex.default_reps || '10-12 reps'}
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
+                      <div style="font-weight:700;font-size:13px;color:#0f172a;">${esc(ex.name)}</div>
+                      <span class="badge badge-blue" style="font-size:10px;white-space:nowrap;">${esc(ex.body_area)}</span>
                     </div>
-                    <div style="font-size:11px;color:#475569;line-height:1.4;">${ex.instructions.slice(0, 80)}...</div>
+                    <div style="font-size:11.5px;color:#168F88;font-weight:600;margin:3px 0;">
+                      ${esc(ex.default_sets || 3)} sets × ${esc(ex.default_reps || '10-12 reps')}
+                    </div>
+                    <div style="font-size:11.5px;color:#475569;line-height:1.4;">${esc(ex.instructions).slice(0, 85)}...</div>
                   </div>
                 </div>
               `;
@@ -14040,19 +14225,17 @@ function viewTodaysSessions() {
         </div>
 
         <!-- SECTION 4: EQUIPMENT USED (DEDUCTS STOCK & LOGS USAGE) -->
-        <div class="card" style="padding:20px;margin-bottom:18px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-            <h3 style="margin:0;font-size:14.5px;color:#0f172a;display:flex;align-items:center;gap:8px;">
-              <span>📦</span> 4. Equipment & Consumables Used
-            </h3>
-            <span style="font-size:11.5px;color:#059669;font-weight:600;">✓ Auto-deducts inventory & logs usage</span>
+        <div class="ts-section-card">
+          <div class="ts-section-title">
+            <div><span class="ts-section-num">4</span> Equipment & Consumables Utilized</div>
+            <span style="font-size:11.5px;color:#059669;font-weight:600;">✓ Auto-deducts inventory on completion</span>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             ${eqList.map(eq => {
               const active = (sessionDraft.equipment_used || []).includes(eq);
               return `
-                <button type="button" class="filter-chip ${active ? 'active' : ''}" data-action="ses-equipment-toggle" data-equipment="${eq}" style="font-size:12.5px;">
-                  ${active ? '✓ ' : ''}${eq}
+                <button type="button" class="filter-chip ${active ? 'active' : ''}" data-action="ses-equipment-toggle" data-equipment="${esc(eq)}" style="font-size:12.5px;padding:6px 12px;border-radius:20px;cursor:pointer;">
+                  ${active ? '✓ ' : '+ '}${esc(eq)}
                 </button>
               `;
             }).join('')}
@@ -14060,68 +14243,96 @@ function viewTodaysSessions() {
         </div>
 
         <!-- SECTION 5: CLINICAL PROGRESS NOTE -->
-        <div class="card" style="padding:20px;margin-bottom:18px;">
-          <h3 style="margin:0 0 14px;font-size:14.5px;color:#0f172a;display:flex;align-items:center;gap:8px;">
-            <span>📝</span> 5. Clinical Progress Note
-          </h3>
-          <textarea id="ses-progress-note" rows="3" placeholder="Document patient tolerance, biomechanical response, range improvements..." style="width:100%;padding:10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">${esc(sessionDraft.progress_note)}</textarea>
+        <div class="ts-section-card">
+          <div class="ts-section-title">
+            <div><span class="ts-section-num">5</span> Clinical Progress Note (SOAP Response)</div>
+            <span style="font-size:11.5px;color:#64748b;">Objective evaluation & response to treatment</span>
+          </div>
+          <textarea id="ses-progress-note" rows="3" placeholder="Document patient tolerance to modalities, biomechanical response, range of motion changes, muscle spasm relief..." style="width:100%;padding:10px 12px;font-size:13px;border:1px solid #cbd5e1;border-radius:8px;resize:vertical;">${esc(sessionDraft.progress_note)}</textarea>
+          <div class="ts-chip-bank">
+            <span style="font-size:11px;color:#64748b;font-weight:600;align-self:center;margin-right:4px;">Quick Insert:</span>
+            <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-progress-note" data-text="Tolerated manual therapy and mobilization well without adverse discomfort.">+ Tolerated treatment well</button>
+            <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-progress-note" data-text="Active range of motion increased by approximately 10-15 degrees post-intervention.">+ ROM increased by 10-15°</button>
+            <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-progress-note" data-text="Significant reduction in paraspinal muscle guarding and tenderness.">+ Muscle guarding decreased</button>
+            <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-progress-note" data-text="Demonstrated good exercise adherence and proper biomechanical execution.">+ Good movement technique</button>
+            <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-progress-note" data-text="Advised on postural ergonomics, lifting mechanics, and workspace setup.">+ Ergonomic advice provided</button>
+          </div>
         </div>
 
         <!-- SECTION 6: AFTER SESSION, NEXT PLAN & HANDOVER -->
-        <div class="card" style="padding:20px;margin-bottom:24px;">
-          <h3 style="margin:0 0 14px;font-size:14.5px;color:#0f172a;display:flex;align-items:center;gap:8px;">
-            <span>🎯</span> 6. After Session Evaluation, Next Plan & Handover
-          </h3>
-          <div style="display:grid;grid-template-columns:1fr 2fr;gap:20px;margin-bottom:16px;">
-            <div style="background:#f8fafc;padding:14px;border-radius:8px;border:1px solid #e2e8f0;">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                <label style="font-size:12.5px;font-weight:600;color:#0f172a;">Pain After Session (0-10)</label>
-                <span id="ses-pain-after-val" style="font-size:15px;font-weight:700;color:#059669;">${sessionDraft.pain_after} / 10</span>
+        <div class="ts-section-card">
+          <div class="ts-section-title">
+            <div><span class="ts-section-num">6</span> Post-Session Evaluation, Next Plan & Patient Handover</div>
+            <span id="ses-pain-delta-val" style="font-size:12px;font-weight:600;color:#059669;">
+              ${painDeltaText(sessionDraft.pain_before, sessionDraft.pain_after)}
+            </span>
+          </div>
+          <div style="display:grid;grid-template-columns:minmax(240px, 1fr) 2fr;gap:20px;margin-bottom:16px;">
+            <div style="background:#f8fafc;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <label style="font-size:12.5px;font-weight:600;color:#0f172a;">Pain Score After Session</label>
+                <span id="ses-pain-after-val" style="font-size:13px;font-weight:700;color:${painDesc(sessionDraft.pain_after).color};background:#fff;padding:2px 8px;border-radius:4px;border:1px solid #e2e8f0;">
+                  ${sessionDraft.pain_after} / 10 — ${painDesc(sessionDraft.pain_after).label}
+                </span>
               </div>
-              <input type="range" id="ses-pain-after" min="0" max="10" value="${sessionDraft.pain_after}" data-action="ses-slider-change" data-target="ses-pain-after-val" style="width:100%;accent-color:#059669;">
-              <div style="display:flex;justify-content:space-between;font-size:10.5px;color:#94a3b8;margin-top:2px;">
+              <input type="range" id="ses-pain-after" min="0" max="10" value="${sessionDraft.pain_after}" data-action="ses-slider-change" data-target="ses-pain-after-val" style="width:100%;accent-color:#059669;cursor:pointer;">
+              <div style="display:flex;justify-content:space-between;font-size:11px;color:#94a3b8;margin-top:4px;">
                 <span>0 (Relieved)</span><span>5 (Moderate)</span><span>10 (Severe)</span>
               </div>
             </div>
             <div>
-              <label style="font-size:12.5px;font-weight:600;display:block;margin-bottom:4px;">Next Session Treatment Plan</label>
-              <input type="text" id="ses-next-plan" value="${esc(sessionDraft.next_plan)}" placeholder="e.g. Advance to unilateral standing balance and resistance loading" style="width:100%;padding:8px 12px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
+              <label style="font-size:12.5px;font-weight:600;display:block;margin-bottom:6px;color:#0f172a;">Next Session Treatment Plan</label>
+              <input type="text" id="ses-next-plan" value="${esc(sessionDraft.next_plan)}" placeholder="e.g. Advance to unilateral balance drills and progressive resistance loading" style="width:100%;padding:10px 12px;font-size:13px;border:1px solid #cbd5e1;border-radius:8px;">
+              <div class="ts-chip-bank">
+                <span style="font-size:11px;color:#64748b;font-weight:600;align-self:center;margin-right:4px;">Quick Insert:</span>
+                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-next-plan" data-text="Advance resistance band strength and repetition volume.">+ Progress resistance</button>
+                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-next-plan" data-text="Introduce unilateral balance and core stabilization drills.">+ Unilateral balance</button>
+                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-next-plan" data-text="Re-evaluate cervical and thoracic active range of motion.">+ Re-assess ROM</button>
+                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-next-plan" data-text="Maintain current protocol cadence and monitor symptom stability.">+ Maintain current protocol</button>
+              </div>
             </div>
           </div>
 
           <div style="margin-bottom:16px;">
-            <label style="font-size:12.5px;font-weight:600;display:block;margin-bottom:4px;">Handover Note (for Ward Nurse or Next Clinician)</label>
-            <input type="text" id="ses-handover" value="${esc(sessionDraft.handover_note)}" placeholder="Precautions, home exercises advised, next appointment schedule..." style="width:100%;padding:8px 12px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
+            <label style="font-size:12.5px;font-weight:600;display:block;margin-bottom:6px;color:#0f172a;">
+              Handover Note (for Ward Nurse, Caregiver, or Covering Clinician)
+            </label>
+            <input type="text" id="ses-handover" value="${esc(sessionDraft.handover_note)}" placeholder="Precautions, home exercises advised, next appointment schedule..." style="width:100%;padding:10px 12px;font-size:13px;border:1px solid #cbd5e1;border-radius:8px;">
           </div>
 
-          <!-- Send Home Exercises to Patient -->
-          <div style="background:#f0fdf4;border:1px solid #bbf7d0;padding:12px 16px;border-radius:6px;display:flex;justify-content:space-between;align-items:center;">
-            <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#166534;cursor:pointer;">
-              <input type="checkbox" id="ses-send-home-wa" checked>
-              <span>📲 Send Home Exercise Routine to Patient via WhatsApp / SMS</span>
+          <!-- WhatsApp Home Care Routine Card -->
+          <div style="background:#f0fdf4;border:1px solid #bbf7d0;padding:14px 18px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <label style="display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600;color:#166534;cursor:pointer;">
+              <input type="checkbox" id="ses-send-home-wa" ${sessionDraft.send_home_exercises ? 'checked' : ''} style="width:16px;height:16px;accent-color:#16a34a;cursor:pointer;">
+              <span>📲 Send Prescribed Home Exercise Routine to Patient via WhatsApp</span>
             </label>
-            <button type="button" class="light small" data-action="send-home-routine" style="font-size:12px;color:#059669;border-color:#bbf7d0;">
-              Preview Message
+            <button type="button" class="light small" data-action="send-home-routine" style="font-size:12px;color:#15803d;border-color:#bbf7d0;background:#fff;padding:6px 14px;font-weight:600;">
+              Preview WhatsApp Message
             </button>
           </div>
         </div>
 
         <!-- Sticky Bottom Action Bar -->
-        <div class="bottom-action-bar" style="position:sticky;bottom:0;background:#fff;padding:14px 24px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;z-index:30;box-shadow:0 -4px 15px rgba(0,0,0,0.05);margin:16px 0 0;border-radius:0 0 var(--radius-card) var(--radius-card);">
+        <div class="bottom-action-bar" style="position:sticky;bottom:0;background:#ffffff;padding:14px 24px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;z-index:30;box-shadow:0 -4px 15px rgba(0,0,0,0.06);margin:16px 0 0;border-radius:0 0 var(--radius-card, 10px) var(--radius-card, 10px);">
           <div>
-            <button type="button" class="light" data-action="ses-save-draft" style="font-size:13px;font-weight:600;">
+            <button type="button" class="light" data-action="ses-save-draft" style="font-size:13px;font-weight:600;padding:8px 16px;">
               💾 Save Note
             </button>
           </div>
-          <div style="display:flex;gap:12px;align-items:center;">
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
             ${isCompleted ? `
-              <span style="font-size:13px;color:#059669;font-weight:700;">✓ Completed (Locked against double completion)</span>
+              <span style="font-size:13px;color:#059669;font-weight:700;">✓ Completed & Billed</span>
             ` : `
-              <button type="button" class="light" data-action="ses-complete-only" data-appt="${curAppt?.id}" data-patient="${p.id}" style="font-size:13px;font-weight:600;color:#2563eb;border-color:#93c5fd;">
+              <div style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:#475569;background:#f8fafc;padding:5px 12px;border-radius:6px;border:1px solid #e2e8f0;">
+                <span>Fee:</span>
+                <span style="font-weight:700;color:#0f172a;">₹</span>
+                <input type="number" id="ses-fee-input" value="${sessionDraft.fee || 750}" min="0" step="50" style="width:65px;padding:2px 6px;font-size:12.5px;font-weight:700;border:1px solid #cbd5e1;border-radius:4px;text-align:right;">
+              </div>
+              <button type="button" class="light" data-action="ses-complete-only" data-appt="${curAppt?.id}" data-patient="${p.id}" style="font-size:13px;font-weight:600;color:#2563eb;border-color:#93c5fd;padding:8px 18px;">
                 ✓ Complete Session
               </button>
-              <button type="button" class="primary" data-action="ses-complete-bill" data-appt="${curAppt?.id}" data-patient="${p.id}" style="font-size:13px;font-weight:600;background:#059669;border-color:#059669;">
-                🚀 Complete & Bill (₹${sessionDraft.fee || 750}) →
+              <button type="button" class="primary" data-action="ses-complete-bill" data-appt="${curAppt?.id}" data-patient="${p.id}" style="font-size:13px;font-weight:600;background:#059669;border-color:#059669;padding:8px 20px;box-shadow:0 2px 6px rgba(5,150,105,0.25);">
+                🚀 Complete & Bill →
               </button>
             `}
           </div>
@@ -14383,7 +14594,7 @@ function viewSessionHistory() {
                   <td style="padding:12px 16px;font-size:12.5px;">${nData.date || (n.created_at || '').slice(0, 10)}</td>
                   <td style="padding:12px 16px;font-size:12.5px;">${esc(nData.therapist || staffName(n.author))}</td>
                   <td style="padding:12px 16px;font-weight:700;">
-                    <span style="color:#e11d48;">${n.pain_before || 5}</span> → <span style="color:#059669;">${n.pain_after || 2}</span>
+                    <span style="color:#e11d48;">${n.pain_before !== undefined && n.pain_before !== null ? n.pain_before : (nData.pain_before ?? '—')}</span> → <span style="color:#059669;">${n.pain_after !== undefined && n.pain_after !== null ? n.pain_after : (nData.pain_after ?? '—')}</span>
                   </td>
                   <td style="padding:12px 16px;font-size:12.5px;max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
                     ${esc(nData.progress_note || 'Session completed per plan')}
@@ -16406,12 +16617,39 @@ document.addEventListener('input', e => {
     exerciseSearch = e.target.value;
     render();
   }
+  if (e.target.id === 'ses-patient-report' && sessionDraft) {
+    sessionDraft.patient_report = e.target.value;
+  }
+  if (e.target.id === 'ses-progress-note' && sessionDraft) {
+    sessionDraft.progress_note = e.target.value;
+  }
+  if (e.target.id === 'ses-next-plan' && sessionDraft) {
+    sessionDraft.next_plan = e.target.value;
+  }
+  if (e.target.id === 'ses-handover' && sessionDraft) {
+    sessionDraft.handover_note = e.target.value;
+  }
+  if (e.target.id === 'ses-fee-input' && sessionDraft) {
+    sessionDraft.fee = parseInt(e.target.value) || 750;
+  }
   if (e.target.dataset.action === 'ses-slider-change') {
     const targetEl = document.getElementById(e.target.dataset.target);
-    if (targetEl) targetEl.textContent = e.target.value + ' / 10';
+    const val = parseInt(e.target.value) || 0;
+    const desc = painDesc(val);
+    if (targetEl) {
+      targetEl.textContent = `${val} / 10 — ${desc.label}`;
+      targetEl.style.color = desc.color;
+    }
     if (!sessionDraft) sessionDraft = {};
-    if (e.target.id === 'ses-pain-before') sessionDraft.pain_before = parseInt(e.target.value) || 0;
-    if (e.target.id === 'ses-pain-after') sessionDraft.pain_after = parseInt(e.target.value) || 0;
+    if (e.target.id === 'ses-pain-before') sessionDraft.pain_before = val;
+    if (e.target.id === 'ses-pain-after') sessionDraft.pain_after = val;
+    
+    const deltaEl = document.getElementById('ses-pain-delta-val');
+    if (deltaEl) {
+      const pB = parseInt(document.getElementById('ses-pain-before')?.value) || sessionDraft.pain_before || 0;
+      const pA = parseInt(document.getElementById('ses-pain-after')?.value) || sessionDraft.pain_after || 0;
+      deltaEl.textContent = painDeltaText(pB, pA);
+    }
   }
 });
 // --- GLOBAL SHORTCUTS & SEARCH ---
@@ -16427,6 +16665,44 @@ document.addEventListener('change', e => {
   if (e.target && e.target.id === 'dash-care-setting-filter') {
     window.dashCareSettingFilter = e.target.value;
     render();
+  }
+  if (e.target && e.target.classList.contains('ses-therapy-check')) {
+    const card = e.target.closest('.ts-modality-card');
+    if (card) card.classList.toggle('active', e.target.checked);
+    const th = e.target.dataset.therapy;
+    if (sessionDraft) {
+      if (!sessionDraft.therapies) sessionDraft.therapies = [];
+      if (e.target.checked) {
+        if (!sessionDraft.therapies.includes(th)) sessionDraft.therapies.push(th);
+      } else {
+        sessionDraft.therapies = sessionDraft.therapies.filter(x => x !== th);
+      }
+    }
+    updateTherapyTotalMinutes();
+  }
+  if (e.target && e.target.classList.contains('ses-therapy-min')) {
+    const th = e.target.dataset.therapy;
+    if (sessionDraft) {
+      if (!sessionDraft.therapies_minutes) sessionDraft.therapies_minutes = {};
+      sessionDraft.therapies_minutes[th] = parseInt(e.target.value) || 15;
+    }
+    updateTherapyTotalMinutes();
+  }
+  if (e.target && e.target.classList.contains('ses-exercise-check')) {
+    const card = e.target.closest('.ts-exercise-card');
+    if (card) card.classList.toggle('active', e.target.checked);
+    const ex = e.target.dataset.exercise;
+    if (sessionDraft) {
+      if (!sessionDraft.exercises) sessionDraft.exercises = [];
+      if (e.target.checked) {
+        if (!sessionDraft.exercises.includes(ex)) sessionDraft.exercises.push(ex);
+      } else {
+        sessionDraft.exercises = sessionDraft.exercises.filter(x => x !== ex);
+      }
+    }
+  }
+  if (e.target && e.target.id === 'ses-send-home-wa' && sessionDraft) {
+    sessionDraft.send_home_exercises = e.target.checked;
   }
 });
 
