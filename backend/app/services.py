@@ -811,11 +811,20 @@ def apply(db, action: str, x, actor: User):
 
     entity = None
     if action == 'patient':
-        # Block duplicate phone numbers unless explicitly confirmed by user
-        confirm_dup = getattr(x, 'confirm_duplicate', False) or data.get('confirm_duplicate', False)
-        if not confirm_dup:
-            dup_phone = db.scalar(select(Patient.id).where(Patient.phone == x.phone).limit(1))
-            require(not dup_phone, f'Phone number {x.phone} is already registered to another patient.', 409)
+        # Allow patients with the same name or shared family phone, but block exact full-detail duplicates
+        req_name = (x.name or '').strip().lower()
+        req_phone = (x.phone or '').strip()
+        req_sex = (getattr(x, 'sex', '') or '').strip().lower()
+        req_dob = str(getattr(x, 'dob', '') or '').strip()
+        req_age = str(getattr(x, 'age', '') or '').strip()
+        for ep in db.scalars(select(Patient).where(Patient.phone == req_phone)):
+            ep_name = (ep.name or '').strip().lower()
+            ep_sex = (ep.gender or '').strip().lower()
+            ep_dob = ep.dob.isoformat() if ep.dob else str((ep.data or {}).get('dob') or '').strip()
+            ep_age = str((ep.data or {}).get('age') or '').strip()
+            same_dob_or_age = (req_dob and ep_dob and req_dob == ep_dob) or (not req_dob and not ep_dob and req_age == ep_age)
+            if ep_name == req_name and ep_sex == req_sex and same_dob_or_age:
+                require(False, f'A patient with the exact same name, phone, age/DOB and gender ({ep.name}) is already registered.', 409)
         p_count = db.scalar(select(func.count(Patient.id))) or 0
         is_enq = getattr(x, 'is_enquiry', False) or getattr(x, 'status', 'Active') == 'Enquiry'
         p_code = f"ENQ-{p_count + 1:04d}" if is_enq else f"PT-{p_count + 1:04d}"
@@ -924,6 +933,7 @@ def apply(db, action: str, x, actor: User):
                 }
             )
             db.add(inv)
+            db.flush()
             if reg_fee_paise > 0:
                 charge(db, entity.id, reg_fee_paise, 'Registration fee', f'invoice:{inv.id}', actor)
             if paid_amt_paise > 0:
@@ -1239,6 +1249,7 @@ def apply(db, action: str, x, actor: User):
                 }
             )
             db.add(inv)
+            db.flush()
             if pat_pay > 0:
                 charge(db, pid, pat_pay, f"Care Plan Package ({cp_code})", f"invoice:{inv.id}", actor)
 
@@ -1643,6 +1654,8 @@ def apply(db, action: str, x, actor: User):
             insurance_status=x.insurance_status or 'None',
             data={**data, 'invoice_id': inv_code, 'status': 'Unpaid', 'created_at': now().isoformat()}
         )
+        db.add(entity)
+        db.flush()
         charge(db, pid, x.total, f'Invoice billed ({inv_code})', f'invoice:{entity.id}', actor)
 
     elif action == 'invoicePay':

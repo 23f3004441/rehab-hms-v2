@@ -480,7 +480,7 @@ function loginScreen(message = '') {
           <div class="login-brand-divider">
             <span class="login-divider-line login-divider-line-left"></span>
             <span class="login-runner-icon" aria-hidden="true">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="#142D52">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="#0D6E64">
                 <path d="M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3c1.3 1.5 3.3 2.5 5.5 2.5v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7z"/>
               </svg>
             </span>
@@ -493,10 +493,10 @@ function loginScreen(message = '') {
         <div class="login-card-container">
           <form id="login-form" class="login-card" novalidate>
             <div class="login-lock-badge" aria-hidden="true">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#142D52" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#0D5C55" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="4" y="11" width="16" height="11" rx="2.5" ry="2.5"></rect>
                 <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                <circle cx="12" cy="16.5" r="1.3" fill="#142D52"></circle>
+                <circle cx="12" cy="16.5" r="1.3" fill="#0D5C55"></circle>
               </svg>
             </div>
             <h1 class="login-card-title">Login</h1>
@@ -8699,7 +8699,7 @@ function viewNewCarePlan() {
             <tbody>
               <tr style="border-bottom:1px solid #f1f5f9;">
                 <td style="padding:12px 16px;font-weight:600;">
-                  Comprehensive Physiotherapy Session (${planDraft.care_setting})
+                  Comprehensive Physiotherapy Session (${esc(planDraft.care_setting || pt?.care_setting || 'OPD')})
                 </td>
                 <td style="padding:12px 16px;text-align:center;">
                   <span id="plan-qty-display">${planDraft.total_sessions}</span> sessions
@@ -8719,7 +8719,7 @@ function viewNewCarePlan() {
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1.5fr;gap:16px;background:#f8fafc;padding:16px;border-radius:8px;border:1px solid #e2e8f0;align-items:center;">
           <div>
             <label style="font-size:12px;font-weight:600;color:#64748b;display:block;margin-bottom:3px;">Package Discount %</label>
-            <input type="number" id="plan-discount-pct" min="0" max="50" value="${planDraft.discount_pct}" data-action="plan-calc-estimate" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
+            <input type="number" id="plan-discount-pct" min="0" max="100" value="${planDraft.discount_pct}" data-action="plan-calc-estimate" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
           </div>
           <div>
             <label style="font-size:12px;font-weight:600;color:#64748b;display:block;margin-bottom:3px;">Insurance Cover %</label>
@@ -9809,7 +9809,7 @@ document.addEventListener('click', async e => {
     });
   }
   const b = e.target.closest('[data-action]');
-  if (!b) return;
+  if (!b || b.tagName === 'SELECT') return;
   if (b.closest('form') && b.type !== 'submit') e.preventDefault();
   const a = b.dataset.action, v = b.dataset.value;
   // Mobile navigation drawer: open/close, and close after choosing a page.
@@ -10323,8 +10323,10 @@ document.addEventListener('click', async e => {
         const pId = planDraft?.patientId || selected;
         const total = parseInt($('#plan-total-sessions')?.value) || planDraft?.total_sessions || 12;
         const rate = parseInt($('#plan-rate')?.value) || planDraft?.rate_per_session || 750;
-        const disc = parseInt($('#plan-discount-pct')?.value) || planDraft?.discount_pct || 10;
-        const ins = parseInt($('#plan-insurance-pct')?.value) || planDraft?.insurance_cover_pct || 0;
+        const rawDisc = parseInt($('#plan-discount-pct')?.value, 10);
+        const disc = Math.max(0, Math.min(100, Number.isFinite(rawDisc) ? rawDisc : (planDraft?.discount_pct ?? 10)));
+        const rawIns = parseInt($('#plan-insurance-pct')?.value, 10);
+        const ins = Math.max(0, Math.min(100, Number.isFinite(rawIns) ? rawIns : (planDraft?.insurance_cover_pct ?? 0)));
         const setting = $('#plan-setting')?.value || planDraft?.care_setting || '';
         if (!setting) {
           toast('Please select a care setting for this care plan.', 'error');
@@ -10347,7 +10349,8 @@ document.addEventListener('click', async e => {
           total_sessions: total,
           duration: parseInt($('#plan-duration')?.value) || 45,
           fee: rate,
-          discount: discAmt,
+          discount: disc,
+          package_discount: disc,
           estimated_total: payable,
           insurance_cover: ins > 0,
           status: 'Draft',
@@ -10379,8 +10382,10 @@ document.addEventListener('click', async e => {
         const pId = planDraft?.patientId || selected;
         const total = parseInt($('#plan-total-sessions')?.value) || planDraft?.total_sessions || 12;
         const rate = parseInt($('#plan-rate')?.value) || planDraft?.rate_per_session || 750;
-        const disc = parseInt($('#plan-discount-pct')?.value) || planDraft?.discount_pct || 10;
-        const ins = parseInt($('#plan-insurance-pct')?.value) || planDraft?.insurance_cover_pct || 0;
+        const rawDisc = parseInt($('#plan-discount-pct')?.value, 10);
+        const disc = Math.max(0, Math.min(100, Number.isFinite(rawDisc) ? rawDisc : (planDraft?.discount_pct ?? 10)));
+        const rawIns = parseInt($('#plan-insurance-pct')?.value, 10);
+        const ins = Math.max(0, Math.min(100, Number.isFinite(rawIns) ? rawIns : (planDraft?.insurance_cover_pct ?? 0)));
         const setting = $('#plan-setting')?.value || planDraft?.care_setting || '';
         if (!setting) {
           toast('Please select a care setting for this care plan.', 'error');
@@ -10406,7 +10411,8 @@ document.addEventListener('click', async e => {
           total_sessions: total,
           duration: duration,
           fee: rate,
-          discount: discAmt,
+          discount: disc,
+          package_discount: disc,
           estimated_total: payable,
           insurance_cover: ins > 0,
           status: 'Active',
@@ -11544,11 +11550,23 @@ document.addEventListener('click', async e => {
       const regForm = document.getElementById('single-page-reg-form');
       if (regForm && !regForm.reportValidity()) return;
 
-      // Check exact phone duplicate block
+      // Allow same name or shared family phone, but block exact full-detail duplicate
+      const cleanName = (regDraft.name || '').trim().toLowerCase();
       const cleanPhone = (regDraft.phone || '').replace(/\D/g, '');
-      const existingWithPhone = (s?.patients || []).find(p => (p.phone || '').replace(/\D/g, '') === cleanPhone);
-      if (existingWithPhone && !dupOverride) {
-        toast(`Phone ${regDraft.phone} is already registered to ${existingWithPhone.name}. Please select 'Different person' or open existing profile.`, 'error');
+      const cleanSex = (regDraft.sex || '').trim().toLowerCase();
+      const cleanDob = String(regDraft.dob || '').trim();
+      const cleanAge = String(regDraft.age || '').trim();
+      const exactDup = (s?.patients || []).find(p => {
+        const pName = (p.name || '').trim().toLowerCase();
+        const pPhone = (p.phone || '').replace(/\D/g, '');
+        const pSex = (p.gender || p.sex || p.data?.sex || '').trim().toLowerCase();
+        const pDob = String(p.dob || p.data?.dob || '').trim();
+        const pAge = String(p.age || p.data?.age || '').trim();
+        const sameAgeDob = (cleanDob && pDob && cleanDob === pDob) || (!cleanDob && !pDob && cleanAge === pAge);
+        return pName === cleanName && pPhone === cleanPhone && pSex === cleanSex && sameAgeDob;
+      });
+      if (exactDup) {
+        toast(`A patient with identical details (${exactDup.name}) is already registered. Open their existing profile instead.`, 'error');
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
@@ -13785,6 +13803,43 @@ document.addEventListener('change', e => {
   if (e.target.id === 'patient-picker') {
     selected = e.target.value;
     render();
+  }
+  const selAct = e.target.closest('select[data-action]');
+  if (selAct) {
+    const sa = selAct.dataset.action;
+    if (sa === 'select-today-session-dropdown') {
+      syncSessionDraftFromDOM();
+      todaySessionPatientId = selAct.value;
+      sessionDraft = null;
+      render();
+      return;
+    }
+    if (sa === 'ses-history-switch-patient' || sa === 'progress-switch-patient') {
+      progressSelectedPatientId = selAct.value;
+      render();
+      return;
+    }
+    if (sa === 'apply-modal-template') {
+      const tVal = selAct.value;
+      if (tVal === 'empty') {
+        ALL_MODULES.forEach(m => {
+          ['create', 'edit', 'sign', 'export'].forEach(p => {
+            const cb = document.getElementById(`modal-perm-${m.id}-${p}`);
+            if (cb) { cb.checked = false; cb.disabled = true; }
+          });
+          const vcb = document.getElementById(`modal-perm-${m.id}-view`);
+          if (vcb) vcb.checked = false;
+        });
+      } else if (tVal === 'all') {
+        ALL_MODULES.forEach(m => {
+          ['view', 'create', 'edit', 'sign', 'export'].forEach(p => {
+            const cb = document.getElementById(`modal-perm-${m.id}-${p}`);
+            if (cb) { cb.checked = true; cb.disabled = false; }
+          });
+        });
+      }
+      return;
+    }
   }
   if (e.target.id === 'schedule-date') {
     scheduleDate = e.target.value;
