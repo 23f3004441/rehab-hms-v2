@@ -6,6 +6,12 @@ from sqlalchemy import select, text, func, or_, delete, update
 from fastapi import HTTPException
 from .models import *
 from .security import hasher, verify, revoke_user_sessions
+from .hrms_services import (
+    HRMS_ACTIONS,
+    apply_hrms_action,
+    hrms_state_payload,
+    sync_users_to_hrms_employees,
+)
 
 log = logging.getLogger("hospai.services")
 
@@ -66,6 +72,7 @@ DEFAULT_ROLES = [
             'discharge_followup': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
             'equipment_inventory': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
             'staff_security': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
+            'hrms': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
         }
     },
     {
@@ -85,6 +92,7 @@ DEFAULT_ROLES = [
             'billing_payments': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
             'reports': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
             'staff_security': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'hrms': {'view': True, 'create': True, 'edit': False, 'sign': False, 'export': False},
         }
     },
     {
@@ -104,6 +112,7 @@ DEFAULT_ROLES = [
             'billing_payments': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
             'reports': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': True},
             'staff_security': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'hrms': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': False},
         }
     },
     {
@@ -123,6 +132,7 @@ DEFAULT_ROLES = [
             'billing_payments': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
             'reports': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': False},
             'staff_security': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'hrms': {'view': True, 'create': True, 'edit': False, 'sign': False, 'export': False},
         }
     },
     {
@@ -142,6 +152,7 @@ DEFAULT_ROLES = [
             'billing_payments': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
             'reports': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
             'staff_security': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'hrms': {'view': True, 'create': True, 'edit': False, 'sign': False, 'export': False},
         }
     },
     {
@@ -161,15 +172,16 @@ DEFAULT_ROLES = [
             'billing_payments': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': True},
             'reports': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': True},
             'staff_security': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
+            'hrms': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
         }
     }
 ]
 
 def ensure_default_roles(db):
     try:
-        existing = {r.id for r in db.scalars(select(RoleDefinition))}
+        existing_roles = {r.id: r for r in db.scalars(select(RoleDefinition))}
         for r in DEFAULT_ROLES:
-            if r['id'] not in existing:
+            if r['id'] not in existing_roles:
                 db.add(RoleDefinition(
                     id=r['id'],
                     name=r['name'],
@@ -178,6 +190,12 @@ def ensure_default_roles(db):
                     permissions=r['permissions'],
                     is_system=r['is_system']
                 ))
+            else:
+                obj = existing_roles[r['id']]
+                perms = dict(obj.permissions or {})
+                if 'hrms' not in perms and 'hrms' in r['permissions']:
+                    perms['hrms'] = dict(r['permissions']['hrms'])
+                    obj.permissions = perms
         db.flush()
     except Exception:
         pass
@@ -1334,7 +1352,22 @@ def apply(db, action: str, x, actor: User):
         x.plan = plan.id
         data['plan'] = plan.id
         therapist = db.get(User, x.therapist)
-        require(therapist and therapist.active and therapist.role in {'therapist', 'clinical_lead'}, 'Select an active therapist.')
+        require(therapist and therapist.active and therapist.role in {'therapist', 'clinical_lead'}, 'Select an active clinician.')
+        hrms_emp = db.scalar(select(HrmsEmployee).where(HrmsEmployee.user_id == therapist.id))
+        if hrms_emp:
+            hrms_sh = db.scalar(select(HrmsShift).where(HrmsShift.employee_id == hrms_emp.id, HrmsShift.date == data['date']))
+            if hrms_sh and (hrms_sh.status in {'Off', 'On Leave'} or hrms_sh.shift_code == 'Off'):
+                require(False, f"{therapist.name} is marked {hrms_sh.status} in HRMS on {data['date']}.", 409)
+            on_lv = db.scalar(
+                select(HrmsLeaveRequest).where(
+                    HrmsLeaveRequest.employee_id == hrms_emp.id,
+                    HrmsLeaveRequest.status == 'Approved',
+                    HrmsLeaveRequest.start_date <= data['date'],
+                    HrmsLeaveRequest.end_date >= data['date'],
+                )
+            )
+            if on_lv:
+                require(False, f"{therapist.name} has approved leave on {data['date']}.", 409)
         t_val = x.time
         if isinstance(t_val, str):
             parts = [int(p) for p in t_val.split(':')]
@@ -1779,7 +1812,16 @@ def apply(db, action: str, x, actor: User):
         appt = db.get(Appointment, x.appointment)
         require(appt, 'Appointment not found.')
         if x.action_type == 'reschedule' and x.new_date:
-            appt.date = str(x.new_date)
+            new_d = str(x.new_date)
+            new_t = x.new_time.strftime('%H:%M') if x.new_time else appt.time
+            th, tm = map(int, new_t.split(':'))
+            start = th * 60 + tm
+            for a in db.scalars(select(Appointment).where(Appointment.date == new_d, Appointment.id != appt.id, Appointment.status.not_in(['Cancelled', 'No-show']))):
+                other = int(a.time[:2]) * 60 + int(a.time[3:])
+                if a.patient == appt.patient or a.therapist == appt.therapist or a.room == appt.room:
+                    require(not (start < other + a.duration and other < start + appt.duration), 'Patient, clinician or room has an overlapping session.')
+            appt.date = new_d
+            appt.time = new_t
             appt.status = 'Scheduled'
         elif x.action_type == 'complete':
             appt.status = 'Completed'
@@ -1855,6 +1897,11 @@ def apply(db, action: str, x, actor: User):
         if getattr(x, 'password', None):
             target.password_hash = hasher.hash(x.password)
         revoke_user_sessions(db, target.id)
+        linked_emp = db.scalar(select(HrmsEmployee).where(HrmsEmployee.user_id == target.id))
+        if linked_emp:
+            linked_emp.name = target.name
+            if x.active is not None:
+                linked_emp.status = 'Active' if target.active else 'Inactive'
         entity = target
 
     elif action == 'userDelete':
@@ -1882,6 +1929,14 @@ def apply(db, action: str, x, actor: User):
         db.execute(update(NursingTask).where(NursingTask.completed_by == target.id).values(completed_by=None))
         db.execute(update(ShiftHandover).where(ShiftHandover.author == target.id).values(author=actor.id))
         db.execute(update(ShiftHandover).where(ShiftHandover.acknowledged_by == target.id).values(acknowledged_by=None))
+        db.execute(update(HrmsEmployee).where(HrmsEmployee.user_id == target.id).values(user_id=None, status='Inactive'))
+        db.execute(update(HrmsAttendance).where(HrmsAttendance.marked_by == target.id).values(marked_by=actor.id))
+        db.execute(update(HrmsLeaveRequest).where(HrmsLeaveRequest.created_by == target.id).values(created_by=actor.id))
+        db.execute(update(HrmsLeaveRequest).where(HrmsLeaveRequest.reviewed_by == target.id).values(reviewed_by=actor.id))
+        db.execute(update(HrmsShift).where(HrmsShift.assigned_by == target.id).values(assigned_by=actor.id))
+        db.execute(update(HrmsPayroll).where(HrmsPayroll.processed_by == target.id).values(processed_by=actor.id))
+        db.execute(update(HrmsPerformance).where(HrmsPerformance.reviewer_id == target.id).values(reviewer_id=actor.id))
+        db.execute(update(HrmsTraining).where(HrmsTraining.recorded_by == target.id).values(recorded_by=actor.id))
 
         db.delete(target)
         entity = None
@@ -2064,6 +2119,8 @@ def apply(db, action: str, x, actor: User):
         entity = apply_outcome_action(db, action, x, data, actor)
     elif action in ('messagingPermission', 'notificationSend', 'notificationRetry', 'notificationManual'):
         entity = apply_messaging_action(db, action, x, data, actor)
+    elif action in HRMS_ACTIONS:
+        entity = apply_hrms_action(db, action, x, data, actor)
 
     else:
         raise HTTPException(404, 'Unknown action.')
@@ -2071,10 +2128,12 @@ def apply(db, action: str, x, actor: User):
     if entity is not None:
         db.add(entity)
         db.flush()
+        if action == 'user':
+            sync_users_to_hrms_employees(db)
         audit_entity_id = str(getattr(entity, 'id', ''))
     else:
         db.flush()
-        audit_entity_id = str(data.get('user_id') or data.get('role_id') or '')
+        audit_entity_id = str(data.get('user_id') or data.get('role_id') or data.get('shift_id') or '')
     db.add(Audit(actor=actor.id, action=action, entity_id=audit_entity_id))
     return {'id': audit_entity_id, 'action': action}
 
@@ -2332,5 +2391,7 @@ def state(db, actor: User):
             if scoped_patient_ids is not None and pl.patient not in scoped_patient_ids:
                 continue
             output['outcomeSummaries'][pl.id] = episode_summary(db, pl, names)
+
+    output.update(hrms_state_payload(db, actor))
 
     return output

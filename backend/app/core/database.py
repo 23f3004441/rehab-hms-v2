@@ -233,3 +233,7 @@ def init_db(engine) -> None:
             ]
             db.add_all(exercises)
 
+        # 7. Sync existing staff Users into unified HrmsEmployee directory
+        from ..hrms_services import sync_users_to_hrms_employees
+        sync_users_to_hrms_employees(db)
+

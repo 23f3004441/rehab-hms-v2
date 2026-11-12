@@ -21,7 +21,7 @@ let s = null, user = null, csrf = '', page = 'Dashboard', selected = '', search 
   astSearchQuery = '', astEpisodeFilter = 'All', astStatusFilter = 'All', astClinicianFilter = 'All',
   astSelectedTemplate = 'Musculoskeletal', astReviewComments = '', astIsSigned = false,
   openNavGroups = {},
-  usersRolesTab = 'users', selectedRoleConfigId = 'therapist', userSearch = '', localRoleDraft = null, isCreatingRole = false, newRoleDraft = null, userMenuOpen = false, userRoleFilter = 'All', schedView = 'daily',
+  usersRolesTab = 'users', selectedRoleConfigId = 'therapist', userSearch = '', localRoleDraft = null, isCreatingRole = false, newRoleDraft = null, userMenuOpen = false, userRoleFilter = 'All', schedView = 'daily', schedClinicianFilter = 'All', schedSettingFilter = 'All', schedStatusFilter = 'All',
   enquiryStageFilter = 'All', regStep = 1, dirQuickFilter = 'All', dirTherapistFilter = 'All', dirMoreFiltersOpen = false,
   dirPageSize = 10, dirPageNum = 1, profileSubTab = 'Overview', enquiryDraft = null, regDraft = {}, regDraftSavedTime = null, regSuccessPatient = null, bookDefaults = null, waDialog = null, selectedSuccessSlot = '10:00', successAssessmentBooked = false, dupOverride = false, dupSearchQuery = '', activeRegSection = '', regExtractedSummary = '', isExtractingDoc = false, pendingExtractionReview = null,
   liveQueueTab = 'All', carePlanFilter = 'All', therapySessionFilter = 'All',
@@ -146,6 +146,20 @@ const allNavSections = [
           { id: 'Users & Roles', label: 'Users & Roles', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>` },
           { id: 'Audit History', label: 'Audit History', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 12h6m-6 4h6m-6-8h6"/></svg>` }
         ]
+      },
+      {
+        id: 'HRMS',
+        label: 'HRMS',
+        module: 'hrms',
+        icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/></svg>`,
+        roles: ['admin', 'clinical_lead', 'accounts', 'therapist', 'nurse', 'reception'],
+        subItems: [
+          { id: 'HRMS Employees', label: 'Employee Management', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>` },
+          { id: 'HRMS Attendance', label: 'Attendance & Leave', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4"/></svg>` },
+          { id: 'HRMS Scheduling', label: 'Shift Scheduling', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>` },
+          { id: 'HRMS Payroll', label: 'Payroll', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>` },
+          { id: 'HRMS Performance', label: 'Performance', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>` }
+        ]
       }
     ]
   }
@@ -168,6 +182,7 @@ function getGroupIdForPage(targetPage) {
           if ((p === 'Therapy Sessions' || p === "Today's Sessions" || p === 'Session Notes' || p === 'Exercise Library' || p === 'Session History') && item.id === 'Therapy Sessions') return item.id;
           if ((p === 'Admissions & Beds' || p === 'Bed Board' || p === 'New Admission' || p === 'Admission Records') && item.id === 'Admissions & Beds') return item.id;
           if ((p === 'Staff & Security' || p === 'Users & Roles' || p === 'Audit History') && (item.id === 'Staff & Security' || item.id === 'Users & Roles')) return item.id;
+          if (p.startsWith('HRMS') && item.id === 'HRMS') return item.id;
         }
       } else {
         if (item.id === p) return item.id;
@@ -207,6 +222,7 @@ const ALL_MODULES = [
   { id: 'billing_payments', name: 'Billing & Payments', hasSign: false, hasCreate: true, hasEdit: true, hasExport: true },
   { id: 'reports', name: 'Reports', hasSign: false, hasCreate: false, hasEdit: false, hasExport: true },
   { id: 'staff_security', name: 'Staff & Security', hasSign: false, hasCreate: true, hasEdit: true, hasExport: true },
+  { id: 'hrms', name: 'HRMS (HR & Staff)', hasSign: true, hasCreate: true, hasEdit: true, hasExport: true },
 ];
 
 function getRoleLabel(roleId) {
@@ -842,7 +858,10 @@ function render() {
       </div>
       <nav aria-label="Main navigation">
         ${allNavSections.map(sec => {
-          const visibleItems = sec.items.filter(item => item.roles.includes(user?.role));
+          const visibleItems = sec.items.filter(item =>
+            item.roles.includes(user?.role) ||
+            (item.module && s?.currentUserRole?.permissions?.[item.module]?.view)
+          );
           if (!visibleItems.length) return '';
           return `
             <div class="nav-section-label">${esc(sec.title)}</div>
@@ -906,8 +925,6 @@ function render() {
         }).join('')}
       </nav>
       <div class="sidebar-bottom">
-        <div class="presence"></div><b>Connected Workspace</b>
-        <small style="color:#728ea2;display:block;margin:4px 0 8px">PostgreSQL · ${esc(roleLabels[user?.role] || user?.role)}</small>
         ${btn('Sign out', 'logout', '', 'sidebar-link')}
       </div>
     </aside>
@@ -1119,9 +1136,23 @@ function pageView() {
     }
     return viewUsersAndRoles();
   }
+  if (page === 'HRMS' || page === 'HRMS Employees') return typeof viewHrmsEmployees === 'function' ? viewHrmsEmployees() : renderDashboard();
+  if (page === 'HRMS Attendance') return typeof viewHrmsAttendance === 'function' ? viewHrmsAttendance() : renderDashboard();
+  if (page === 'HRMS Scheduling') return typeof viewHrmsScheduling === 'function' ? viewHrmsScheduling() : renderDashboard();
+  if (page === 'HRMS Payroll') return typeof viewHrmsPayroll === 'function' ? viewHrmsPayroll() : renderDashboard();
+  if (page === 'HRMS Performance') return typeof viewHrmsPerformance === 'function' ? viewHrmsPerformance() : renderDashboard();
   if (page === 'Reports & Administration' || page === 'Reports') return viewReportsAnalytics();
   return renderDashboard();
 }
+window.hospaiSetPage = function(targetPage) {
+  page = targetPage;
+  syncNavGroupForPage(targetPage);
+  render();
+  window.scrollTo(0, 0);
+};
+window.hospaiGetState = function() {
+  return { s, user, page, selected };
+};
 function selectedPage(target) {
   // helper to switch inner page
 }
@@ -7172,48 +7203,145 @@ function renderFollowupsTab(allPatients, allDischarges, allAppts) {
 
 
 function viewTherapySchedule() {
-  const appts = (s?.appointments || []).filter(a => (a.date || '').slice(0, 10) === scheduleDate).sort((a, b) => (a.time || a.start || '').localeCompare(b.time || b.start || ''));
+  const allDayAppts = (s?.appointments || []).filter(a => (a.date || '').slice(0, 10) === scheduleDate).sort((a, b) => (a.time || a.start || '').localeCompare(b.time || b.start || ''));
+  const clinicians = (s?.staff || []).filter(u => (u.role === 'therapist' || u.role === 'clinical_lead') && u.active !== false);
+  const appts = allDayAppts.filter(a => {
+    if (schedClinicianFilter !== 'All' && a.therapist !== schedClinicianFilter) return false;
+    if (schedSettingFilter !== 'All' && (a.care_setting || 'OPD') !== schedSettingFilter) return false;
+    if (schedStatusFilter !== 'All' && (a.status || 'Scheduled') !== schedStatusFilter) return false;
+    return true;
+  });
   const pts = s?.patients || [];
+  const todayStr = C.today();
 
-  const remindersList = pts.slice(0, 4).map((p, idx) => ({
-    patientId: p.id,
-    patientName: p.name,
-    phone: p.phone || '9876543210',
-    type: idx % 2 === 0 ? '2-Week Post-Discharge Check' : '6-Week Outcome Milestone',
-    dueDate: '2026-11-' + String(6 + idx * 3).padStart(2, '0'),
-    setting: idx === 1 ? 'IPD' : (idx === 2 ? 'Home' : 'OPD'),
-    status: idx === 0 ? 'Due Today' : (idx === 1 ? 'Due This Week' : 'Upcoming'),
-    therapist: (s?.staff || []).find(u => u.role === 'therapist')?.name || 'Rahul Kumar'
-  }));
-
-  // Care setting comes from the appointment's care plan (appointments do not store it);
-  // fall back to the room for bedside / home visits.
-  const apptSetting = a => {
-    const pl = (s?.plans || []).find(x => x.id === a.plan);
-    const v = (pl?.care_setting || pl?.data?.setting || '').toString();
-    if (/^(IPD|Inpatient)/i.test(v) || (!v && a.room === 'Bedside')) return 'IPD';
-    if (/^(Home)/i.test(v) || (!v && a.room === 'Home visit')) return 'Home';
-    return 'OPD';
+  // Build real follow-up reminders from discharged patients & upcoming scheduled appointments
+  const addDays = (iso, days) => {
+    const dt = new Date(`${iso}T00:00:00`);
+    dt.setDate(dt.getDate() + days);
+    return dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   };
-  const settingCls = v => v === 'IPD' ? 'inpatient' : (v === 'Home' ? 'daycare' : 'outpatient');
+  const remindersList = [];
+  (s?.admissions || []).filter(adm => adm.status === 'Discharged').forEach(adm => {
+    const pt = pts.find(p => p.id === adm.patient);
+    if (!pt) return;
+    const disDate = (adm.discharged_at || adm.data?.discharge_date || '').slice(0, 10);
+    if (!disDate) return;
+    [
+      { days: 14, label: '2-Week Post-Discharge Check' },
+      { days: 42, label: '6-Week Outcome Milestone' }
+    ].forEach(m => {
+      const due = addDays(disDate, m.days);
+      const hasAppt = (s?.appointments || []).some(ap => ap.patient === pt.id && ap.date >= due && ap.status !== 'Cancelled');
+      if (!hasAppt && due >= addDays(todayStr, -14)) {
+        remindersList.push({
+          patientId: pt.id,
+          patientName: pt.name,
+          phone: pt.phone || '—',
+          type: m.label,
+          dueDate: due,
+          setting: 'IPD',
+          status: due < todayStr ? 'Overdue' : (due === todayStr ? 'Due Today' : 'Upcoming'),
+          therapist: (clinicians[0]?.name) || 'Clinical Lead'
+        });
+      }
+    });
+  });
+  (s?.appointments || []).filter(ap => ap.status === 'Scheduled' && ap.date >= todayStr && ap.date <= addDays(todayStr, 7)).forEach(ap => {
+    const pt = pts.find(p => p.id === ap.patient);
+    if (!pt) return;
+    remindersList.push({
+      patientId: pt.id,
+      patientName: pt.name,
+      phone: pt.phone || '—',
+      type: `${ap.purpose || 'Therapy session'} (${ap.time || '10:00'})`,
+      dueDate: ap.date,
+      setting: ap.care_setting || 'OPD',
+      status: ap.date === todayStr ? 'Due Today' : 'Upcoming',
+      therapist: staffName(ap.therapist)
+    });
+  });
+  remindersList.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+  // Clinician & Doctor Availability strip for scheduleDate (linked with HRMS shifts & leaves)
+  const hrmsEmps = s?.hrmsEmployees || [];
+  const hrmsShifts = s?.hrmsShifts || [];
+  const availabilityHtml = clinicians.length ? `
+    <div class="card" style="margin-bottom:14px;padding:14px 16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:12px;flex-wrap:wrap;">
+        <div>
+          <strong style="font-size:13.5px;color:#0f172a;">Doctor &amp; Therapist Slot Availability (${esc(scheduleDate)})</strong>
+          <div style="font-size:12px;color:#64748b;">Shows booked slots and HRMS shift/leave status before booking</div>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;">
+        ${clinicians.map(c => {
+          const cAppts = allDayAppts.filter(a => a.therapist === c.id && a.status !== 'Cancelled' && a.status !== 'No-show');
+          const emp = hrmsEmps.find(e => e.user_id === c.id);
+          const sh = emp ? hrmsShifts.find(x => x.employee_id === emp.id && x.date === scheduleDate) : null;
+          const isOff = sh && (sh.status === 'Off' || sh.status === 'On Leave' || sh.shift_code === 'Off');
+          const roleTag = c.role === 'clinical_lead' ? 'Doctor / Lead' : 'Physiotherapist';
+          return `
+            <div style="border:1px solid ${isOff ? '#fecaca' : '#e2e8f0'};background:${isOff ? '#fef2f2' : '#f8fafc'};border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <div>
+                  <div style="font-weight:700;font-size:13px;color:#0f172a;">${esc(c.name)}</div>
+                  <div style="font-size:11px;color:#64748b;">${roleTag}${sh ? ` · ${esc(sh.shift_label)}` : ''}</div>
+                </div>
+                ${isOff
+                  ? `<span class="badge amber" style="font-size:10.5px;">${esc(sh.status)}</span>`
+                  : `<button type="button" class="small light" data-action="book-with-clinician" data-value="${esc(c.id)}" style="font-size:11px;padding:3px 8px;">+ Book</button>`
+                }
+              </div>
+              <div style="font-size:11.5px;color:#475569;">
+                ${cAppts.length
+                  ? cAppts.map(a => `<span style="display:inline-block;background:#e6f4ee;color:#0e6f68;padding:1px 6px;border-radius:4px;margin:2px 3px 0 0;font-weight:600;">${esc(a.time)}</span>`).join('')
+                  : '<span style="color:#64748b;">All slots open</span>'}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  ` : '';
 
   const schedDailyHtml = `
-    <div class="filter-bar">
+    <div class="filter-bar" style="flex-wrap:wrap;gap:10px;">
       <label class="filter-bar__field" for="schedule-date">Schedule date
         <input id="schedule-date" type="date" value="${scheduleDate}">
       </label>
-      <span class="filter-bar__meta" title="Bookings that overlap for the same patient, therapist or room are blocked">Conflict protection active</span>
+      <label class="filter-bar__field" for="sched-clinician-filter">Doctor / Therapist
+        <select id="sched-clinician-filter">
+          <option value="All" ${schedClinicianFilter === 'All' ? 'selected' : ''}>All Clinicians</option>
+          ${clinicians.map(c => `<option value="${esc(c.id)}" ${schedClinicianFilter === c.id ? 'selected' : ''}>${esc(c.name)}${c.role === 'clinical_lead' ? ' (Doctor)' : ''}</option>`).join('')}
+        </select>
+      </label>
+      <label class="filter-bar__field" for="sched-setting-filter">Setting
+        <select id="sched-setting-filter">
+          <option value="All" ${schedSettingFilter === 'All' ? 'selected' : ''}>All Settings</option>
+          <option value="OPD" ${schedSettingFilter === 'OPD' ? 'selected' : ''}>OPD</option>
+          <option value="IPD" ${schedSettingFilter === 'IPD' ? 'selected' : ''}>IPD</option>
+          <option value="Home" ${schedSettingFilter === 'Home' ? 'selected' : ''}>Home</option>
+        </select>
+      </label>
+      <label class="filter-bar__field" for="sched-status-filter">Status
+        <select id="sched-status-filter">
+          <option value="All" ${schedStatusFilter === 'All' ? 'selected' : ''}>All Statuses</option>
+          ${['Scheduled', 'Arrived', 'In session', 'Completed', 'Cancelled'].map(stOpt => `<option value="${stOpt}" ${schedStatusFilter === stOpt ? 'selected' : ''}>${stOpt}</option>`).join('')}
+        </select>
+      </label>
+      <span class="filter-bar__meta" title="Bookings that overlap for the same patient, therapist or room are blocked">Conflict &amp; HRMS leave protection active</span>
     </div>
+    ${availabilityHtml}
     <div class="card" style="padding:0;overflow:hidden;">
       ${appts.length ? `
       <div class="table-scroll">
       <table class="schedule-table">
-        <thead><tr><th>Time</th><th>Patient</th><th>Therapist</th><th>Room</th><th>Care Setting</th><th>Status</th><th>Action</th></tr></thead>
+        <thead><tr><th>Time</th><th>Patient</th><th>Visit Type</th><th>Clinician</th><th>Room</th><th>Care Setting</th><th>Status</th><th>Action</th></tr></thead>
         <tbody>
           ${appts.map(a => {
             const timeDisplay = a.time || a.start || '10:00';
             const roomDisplay = a.room || 'Therapy 1';
-            const isInitialAst = a.type === 'Initial assessment';
+            const isInitialAst = a.type === 'Initial assessment' || a.purpose === 'Initial assessment';
             const careSetting = a.care_setting || 'OPD';
             const settingClass = careSetting === 'IPD' ? 'inpatient' : (careSetting === 'Home' ? 'daycare' : 'outpatient');
             const statusClass = a.status === 'Completed' ? 'completed' : (a.status === 'Arrived' ? 'session' : (a.status === 'Cancelled' ? 'cancelled' : 'scheduled'));
@@ -7222,6 +7350,7 @@ function viewTherapySchedule() {
             <tr>
               <td><b>${esc(timeDisplay)}</b></td>
               <td><b>${name(a.patient)}</b></td>
+              <td>${esc(a.purpose || a.type || 'Therapy session')}</td>
               <td>${staffName(a.therapist)}</td>
               <td>${esc(roomDisplay)}</td>
               <td><span class="badge-setting ${settingClass}" style="font-size:11px;padding:2px 8px;">${esc(careSetting)}</span></td>
@@ -7232,6 +7361,9 @@ function viewTherapySchedule() {
                     <button type="button" class="small light" data-action="arrive" data-value="${esc(a.id)}" title="Mark patient arrived in clinic" style="font-size:12px;padding:5px 10px;font-weight:600;border:1px solid #10b981;background:#ecfdf5;color:#047857;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
                       Check In
+                    </button>
+                    <button type="button" class="small light" data-action="reschedule-appt" data-value="${esc(a.id)}" title="Reschedule date or time" style="font-size:12px;padding:5px 9px;font-weight:600;border:1px solid #cbd5e1;border-radius:6px;cursor:pointer;">
+                      Reschedule
                     </button>
                   ` : ''}
                   ${['Scheduled', 'Arrived', 'In session'].includes(a.status) ? `
@@ -7255,7 +7387,7 @@ function viewTherapySchedule() {
           }).join('')}
         </tbody>
       </table>
-      </div>` : emptyState('No appointments for this date.', btn('Book appointment', 'book', '', 'primary'))}
+      </div>` : emptyState('No appointments match the selected filters for this date.', btn('Book appointment', 'book', '', 'primary'))}
     </div>
   `;
 
@@ -7299,7 +7431,7 @@ function viewTherapySchedule() {
                 </div>
               </td>
             </tr>
-          `).join('')}
+          `).join('') || `<tr><td colspan="7" style="text-align:center;padding:28px;color:#64748b;">No post-discharge or upcoming follow-up reminders due.</td></tr>`}
         </tbody>
       </table>
     </div>
@@ -9451,17 +9583,23 @@ function viewReportsAnalytics() {
       <table class="schedule-table">
         <thead><tr><th>Date</th><th>Patient</th><th>Care Setting</th><th>Payment Mode</th><th>Reference</th><th>Amount</th><th>Receipt</th></tr></thead>
         <tbody>
-          ${pay.map(p => `
+          ${pay.map(p => {
+            const pt = (s?.patients || []).find(x => x.id === p.patient);
+            const cs = pt?.care_setting || pt?.data?.care_setting || 'Outpatient';
+            const csShort = /inpatient|ipd/i.test(cs) ? 'IPD' : (/home/i.test(cs) ? 'Home' : 'OPD');
+            const csCls = csShort === 'IPD' ? 'inpatient' : (csShort === 'Home' ? 'daycare' : 'outpatient');
+            return `
             <tr>
               <td>${p.date}</td>
               <td><b>${name(p.patient)}</b></td>
-              <td><span class="badge-setting outpatient" style="font-size:11px;padding:2px 8px;">OPD</span></td>
+              <td><span class="badge-setting ${csCls}" style="font-size:11px;padding:2px 8px;">${csShort}</span></td>
               <td>${esc(p.method)}</td>
               <td><code>${esc(p.reference || 'REF-AUTO')}</code></td>
               <td><b>${money(p.amount)}</b></td>
               <td><button type="button" class="small" data-action="print-receipt" data-value="${p.id}">Receipt</button></td>
             </tr>
-          `).join('') || `<tr><td colspan="7" style="text-align:center;padding:24px;color:#64748b;">No recent payment records.</td></tr>`}
+          `;
+          }).join('') || `<tr><td colspan="7" style="text-align:center;padding:24px;color:#64748b;">No recent payment records.</td></tr>`}
         </tbody>
       </table>
     </div>
@@ -12472,6 +12610,48 @@ document.addEventListener('click', async e => {
       bookDefaults = null;
       openBookDialog(v || bd.patient || '', bd);
     }
+    else if (a === 'book-with-clinician') {
+      openBookDialog('', { date: scheduleDate, therapist: v });
+    }
+    else if (a === 'reschedule-appt') {
+      const ap = (s?.appointments || []).find(x => x.id === v);
+      if (ap) {
+        modal('Reschedule Appointment', `
+          <input type="hidden" name="appointment" value="${esc(ap.id)}">
+          <input type="hidden" name="patient" value="${esc(ap.patient)}">
+          <input type="hidden" name="action_type" value="reschedule">
+          <div style="margin-bottom:10px;font-size:13px;color:#475569;">Patient: <b>${name(ap.patient)}</b> · Clinician: <b>${staffName(ap.therapist)}</b></div>
+          ${input('New Date *', 'new_date', 'date', ap.date || C.today(), true, `min="${C.today()}"`)}
+          ${input('New Time *', 'new_time', 'time', ap.time || '10:00', true, 'step="900"')}
+          ${input('Reason / Note', 'notes', 'text', '', false)}
+        `, 'followupAction', {}, 'Save Reschedule', 'primary');
+      }
+    }
+    else if (a === 'print-receipt') {
+      const payObj = (s?.payments || []).find(p => p.id === v);
+      if (!payObj) { toast('Payment record not found.', 'error'); return; }
+      const pt = (s?.patients || []).find(p => p.id === payObj.patient);
+      const clinic = s?.settings?.name || 'Restore Physiotherapy & Rehab';
+      printDoc(`
+        <div style="font-family:Inter,sans-serif;max-width:540px;margin:20px auto;padding:24px;border:1px solid #cbd5e1;border-radius:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f766e;padding-bottom:12px;margin-bottom:16px;">
+            <div><h2 style="margin:0;color:#0f766e;">${esc(clinic)}</h2><div style="font-size:12px;color:#64748b;">Official Payment Receipt</div></div>
+            <div style="text-align:right;font-size:12px;"><b>Receipt #:</b> ${esc(payObj.id.slice(0, 8).toUpperCase())}<br><b>Date:</b> ${esc(payObj.date || C.today())}</div>
+          </div>
+          <div style="margin-bottom:16px;font-size:13.5px;line-height:1.7;">
+            <div><b>Patient:</b> ${esc(pt?.name || name(payObj.patient))}</div>
+            <div><b>Care Setting:</b> ${esc(pt?.care_setting || pt?.data?.care_setting || 'Outpatient')}</div>
+            <div><b>Payment Method:</b> ${esc(payObj.method || 'Cash')}</div>
+            <div><b>Reference:</b> ${esc(payObj.reference || '—')}</div>
+          </div>
+          <div style="background:#f0fdfa;border:1px solid #ccfbf1;border-radius:8px;padding:14px;display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-weight:700;color:#0f172a;">Amount Received</span>
+            <span style="font-size:20px;font-weight:800;color:#0f766e;">${money(payObj.amount)}</span>
+          </div>
+          <p style="margin:18px 0 0;font-size:11.5px;color:#64748b;text-align:center;">Computer-generated receipt · ${esc(clinic)}</p>
+        </div>
+      `);
+    }
     else if (a === 'open-create-invoice') {
       const ptId = b.dataset.patient || v || selected || '';
       const plans = (s?.plans || []).filter(p => p.patient === ptId);
@@ -12756,6 +12936,30 @@ document.addEventListener('click', async e => {
         toast(err.message, 'error');
       }
     }
+    else if (a === 'select-role-config') {
+      selectedRoleConfigId = v;
+      localRoleDraft = null;
+      isCreatingRole = false;
+      render();
+    }
+    else if (a === 'select-all-perms') {
+      if (localRoleDraft) {
+        localRoleDraft.permissions = {};
+        ALL_MODULES.forEach(m => {
+          localRoleDraft.permissions[m.id] = { view: true, create: !!m.hasCreate, edit: !!m.hasEdit, sign: !!m.hasSign, export: !!m.hasExport };
+        });
+        render();
+      }
+    }
+    else if (a === 'clear-all-perms') {
+      if (localRoleDraft) {
+        localRoleDraft.permissions = {};
+        ALL_MODULES.forEach(m => {
+          localRoleDraft.permissions[m.id] = { view: false, create: false, edit: false, sign: false, export: false };
+        });
+        render();
+      }
+    }
     else if (a === 'open-create-role-modal' || a === 'duplicate-role') {
       const baseR = v ? (s?.roles || []).find(r => r.id === v) : null;
       openCreateRoleModal(baseR);
@@ -12907,15 +13111,11 @@ document.addEventListener('click', async e => {
     else if (a === 'mark-bed-cleaned') {
       const bedId = e.target.dataset.bed || v;
       try {
-        await transact('cleanBed', { bed: bedId });
+        await transact('bedReady', { bed: bedId });
         toast(`Bed ${bedId} marked clean & ready for admission!`);
         await refresh();
       } catch (err) {
-        // Fallback local update if state exists
-        const bedObj = (s?.beds || []).find(b => b.id === bedId);
-        if (bedObj) bedObj.status = 'Ready';
-        toast(`Bed ${bedId} marked sanitised & ready!`);
-        render();
+        toast(err?.message || `Failed to mark bed ${bedId} ready.`, 'error');
       }
     }
     else if (a === 'nav-new-admission-bed') {
@@ -13588,6 +13788,18 @@ document.addEventListener('change', e => {
   }
   if (e.target.id === 'schedule-date') {
     scheduleDate = e.target.value;
+    render();
+  }
+  if (e.target.id === 'sched-clinician-filter') {
+    schedClinicianFilter = e.target.value;
+    render();
+  }
+  if (e.target.id === 'sched-setting-filter') {
+    schedSettingFilter = e.target.value;
+    render();
+  }
+  if (e.target.id === 'sched-status-filter') {
+    schedStatusFilter = e.target.value;
     render();
   }
   if (e.target.id === 'dir-setting-select') {
@@ -17274,7 +17486,7 @@ function openBookDialog(explicitPatientId, bd) {
   // Care setting, therapist and room from the patient's saved record.
   const setting = ({ 'Outpatient': 'OPD', 'Day Care': 'OPD', 'Inpatient': 'IPD', 'Home Visit': 'Home' })[pt?.care_setting || pData.care_setting] || '';
   const assigned = pt ? assignedTherapistOf(pt) : null;
-  const therapistDefault = assigned && therapists.some(u => u.id === assigned.id) ? assigned.id : '';
+  const therapistDefault = bd.therapist || (assigned && therapists.some(u => u.id === assigned.id) ? assigned.id : '');
   const roomDefault = setting === 'Home' ? 'Home visit' : setting === 'IPD' ? 'Bedside' : '';
 
   // Date never in the past; time = next free half hour when booking for today, otherwise 10:00.
@@ -17298,14 +17510,14 @@ function openBookDialog(explicitPatientId, bd) {
 
   modal('Book Appointment', `
     ${patientField}
-    ${select('Visit type *', 'purpose', [['Therapy session', 'Therapy session'], ['Initial assessment', 'Initial assessment']], bd.purpose || 'Therapy session')}
+    ${select('Visit type *', 'purpose', [['Therapy session', 'Therapy session'], ['Initial assessment', 'Initial assessment'], ['Doctor consultation', 'Doctor consultation'], ['Re-evaluation', 'Re-evaluation']], bd.purpose || 'Therapy session')}
     ${select('Care setting *', 'care_setting', [['OPD', 'OPD (Outpatient clinic)'], ['IPD', 'IPD (Inpatient / bedside)'], ['Home', 'Home visit / community']], setting)}
     ${select('Care plan *', 'plan', planOptions, planDefault).replace('<label>', '<label class="wide">')}
     ${input('Date *', 'date', 'date', date, true, `min="${today}"`)}
     ${input('Time *', 'time', 'time', time, true, 'step="900"')}
     <label>Duration *<select name="duration" required>${durations.map(d => `<option value="${d}" ${d === 45 ? 'selected' : ''}>${d} minutes</option>`).join('')}</select></label>
     ${select('Treatment room *', 'room', ['Therapy 1', 'Therapy 2', 'Neuro gym', 'Bedside', 'Home visit'], roomDefault)}
-    ${select('Physiotherapist *', 'therapist', therapists.length ? therapists.map(u => [u.id, u.name + (u.role === 'clinical_lead' ? ' (Clinical Lead)' : '')]) : [[user.id, user.name]], therapistDefault).replace('<label>', '<label class="wide">')}
+    ${select('Doctor / Physiotherapist *', 'therapist', therapists.length ? therapists.map(u => [u.id, u.name + (u.role === 'clinical_lead' ? ' (Doctor / Clinical Lead)' : '')]) : [[user.id, user.name]], therapistDefault).replace('<label>', '<label class="wide">')}
     <p class="wide book-hint">Clashes with the patient's, therapist's or room's other sessions are checked when you book.</p>
   `, 'book', {}, 'Book Appointment', 'primary');
 }

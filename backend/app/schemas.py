@@ -1,6 +1,6 @@
 import re
 import unicodedata
-from datetime import date, time
+from datetime import date, date as DateType, time
 from typing import Literal, Annotated
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -359,7 +359,7 @@ class BookInput(PatientRef):
     therapist: Short
     room: Literal['Therapy 1', 'Therapy 2', 'Neuro gym', 'Bedside', 'Home visit']
     care_setting: Literal['OPD', 'IPD', 'Home'] = 'OPD'
-    purpose: Literal['Therapy session', 'Initial assessment'] = 'Therapy session'
+    purpose: Literal['Therapy session', 'Initial assessment', 'Doctor consultation', 'Re-evaluation'] = 'Therapy session'
 
 class StatusInput(PatientRef):
     appointment: Short
@@ -531,6 +531,7 @@ class FollowupActionInput(PatientRef):
     appointment: Short
     action_type: Literal['remind', 'reschedule', 'complete'] = 'remind'
     new_date: date | None = None
+    new_time: time | None = None
     notes: str = ''
 
 class BedReadyInput(Input):
@@ -751,7 +752,243 @@ class EnquiryStageInput(PatientRef):
     stage: Literal['New', 'Contacted', 'Assessment booked', 'Registered', 'Lost']
     lost_reason: str = ''
 
+
+# --- HRMS Schemas -----------------------------------------------------------
+
+class HrmsEmployeeCreateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    name: Short
+    email: Email = ''
+    phone: str = Field(default='', max_length=30)
+    department: Short
+    designation: Short
+    employment_type: Literal['Full-time', 'Part-time', 'Contract', 'Visiting Consultant'] = 'Full-time'
+    join_date: date
+    status: Literal['Active', 'On Leave', 'Inactive'] = 'Active'
+    weekly_off: str = Field(default='Sunday', max_length=50)
+    user_id: str | None = None
+    basic_salary: Money = 0
+    allowances: Money = 0
+    default_deductions: Money = 0
+    salary_components: dict = Field(default_factory=dict)
+    address: str = Field(default='', max_length=500)
+    emergency_contact: str = Field(default='', max_length=200)
+    qualifications: str = Field(default='', max_length=500)
+
+    _name = field_validator('name', mode='after')(clean_person_name)
+
+
+class HrmsEmployeeUpdateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    employee_id: Short
+    name: Short | None = None
+    email: Email | None = None
+    phone: str | None = Field(default=None, max_length=30)
+    department: Short | None = None
+    designation: Short | None = None
+    employment_type: Literal['Full-time', 'Part-time', 'Contract', 'Visiting Consultant'] | None = None
+    join_date: date | None = None
+    status: Literal['Active', 'On Leave', 'Inactive'] | None = None
+    weekly_off: str | None = Field(default=None, max_length=50)
+    user_id: str | None = None
+    basic_salary: Money | None = None
+    allowances: Money | None = None
+    default_deductions: Money | None = None
+    salary_components: dict | None = None
+    address: str | None = Field(default=None, max_length=500)
+    emergency_contact: str | None = Field(default=None, max_length=200)
+    qualifications: str | None = Field(default=None, max_length=500)
+
+    _name = field_validator('name', mode='after')(clean_person_name)
+
+
+class HrmsEmployeeStatusInput(Input):
+    employee_id: Short
+    status: Literal['Active', 'On Leave', 'Inactive']
+
+
+class HrmsEmployeeDocumentInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    employee_id: Short
+    doc_name: Short
+    doc_type: str = Field(default='ID / Credential', max_length=80)
+    file_size: str = Field(default='', max_length=50)
+    content: str = Field(default='', max_length=2_000_000)
+    notes: str = Field(default='', max_length=500)
+    remove_doc_id: str | None = None
+
+
+class HrmsAttendanceMarkInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    employee_id: Short
+    date: DateType
+    status: Literal['Present', 'Absent', 'Late', 'On Leave', 'Half Day']
+    in_time: str = Field(default='', max_length=10)
+    out_time: str = Field(default='', max_length=10)
+    notes: str = Field(default='', max_length=500)
+
+
+class HrmsAttendanceCheckInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    employee_id: Short
+    date: DateType | None = None
+    time_str: str = Field(default='', max_length=10)
+    notes: str = Field(default='', max_length=500)
+
+
+class HrmsLeaveRequestInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    employee_id: Short
+    leave_type: Literal['Casual Leave', 'Sick Leave', 'Earned Leave', 'Comp Off', 'Loss of Pay'] = 'Casual Leave'
+    start_date: DateType
+    end_date: DateType
+    reason: Text
+
+    @model_validator(mode='after')
+    def check_dates(self):
+        if self.end_date < self.start_date:
+            raise ValueError('End date cannot be earlier than start date.')
+        if (self.end_date - self.start_date).days > 90:
+            raise ValueError('Leave request cannot exceed 90 days.')
+        return self
+
+
+class HrmsLeaveReviewInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    leave_id: Short
+    status: Literal['Approved', 'Rejected', 'Cancelled']
+    review_note: str = Field(default='', max_length=500)
+
+
+class HrmsShiftCreateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    employee_id: Short
+    date: DateType
+    end_date: DateType | None = None
+    shift_code: Literal['A', 'B', 'C', 'Off', 'Custom'] = 'A'
+    shift_label: str = Field(default='', max_length=80)
+    start_time: str = Field(default='09:00', max_length=10)
+    end_time: str = Field(default='17:00', max_length=10)
+    duty_area: str = Field(default='', max_length=100)
+    status: Literal['Scheduled', 'On Leave', 'Off', 'Completed', 'Cancelled'] = 'Scheduled'
+    notes: str = Field(default='', max_length=500)
+
+    _blank_end = field_validator('end_date', mode='before')(blank_to_none)
+
+
+class HrmsShiftUpdateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    shift_id: Short
+    shift_code: Literal['A', 'B', 'C', 'Off', 'Custom'] | None = None
+    shift_label: str | None = Field(default=None, max_length=80)
+    start_time: str | None = Field(default=None, max_length=10)
+    end_time: str | None = Field(default=None, max_length=10)
+    duty_area: str | None = Field(default=None, max_length=100)
+    status: Literal['Scheduled', 'On Leave', 'Off', 'Completed', 'Cancelled'] | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class HrmsShiftDeleteInput(Input):
+    shift_id: Short
+
+
+class HrmsPayrollGenerateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    month: str = Field(pattern=r'^\d{4}-\d{2}$')
+    employee_id: str | None = None
+    working_days: int = Field(default=26, ge=1, le=31)
+
+
+class HrmsPayrollUpdateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    payroll_id: Short
+    basic_salary: Money | None = None
+    allowances: Money | None = None
+    deductions: Money | None = None
+    attendance_deduction: Money | None = None
+    components: dict | None = None
+    status: Literal['Pending', 'Processed', 'On Hold'] | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class HrmsPayrollProcessInput(Input):
+    payroll_id: Short | None = None
+    month: str | None = None
+    status: Literal['Processed', 'Pending', 'On Hold'] = 'Processed'
+
+
+class HrmsPerformanceCreateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    employee_id: Short
+    review_period: Short
+    goal_title: str = Field(default='', max_length=300)
+    goal_status: Literal['Not Started', 'In Progress', 'Achieved'] = 'In Progress'
+    rating: float = Field(default=0.0, ge=0.0, le=5.0)
+    status: Literal['In Progress', 'Completed'] = 'In Progress'
+    outcome_band: Literal['Exceeds Expectation', 'Meets Expectation', 'Needs Improvement', 'In Progress'] = 'In Progress'
+    goals: list[dict] = Field(default_factory=list)
+    feedback: str = Field(default='', max_length=3000)
+    appraisal_note: str = Field(default='', max_length=2000)
+
+
+class HrmsPerformanceUpdateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    perf_id: Short
+    review_period: str | None = Field(default=None, max_length=50)
+    goal_title: str | None = Field(default=None, max_length=300)
+    goal_status: Literal['Not Started', 'In Progress', 'Achieved'] | None = None
+    rating: float | None = Field(default=None, ge=0.0, le=5.0)
+    status: Literal['In Progress', 'Completed'] | None = None
+    outcome_band: Literal['Exceeds Expectation', 'Meets Expectation', 'Needs Improvement', 'In Progress'] | None = None
+    goals: list[dict] | None = None
+    feedback: str | None = Field(default=None, max_length=3000)
+    appraisal_note: str | None = Field(default=None, max_length=2000)
+
+
+class HrmsTrainingCreateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    employee_id: Short
+    title: Short
+    provider: str = Field(default='', max_length=200)
+    category: Literal['Certification', 'Clinical Workshop', 'Safety & Compliance'] = 'Certification'
+    training_date: date
+    expiry_date: date | None = None
+    status: Literal['Scheduled', 'Completed', 'Expired'] = 'Completed'
+    notes: str = Field(default='', max_length=500)
+
+    _blank_exp = field_validator('expiry_date', mode='before')(blank_to_none)
+
+
+class HrmsTrainingUpdateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    training_id: Short
+    status: Literal['Scheduled', 'Completed', 'Expired'] | None = None
+    expiry_date: date | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+    _blank_exp = field_validator('expiry_date', mode='before')(blank_to_none)
+
+
 SCHEMAS = dict(
+    hrmsEmployeeCreate=HrmsEmployeeCreateInput,
+    hrmsEmployeeUpdate=HrmsEmployeeUpdateInput,
+    hrmsEmployeeStatus=HrmsEmployeeStatusInput,
+    hrmsEmployeeDocument=HrmsEmployeeDocumentInput,
+    hrmsAttendanceMark=HrmsAttendanceMarkInput,
+    hrmsAttendanceCheckIn=HrmsAttendanceCheckInput,
+    hrmsAttendanceCheckOut=HrmsAttendanceCheckInput,
+    hrmsLeaveRequest=HrmsLeaveRequestInput,
+    hrmsLeaveReview=HrmsLeaveReviewInput,
+    hrmsShiftCreate=HrmsShiftCreateInput,
+    hrmsShiftUpdate=HrmsShiftUpdateInput,
+    hrmsShiftDelete=HrmsShiftDeleteInput,
+    hrmsPayrollGenerate=HrmsPayrollGenerateInput,
+    hrmsPayrollUpdate=HrmsPayrollUpdateInput,
+    hrmsPayrollProcess=HrmsPayrollProcessInput,
+    hrmsPerformanceCreate=HrmsPerformanceCreateInput,
+    hrmsPerformanceUpdate=HrmsPerformanceUpdateInput,
+    hrmsTrainingCreate=HrmsTrainingCreateInput,
+    hrmsTrainingUpdate=HrmsTrainingUpdateInput,
     enquiryStage=EnquiryStageInput,
     enquiryConvert=EnquiryConvertInput,
     homeVisitCreate=HomeVisitInput,
@@ -811,38 +1048,49 @@ SCHEMAS = dict(
     notificationManual=NotificationManualInput,
 )
 
+_HRMS_SELF_SERVICE = {'hrmsAttendanceCheckIn', 'hrmsAttendanceCheckOut', 'hrmsLeaveRequest', 'hrmsLeaveReview'}
+_HRMS_MANAGER = {
+    'hrmsEmployeeCreate', 'hrmsEmployeeUpdate', 'hrmsEmployeeStatus', 'hrmsEmployeeDocument',
+    'hrmsAttendanceMark', 'hrmsAttendanceCheckIn', 'hrmsAttendanceCheckOut',
+    'hrmsLeaveRequest', 'hrmsLeaveReview',
+    'hrmsShiftCreate', 'hrmsShiftUpdate', 'hrmsShiftDelete',
+    'hrmsPerformanceCreate', 'hrmsPerformanceUpdate',
+    'hrmsTrainingCreate', 'hrmsTrainingUpdate',
+}
+_HRMS_PAYROLL = {'hrmsPayrollGenerate', 'hrmsPayrollUpdate', 'hrmsPayrollProcess'}
+
 ROLES = {
     'admin': set(SCHEMAS.keys()),
     'reception': {
-        'enquiryStage', 'enquiryConvert', 'homeVisitCreate', 'invoiceCreate', 'invoicePay', 
+        'enquiryStage', 'enquiryConvert', 'homeVisitCreate', 'invoiceCreate', 'invoicePay',
         'patient', 'patientUpdate', 'admit', 'book', 'status', 'bedReady',
         'messagingPermission', 'notificationSend', 'notificationRetry', 'notificationManual',
-        'changePassword', 'firstLoginPassword'
-    },
+        'changePassword', 'firstLoginPassword',
+    } | _HRMS_SELF_SERVICE,
     'clinical_lead': {
-        'enquiryStage', 'enquiryConvert', 'enquiryStage', 'clinicalDischarge', 'homeVisitCreate', 'homeVisitComplete', 'inventoryItem', 'inventoryUsage', 
+        'enquiryStage', 'enquiryConvert', 'clinicalDischarge', 'homeVisitCreate', 'homeVisitComplete', 'inventoryItem', 'inventoryUsage',
         'patientUpdate', 'assessment', 'plan', 'book', 'status', 'complete', 'review', 'discharge',
         'messagingPermission', 'notificationSend', 'notificationRetry', 'notificationManual',
         'signNote', 'amendNote', 'assignPatient', 'unassignPatient',
         'measureTrack', 'measureUpdate', 'measureRetire', 'measureReorder', 'measureSuggestionDismiss', 'outcomeReview', 'outcomeReviewUpdate',
-        'changePassword', 'firstLoginPassword'
-    },
+        'changePassword', 'firstLoginPassword',
+    } | _HRMS_MANAGER,
     'therapist': {
-        'clinicalDischarge', 'homeVisitCreate', 'homeVisitComplete', 'inventoryUsage', 
+        'clinicalDischarge', 'homeVisitCreate', 'homeVisitComplete', 'inventoryUsage',
         'assessment', 'book', 'status', 'complete', 'review',
         'signNote', 'amendNote',
         'measureTrack', 'measureUpdate', 'measureRetire', 'measureReorder', 'measureSuggestionDismiss', 'outcomeReview', 'outcomeReviewUpdate',
-        'changePassword', 'firstLoginPassword'
-    },
+        'changePassword', 'firstLoginPassword',
+    } | _HRMS_SELF_SERVICE,
     'nurse': {
-        'clinicalDischarge', 'inventoryUsage', 
+        'clinicalDischarge', 'inventoryUsage',
         'nursingObservation', 'nursingTaskCreate', 'nursingTaskComplete',
         'shiftHandoverCreate', 'shiftHandoverAck',
-        'changePassword', 'firstLoginPassword'
-    },
+        'changePassword', 'firstLoginPassword',
+    } | _HRMS_SELF_SERVICE,
     'accounts': {
-        'invoiceCreate', 'invoicePay', 
+        'invoiceCreate', 'invoicePay',
         'pay', 'closeDay',
-        'changePassword', 'firstLoginPassword'
-    }
+        'changePassword', 'firstLoginPassword',
+    } | _HRMS_SELF_SERVICE | _HRMS_PAYROLL,
 }

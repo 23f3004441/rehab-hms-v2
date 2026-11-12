@@ -523,3 +523,167 @@ class WhatsAppWebhookEvent(Base):
     provider_message_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     payload: Mapped[dict] = mapped_column(JSON)
+
+
+# =============================================================================
+# HRMS (Human Resource Management System) Domain Tables
+# =============================================================================
+
+class HrmsEmployee(Base):
+    """Unified employee profile shared across Attendance, Scheduling, Payroll, Performance & Training."""
+    __tablename__ = 'hrms_employees'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    emp_code: Mapped[str] = mapped_column(String(30), unique=True, index=True)
+    user_id: Mapped[str | None] = mapped_column(ForeignKey('users.id'), nullable=True, unique=True)
+    name: Mapped[str] = mapped_column(String(200), index=True)
+    email: Mapped[str] = mapped_column(String(200), default='')
+    phone: Mapped[str] = mapped_column(String(30), default='')
+    department: Mapped[str] = mapped_column(String(100), index=True)
+    designation: Mapped[str] = mapped_column(String(150), default='')
+    employment_type: Mapped[str] = mapped_column(String(50), default='Full-time')
+    join_date: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(30), default='Active')
+    weekly_off: Mapped[str] = mapped_column(String(50), default='Sunday')
+    basic_salary: Mapped[int] = mapped_column(BigInteger, default=0)        # paise
+    allowances: Mapped[int] = mapped_column(BigInteger, default=0)          # paise
+    default_deductions: Mapped[int] = mapped_column(BigInteger, default=0)  # paise
+    salary_components: Mapped[dict] = mapped_column(JSON, default=dict)
+    documents: Mapped[list] = mapped_column(JSON, default=list)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        CheckConstraint("status IN ('Active','On Leave','Inactive')", name='hrms_emp_status'),
+    )
+
+
+class HrmsAttendance(Base):
+    """Daily employee attendance, check-in/out timestamps and server-calculated working minutes."""
+    __tablename__ = 'hrms_attendance'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    employee_id: Mapped[str] = mapped_column(ForeignKey('hrms_employees.id'), index=True)
+    date: Mapped[str] = mapped_column(String(10), index=True)
+    status: Mapped[str] = mapped_column(String(20), default='Present')
+    shift_name: Mapped[str] = mapped_column(String(80), default='')
+    in_time: Mapped[str] = mapped_column(String(10), default='')
+    out_time: Mapped[str] = mapped_column(String(10), default='')
+    work_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    notes: Mapped[str] = mapped_column(String(500), default='')
+    marked_by: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        Index('uq_hrms_attendance_emp_date', 'employee_id', 'date', unique=True),
+        CheckConstraint("status IN ('Present','Absent','Late','On Leave','Half Day')", name='hrms_att_status'),
+    )
+
+
+class HrmsLeaveRequest(Base):
+    """Employee leave applications and approval workflow integrated with Attendance & Shifts."""
+    __tablename__ = 'hrms_leave_requests'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    employee_id: Mapped[str] = mapped_column(ForeignKey('hrms_employees.id'), index=True)
+    leave_type: Mapped[str] = mapped_column(String(50), default='Casual Leave')
+    start_date: Mapped[str] = mapped_column(String(10), index=True)
+    end_date: Mapped[str] = mapped_column(String(10), index=True)
+    days: Mapped[int] = mapped_column(Integer, default=1)
+    reason: Mapped[str] = mapped_column(String(1000), default='')
+    status: Mapped[str] = mapped_column(String(20), default='Pending')
+    reviewed_by: Mapped[str | None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_note: Mapped[str] = mapped_column(String(500), default='')
+    created_by: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        CheckConstraint("status IN ('Pending','Approved','Rejected','Cancelled')", name='hrms_leave_status'),
+    )
+
+
+class HrmsShift(Base):
+    """Employee duty shifts & weekly off roster (distinct from patient therapy appointments)."""
+    __tablename__ = 'hrms_shifts'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    employee_id: Mapped[str] = mapped_column(ForeignKey('hrms_employees.id'), index=True)
+    date: Mapped[str] = mapped_column(String(10), index=True)
+    shift_code: Mapped[str] = mapped_column(String(20), default='A')
+    shift_label: Mapped[str] = mapped_column(String(80), default='A (9 AM - 5 PM)')
+    start_time: Mapped[str] = mapped_column(String(10), default='09:00')
+    end_time: Mapped[str] = mapped_column(String(10), default='17:00')
+    department: Mapped[str] = mapped_column(String(100), default='')
+    duty_area: Mapped[str] = mapped_column(String(100), default='')
+    status: Mapped[str] = mapped_column(String(30), default='Scheduled')
+    notes: Mapped[str] = mapped_column(String(500), default='')
+    assigned_by: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        Index('uq_hrms_shift_emp_date', 'employee_id', 'date', unique=True),
+        CheckConstraint("status IN ('Scheduled','On Leave','Off','Completed','Cancelled')", name='hrms_shift_status'),
+    )
+
+
+class HrmsPayroll(Base):
+    """Monthly employee payroll calculations (INR paise), configurable deductions & payslips."""
+    __tablename__ = 'hrms_payroll'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    employee_id: Mapped[str] = mapped_column(ForeignKey('hrms_employees.id'), index=True)
+    month: Mapped[str] = mapped_column(String(7), index=True)
+    working_days: Mapped[int] = mapped_column(Integer, default=26)
+    present_days: Mapped[int] = mapped_column(Integer, default=0)
+    leave_days: Mapped[int] = mapped_column(Integer, default=0)
+    absent_days: Mapped[int] = mapped_column(Integer, default=0)
+    late_days: Mapped[int] = mapped_column(Integer, default=0)
+    basic_salary: Mapped[int] = mapped_column(BigInteger, default=0)
+    allowances: Mapped[int] = mapped_column(BigInteger, default=0)
+    gross_salary: Mapped[int] = mapped_column(BigInteger, default=0)
+    attendance_deduction: Mapped[int] = mapped_column(BigInteger, default=0)
+    deductions: Mapped[int] = mapped_column(BigInteger, default=0)
+    net_salary: Mapped[int] = mapped_column(BigInteger, default=0)
+    components: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(20), default='Pending')
+    processed_by: Mapped[str | None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notes: Mapped[str] = mapped_column(String(500), default='')
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        Index('uq_hrms_payroll_emp_month', 'employee_id', 'month', unique=True),
+        CheckConstraint("status IN ('Pending','Processed','On Hold')", name='hrms_payroll_status'),
+    )
+
+
+class HrmsPerformance(Base):
+    """Employee goals, appraisals, ratings and manager feedback."""
+    __tablename__ = 'hrms_performance'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    employee_id: Mapped[str] = mapped_column(ForeignKey('hrms_employees.id'), index=True)
+    review_period: Mapped[str] = mapped_column(String(50), index=True)
+    goal_title: Mapped[str] = mapped_column(String(300), default='')
+    goal_status: Mapped[str] = mapped_column(String(30), default='In Progress')
+    rating: Mapped[int] = mapped_column(Integer, default=0)  # Stored as rating * 10 (e.g., 45 = 4.5 stars)
+    status: Mapped[str] = mapped_column(String(30), default='In Progress')
+    outcome_band: Mapped[str] = mapped_column(String(50), default='In Progress')
+    goals: Mapped[list] = mapped_column(JSON, default=list)
+    feedback: Mapped[str] = mapped_column(String(3000), default='')
+    appraisal_note: Mapped[str] = mapped_column(String(2000), default='')
+    reviewer_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        CheckConstraint("status IN ('In Progress','Completed')", name='hrms_perf_status'),
+    )
+
+
+class HrmsTraining(Base):
+    """Basic employee training records, certifications and expiry tracking."""
+    __tablename__ = 'hrms_training'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    employee_id: Mapped[str] = mapped_column(ForeignKey('hrms_employees.id'), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    provider: Mapped[str] = mapped_column(String(200), default='')
+    category: Mapped[str] = mapped_column(String(50), default='Certification')
+    training_date: Mapped[str] = mapped_column(String(10))
+    expiry_date: Mapped[str] = mapped_column(String(10), default='')
+    status: Mapped[str] = mapped_column(String(30), default='Completed')
+    notes: Mapped[str] = mapped_column(String(500), default='')
+    recorded_by: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        CheckConstraint("status IN ('Scheduled','Completed','Expired')", name='hrms_train_status'),
+    )
