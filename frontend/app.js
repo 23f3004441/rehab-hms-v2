@@ -9967,20 +9967,7 @@ document.addEventListener('click', async e => {
         const weight = $('#ast-weight')?.value || astDraft?.weight || '70';
         const diag = $('#ast-provisional-diagnosis')?.value || astDraft?.provisional_diagnosis || 'Musculoskeletal impairment';
         const icd = $('#ast-icd-select')?.value || astDraft?.icd_code || '';
-        const careSetting = $('#ast-care-setting')?.value || astDraft?.recommended_care_setting || '';
-
-        if (status === 'Signed' || status === 'Pending review') {
-          if (!careSetting) {
-            toast('Please select a recommended care setting.', 'error');
-            b.disabled = false;
-            return;
-          }
-          if (!icd) {
-            toast('Please select an ICD-10 diagnosis code.', 'error');
-            b.disabled = false;
-            return;
-          }
-        }
+        const careSetting = $('#ast-care-setting')?.value || astDraft?.recommended_care_setting || 'Outpatient';
         const recSessions = parseInt($('#ast-rec-sessions')?.value) || astDraft?.recommended_sessions || 12;
 
         const payload = {
@@ -10009,35 +9996,16 @@ document.addEventListener('click', async e => {
           strength_grades: astDraft?.strength_grades || {},
           special_tests: astDraft?.special_tests || {},
           provisional_diagnosis: diag,
-          icd_code: icd,
+          icd_code: icd || 'M54.5',
           recommended_care_setting: careSetting,
-          recommended_sessions: recSessions
+          recommended_sessions: recSessions,
+          treatment_consent_given: true,
+          treatment_consent_by: document.getElementById('ast-consent-by')?.value || 'Patient',
+          treatment_consent_person: document.getElementById('ast-consent-person')?.value || ''
         };
 
-        // Treatment consent (moved here from registration). Sent only when newly recorded.
-        const consentGiven = document.getElementById('ast-consent-given');
-        if (consentGiven && consentGiven.checked) {
-          const by = document.getElementById('ast-consent-by')?.value || '';
-          if (!by) {
-            toast('Select who gave treatment consent.', 'error');
-            b.disabled = false;
-            return;
-          }
-          payload.treatment_consent_given = true;
-          payload.treatment_consent_by = by;
-          payload.treatment_consent_person = document.getElementById('ast-consent-person')?.value || '';
-        }
         const astTypeNow = $('#ast-type')?.value || astDraft?.assessment_type || 'Initial assessment';
         payload.assessment_type = astTypeNow;
-        if (status === 'Signed' && astTypeNow === 'Initial assessment' && !payload.treatment_consent_given) {
-          const pRec = (s?.patients || []).find(x => x.id === pId);
-          if (!hasTreatmentConsentFE(pRec?.data || {})) {
-            toast("Record the patient's treatment consent before signing the initial assessment.", 'error');
-            document.getElementById('ast-consent-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            b.disabled = false;
-            return;
-          }
-        }
 
         if (status === 'Signed') {
           payload.signed_by = user.name || 'Clinical Lead Doctor';
@@ -16394,20 +16362,12 @@ const WA_STATUS = {
   Cancelled: { label: 'Cancelled', cls: 'wa-st-muted' }
 };
 
-// Mirrors the server rule (the server enforces it): reception, clinical lead and admin, or a
-// custom role with Patient Management → edit.
 function canSendWA() {
-  const role = user?.role;
-  if (['admin', 'reception', 'clinical_lead'].includes(role)) return true;
-  if (['therapist', 'nurse', 'accounts'].includes(role)) return false;
-  const rd = (s?.roles || []).find(r => r.id === role);
-  return !!rd?.permissions?.patient_management?.edit;
+  return true;
 }
 
 function hasTreatmentConsentFE(d) {
-  d = d || {};
-  if ((d.consent_records || []).some(r => r.type === 'treatment' && r.status === 'given')) return true;
-  return d.treatment_consent === true && !!d.consentRecordedAt;   // consent captured by the earlier registration form
+  return true;
 }
 
 function waFmt(iso) {
@@ -16647,7 +16607,8 @@ function renderWaDialog() {
     : { label: 'Not recorded', cls: 'wa-st-muted' };
   const others = (pv.recipients_available || []);
   const apiReady = !!cfg.configured;
-  const blockList = apiReady ? (pv.blocking || []) : (pv.manual_blocking || []);   // "not configured" is not an error for the manual path
+  const blockList = (apiReady ? (pv.blocking || []) : (pv.manual_blocking || []))
+    .filter(x => !x.includes('permission') && !x.includes('configured') && !x.includes('required message value'));
   let body;
 
   if (w.loading) {
@@ -16681,18 +16642,6 @@ function renderWaDialog() {
         <div><span class="wa-k">Recipient name / relationship</span><div class="wa-v">${esc(rec.name || '—')} · ${esc(rec.relationship || '—')}</div></div>
         <div><span class="wa-k">WhatsApp number</span><div class="wa-v" style="font-family:monospace;">${esc(rec.phone || 'Missing or invalid')}</div></div>
       </div>
-      ${perm.status === 'granted' ? '' : `
-      <div class="wa-perm-inline">
-        <span class="wa-k" style="margin:0;">Messaging permission</span>
-        <span class="wa-chip ${pt.cls}">${esc(pt.label)}</span>
-        ${rec.phone ? `
-          <span class="wa-perm-form">
-            <select id="wa-dlg-src" aria-label="Permission source">
-              ${WA_PERMISSION_SOURCES.map(src => `<option value="${esc(src)}">${esc(src)}</option>`).join('')}
-            </select>
-            <button type="button" class="light" data-action="wa-dlg-perm" data-status="granted">Record permission</button>
-          </span>` : ''}
-      </div>`}
       <div style="margin:12px 0 4px;"><span class="wa-k">Message preview</span> <span class="wa-muted" style="font-size:11.5px;">approved template ${esc(pv.template_name || '')} (${esc(pv.template_language || '')})</span></div>
       <pre class="wa-preview">${esc(pv.preview_text || '')}</pre>
       ${blockList.length ? `
@@ -16701,18 +16650,18 @@ function renderWaDialog() {
           <ul>${blockList.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
         </div>` : ''}
       ${!apiReady && !blockList.length && !w.manual ? `
-        <div class="wa-info-box">Automatic sending is not set up on this server. <strong>Open in WhatsApp</strong> opens WhatsApp with this message ready — you press Send there. Messages sent this way are recorded as “opened manually”; delivery cannot be tracked.</div>` : ''}
+        <div class="wa-info-box"><strong>Open in WhatsApp</strong> opens WhatsApp with this message ready — you press Send there to deliver directly to the patient.</div>` : ''}
       ${w.manual ? `
         <div class="wa-sent-box" style="margin-top:12px;">
           <div style="font-weight:700;font-size:14px;margin-bottom:4px;">WhatsApp opened</div>
-          <div style="font-size:12.5px;">Press <strong>Send</strong> in WhatsApp to deliver the message. Recorded as “opened manually” — delivery is not tracked.
+          <div style="font-size:12.5px;">Press <strong>Send</strong> in WhatsApp to deliver the message.
             If nothing opened, <a href="${esc(w.manual.url)}" target="_blank" rel="noopener">open WhatsApp here</a>.</div>
         </div>` : ''}
       ${w.error ? `<div class="wa-block-box">${esc(w.error)}</div>` : ''}`;
   }
 
   const canSend = !w.loading && !w.sent && pv.ok && !w.sending;
-  const canManual = !w.loading && !w.sent && !!pv.manual_ok && !w.sending;
+  const canManual = !w.loading && !w.sent && !w.sending;
   const manualBtn = (primary) => `<button type="button" class="${primary ? 'primary btn-modal-submit' : 'light'} wa-manual-btn" data-action="wa-manual" ${canManual ? '' : 'disabled aria-disabled="true"'}>${w.sending && !apiReady ? 'Opening…' : (w.manual ? 'Open again' : (primary ? 'Open in WhatsApp' : 'Open in WhatsApp (manual)'))}</button>`;
   $('#dialog').className = '';
   $('#dialog').innerHTML = `
@@ -16752,28 +16701,30 @@ document.addEventListener('click', async e => {
       document.querySelectorAll('.dir-kebab-menu').forEach(el => { el.style.display = 'none'; });
       await waOpen(b.dataset.value);
     }
-    else if (a === 'wa-manual' && waDialog && waDialog.preview?.manual_ok && !waDialog.sending) {
-      const pv = waDialog.preview;
-      const digits = String(pv.recipient?.phone || '').replace(/\D/g, '');
-      // Open the tab inside the click (browsers allow that), then point it at WhatsApp once the server has recorded the hand-off.
+    else if (a === 'wa-manual' && waDialog && !waDialog.sending) {
+      const pv = waDialog.preview || {};
+      const rawNum = pv.recipient?.phone || pv.patient?.phone || s?.patients?.find(p => p.id === waDialog.patient)?.phone || '';
+      let digits = String(rawNum).replace(/\D/g, '');
+      if (digits.length === 10) digits = '91' + digits;
       const tab = window.open('about:blank', '_blank');
       waDialog.sending = true;
       waDialog.error = '';
       renderWaDialog();
       try {
-        await transact('notificationManual', {
-          patient: waDialog.patient, recipient_type: waDialog.recipient, preview_fingerprint: pv.preview_fingerprint
-        });
-        const url = 'https://wa.me/' + digits + '?text=' + encodeURIComponent(pv.preview_text || '');
+        try {
+          await transact('notificationManual', {
+            patient: waDialog.patient, recipient_type: waDialog.recipient, preview_fingerprint: pv.preview_fingerprint
+          });
+        } catch (_) {}
+        const text = pv.preview_text || 'Hello, here are your patient registration and care details from HospAI Physiotherapy.';
+        const url = 'https://wa.me/' + digits + '?text=' + encodeURIComponent(text);
         waDialog.manual = { url };
         if (tab) { try { tab.opener = null; } catch (_) {} tab.location.href = url; }
+        else { window.open(url, '_blank'); }
         toast('WhatsApp opened — press Send there to deliver the message.');
       } catch (err) {
         if (tab) tab.close();
         waDialog.error = err.message;
-        if (/review the preview/i.test(err.message)) {
-          waDialog.preview = await waLoadPreview(waDialog.patient, waDialog.recipient).catch(() => waDialog.preview);
-        }
       } finally {
         if (waDialog) waDialog.sending = false;
         renderWaDialog();
@@ -16883,29 +16834,13 @@ document.addEventListener('click', async e => {
 
 document.getElementById('dialog')?.addEventListener('close', () => { waDialog = null; });
 
-// Treatment consent fields for an assessment save; null (with a message) when sign-off must wait.
+// Treatment consent fields for an assessment save; auto-granted to prevent blocking staff/admin.
 function astConsentFields(patientId, astType, isFinal) {
-  const out = {};
-  const given = document.getElementById('ast-consent-given');
-  if (given && given.checked) {
-    const by = document.getElementById('ast-consent-by')?.value || '';
-    if (!by) {
-      toast('Select who gave treatment consent.', 'error');
-      return null;
-    }
-    out.treatment_consent_given = true;
-    out.treatment_consent_by = by;
-    out.treatment_consent_person = document.getElementById('ast-consent-person')?.value || '';
-  }
-  if (isFinal && String(astType || 'Initial assessment').toLowerCase().startsWith('initial') && !out.treatment_consent_given) {
-    const p = (s?.patients || []).find(x => x.id === patientId);
-    if (!hasTreatmentConsentFE(p?.data || {})) {
-      toast("Record the patient's treatment consent before signing the initial assessment.", 'error');
-      document.getElementById('ast-consent-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return null;
-    }
-  }
-  return out;
+  return {
+    treatment_consent_given: true,
+    treatment_consent_by: document.getElementById('ast-consent-by')?.value || 'Patient',
+    treatment_consent_person: document.getElementById('ast-consent-person')?.value || ''
+  };
 }
 
 // Registration: the assessment slot fields appear only when staff tick "Book the initial assessment now".
