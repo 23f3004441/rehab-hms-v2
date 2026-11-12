@@ -14789,83 +14789,181 @@ function viewSessionHistory() {
   const allNotes = s?.notes || [];
   let p = patient(progressSelectedPatientId || selected) || allPatients[0];
 
-  const ptNotes = p ? allNotes.filter(n => n.patient === p.id) : [];
+  const ptNotes = p ? [...allNotes.filter(n => n.patient === p.id)].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.id || '').localeCompare(String(a.id || ''))) : [];
+  const ptChrono = [...ptNotes].reverse();
+  const plan = p ? ((s?.plans || []).find(pl => pl.patient === p.id && pl.status === 'Active') || (s?.plans || []).find(pl => pl.patient === p.id) || null) : null;
+  const nextAppt = p ? poNextAppointment(p) : null;
+  const assess = p ? (s?.assessments || []).filter(a => a.patient === p.id).slice(-1)[0] : null;
+  const basePain = assess?.pain_score ?? assess?.data?.pain_score ?? null;
+  const completed = ptNotes.length;
+  const planned = plan?.total_sessions || plan?.planned_sessions || plan?.data?.total_sessions || 0;
+  const pct = planned > 0 ? Math.min(100, Math.round((completed / planned) * 100)) : (completed > 0 ? 100 : 0);
+  const painDrops = ptChrono
+    .map(n => ({ pb: n.pain_before ?? n.data?.pain_before, pa: n.pain_after ?? n.data?.pain_after }))
+    .filter(x => x.pb != null && x.pa != null);
+  const avgDrop = painDrops.length ? (painDrops.reduce((acc, x) => acc + (Number(x.pb) - Number(x.pa)), 0) / painDrops.length).toFixed(1) : null;
+  const latestNote = ptNotes[0] || null;
 
   return `
     <div class="breadcrumb-nav">
       Clinical Care <span>/</span> Therapy Sessions <span>/</span> <b>Session History</b>
     </div>
 
-    <div class="dash-banner" style="margin-bottom:18px;">
+    <div class="dash-banner" style="margin-bottom:16px;">
       <div class="dash-title-wrap">
         <h1>Patient Session History</h1>
-        <p>Complete historical timeline of rehabilitation sessions, recovery trajectory, and clinical notes.</p>
+        <p>Complete historical timeline of rehabilitation sessions, pain recovery trajectory, and next session updates.</p>
       </div>
-      <div>
-        <select id="ses-history-patient-picker" data-action="ses-history-switch-patient" style="padding:8px 12px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <select id="ses-history-patient-picker" data-action="ses-history-switch-patient" style="padding:8px 12px;font-size:13px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;min-width:220px;">
           ${allPatients.map(pt => `
             <option value="${pt.id}" ${p && pt.id === p.id ? 'selected' : ''}>
-              ${esc(pt.name)} (${pt.data?.patient_id || pt.id.slice(0, 4)})
+              ${esc(pt.name)} (${pt.code || pt.data?.patient_id || pt.id.slice(0, 6)})
             </option>
           `).join('')}
         </select>
+        <button type="button" class="light" data-action="nav" data-value="Progress & Outcomes">Progress &amp; Outcomes →</button>
       </div>
     </div>
 
     ${p ? `
-      <div class="card" style="padding:16px 20px;margin-bottom:18px;border-left:4px solid var(--teal);display:flex;justify-content:space-between;align-items:center;">
+      <div class="card" style="padding:16px 20px;margin-bottom:16px;border-left:4px solid var(--teal);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
         <div>
-          <h2 style="margin:0;font-size:17px;color:#0f172a;">${esc(p.name)}</h2>
-          <div style="font-size:12.5px;color:#64748b;margin-top:4px;">
-            Total Sessions Logged: <b>${ptNotes.length}</b> • Status: <span class="badge badge-green">Active</span>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <h2 style="margin:0;font-size:18px;color:#0f172a;">${esc(p.name)}</h2>
+            <span class="po-opt-uhid">${esc(p.code || p.data?.patient_id || p.id.slice(0, 8))}</span>
+            <span class="badge teal">${esc(plan?.status || 'Active')}</span>
+          </div>
+          <div style="font-size:12.5px;color:#475569;margin-top:5px;">
+            ${plan ? `<b>${esc(plan.code || '')}</b> · ${esc(plan.diagnosis || plan.title || 'Rehabilitation Episode')}` : 'Active Physiotherapy Care'}
+          </div>
+        </div>
+        <div style="display:flex;gap:16px;flex-wrap:wrap;">
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 14px;min-width:110px;">
+            <div style="font-size:11px;color:#64748b;font-weight:600;text-transform:uppercase;">Sessions</div>
+            <div style="font-size:16px;font-weight:700;color:#0f172a;">${completed}${planned ? ` / ${planned}` : ''}</div>
+          </div>
+          <div style="background:#f0fdfa;border:1px solid #ccfbf1;border-radius:8px;padding:8px 14px;min-width:120px;">
+            <div style="font-size:11px;color:#0f766e;font-weight:600;text-transform:uppercase;">Avg Pain Drop</div>
+            <div style="font-size:16px;font-weight:700;color:#0f766e;">${avgDrop !== null ? `-${avgDrop} pts` : '—'}</div>
+          </div>
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 14px;min-width:140px;">
+            <div style="font-size:11px;color:#64748b;font-weight:600;text-transform:uppercase;">Next Visit</div>
+            <div style="font-size:14px;font-weight:700;color:#0f172a;">${nextAppt ? `${poFmtDate(nextAppt.date)} · ${esc(nextAppt.time || 'TBD')}` : 'Not scheduled'}</div>
           </div>
         </div>
       </div>
 
+      <div class="po-visual-grid" style="margin-bottom:16px;">
+        <section class="card po-panel">
+          <div class="po-panel-head">
+            <div>
+              <h3>Pain &amp; Recovery Trajectory</h3>
+              <span class="po-field-hint">Session-by-session pain reduction &amp; care plan progress</span>
+            </div>
+            ${planned ? `<span class="badge teal">${pct}% Complete</span>` : ''}
+          </div>
+          <div class="po-progress-box">
+            <div class="po-progress-meta">
+              <span>Care Plan Progress: <b>${completed}${planned ? ` of ${planned}` : ''} sessions</b></span>
+              <span><b>${pct}%</b></span>
+            </div>
+            <div class="po-progress-bar"><div class="po-progress-fill" style="width:${pct}%"></div></div>
+          </div>
+          ${poSessionPainSvg(ptChrono, basePain)}
+        </section>
+
+        <section class="card po-panel po-next-appt-card">
+          <div class="po-panel-head">
+            <h3>Next Session &amp; Patient Update</h3>
+            ${nextAppt ? `<span class="badge teal">${esc(nextAppt.status)}</span>` : `<span class="badge amber">Not scheduled</span>`}
+          </div>
+          ${nextAppt ? `
+            <div class="po-next-details">
+              <div class="po-next-row"><span>Date</span><b>${poFmtDate(nextAppt.date)}</b></div>
+              <div class="po-next-row"><span>Time</span><b>${esc(nextAppt.time || 'TBD')}</b></div>
+              <div class="po-next-row"><span>Therapist</span><b>${nextAppt.therapist ? staffName(nextAppt.therapist) : 'Assigned Physio'}</b></div>
+              <div class="po-next-row"><span>Room</span><b>${esc(nextAppt.room || 'Main Rehab Suite')}</b></div>
+            </div>
+          ` : `
+            <div class="po-empty po-empty-compact">
+              <b>No upcoming session booked</b>
+              <span>Schedule the next visit so the patient receives confirmed timings.</span>
+              <button type="button" class="light small" data-action="nav" data-value="Book Appointment" style="margin-top:8px;">+ Book Next Session</button>
+            </div>
+          `}
+          <div class="po-wa-box">
+            <div class="po-field-hint" style="margin-bottom:8px;">Send session summary &amp; next timing to <b>${esc(p.name)}</b>.</div>
+            <button type="button" class="primary po-wa-btn" data-action="send-session-wa-update" data-patient="${esc(p.id)}" data-note="${esc(latestNote?.id || '')}" data-appt="${esc(nextAppt?.id || '')}">
+              Send Session &amp; Next Timing Update
+            </button>
+          </div>
+        </section>
+      </div>
+
       <div class="card" style="padding:0;overflow:hidden;">
-        <table class="table-modern" style="width:100%;margin:0;">
-          <thead>
-            <tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0;">
-              <th style="padding:12px 16px;text-align:left;font-size:12px;font-weight:700;">Session #</th>
-              <th style="padding:12px 16px;text-align:left;font-size:12px;font-weight:700;">Date</th>
-              <th style="padding:12px 16px;text-align:left;font-size:12px;font-weight:700;">Therapist</th>
-              <th style="padding:12px 16px;text-align:left;font-size:12px;font-weight:700;">Pain Delta</th>
-              <th style="padding:12px 16px;text-align:left;font-size:12px;font-weight:700;">Summary Note</th>
-              <th style="padding:12px 16px;text-align:right;font-size:12px;font-weight:700;">Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${ptNotes.length > 0 ? ptNotes.map(n => {
-              const nData = n.data || {};
-              return `
-                <tr style="border-bottom:1px solid #f1f5f9;">
-                  <td style="padding:12px 16px;font-weight:700;color:#168F88;">
-                    ${n.session_code || nData.session_id || 'SES-0001'}
-                  </td>
-                  <td style="padding:12px 16px;font-size:12.5px;">${nData.date || (n.created_at || '').slice(0, 10)}</td>
-                  <td style="padding:12px 16px;font-size:12.5px;">${esc(nData.therapist || staffName(n.author))}</td>
-                  <td style="padding:12px 16px;font-weight:700;">
-                    <span style="color:#e11d48;">${n.pain_before !== undefined && n.pain_before !== null ? n.pain_before : (nData.pain_before ?? '—')}</span> → <span style="color:#059669;">${n.pain_after !== undefined && n.pain_after !== null ? n.pain_after : (nData.pain_after ?? '—')}</span>
-                  </td>
-                  <td style="padding:12px 16px;font-size:12.5px;max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                    ${esc(nData.progress_note || 'Session completed per plan')}
-                  </td>
-                  <td style="padding:12px 16px;text-align:right;">
-                    <button type="button" class="light small" data-action="open-note-modal" data-note="${n.id}" style="font-size:11.5px;padding:3px 8px;">
-                      View Note
-                    </button>
+        <div style="padding:14px 18px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;">
+          <h3 style="margin:0;font-size:15px;color:#0f172a;">Recorded Sessions (${ptNotes.length})</h3>
+          <button type="button" class="light small" data-action="nav" data-value="Today's Sessions">+ Record Session</button>
+        </div>
+        <div class="table-scroll">
+          <table class="table-modern" style="width:100%;margin:0;">
+            <thead>
+              <tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0;">
+                <th style="padding:12px 16px;text-align:left;font-size:11.5px;font-weight:700;color:#475569;text-transform:uppercase;">Session #</th>
+                <th style="padding:12px 16px;text-align:left;font-size:11.5px;font-weight:700;color:#475569;text-transform:uppercase;">Date &amp; Therapist</th>
+                <th style="padding:12px 16px;text-align:left;font-size:11.5px;font-weight:700;color:#475569;text-transform:uppercase;">Pain Delta</th>
+                <th style="padding:12px 16px;text-align:left;font-size:11.5px;font-weight:700;color:#475569;text-transform:uppercase;">Therapies &amp; Exercises</th>
+                <th style="padding:12px 16px;text-align:left;font-size:11.5px;font-weight:700;color:#475569;text-transform:uppercase;">Clinical Note</th>
+                <th style="padding:12px 16px;text-align:right;font-size:11.5px;font-weight:700;color:#475569;text-transform:uppercase;">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${ptNotes.length > 0 ? ptNotes.map(n => {
+                const nData = n.data || {};
+                const pb = n.pain_before !== undefined && n.pain_before !== null ? n.pain_before : (nData.pain_before ?? null);
+                const pa = n.pain_after !== undefined && n.pain_after !== null ? n.pain_after : (nData.pain_after ?? null);
+                const improved = pb != null && pa != null && Number(pa) < Number(pb);
+                const tx = n.treatment || nData.therapies_done || 'Physiotherapy session';
+                const ex = n.exercises_done || nData.exercises_done || '';
+                const th = n.therapist ? staffName(n.therapist) : (nData.therapist ? staffName(nData.therapist) : staffName(n.author));
+                return `
+                  <tr style="border-bottom:1px solid #f1f5f9;">
+                    <td style="padding:12px 16px;font-weight:700;color:#168F88;white-space:nowrap;">
+                      ${esc(n.code || n.session_code || nData.session_id || 'SES-0001')}
+                    </td>
+                    <td style="padding:12px 16px;font-size:12.5px;">
+                      <div style="font-weight:600;color:#0f172a;">${poFmtDate(n.date || nData.date || (n.created_at || '').slice(0, 10))}</div>
+                      <div style="color:#64748b;font-size:12px;">${th}</div>
+                    </td>
+                    <td style="padding:12px 16px;white-space:nowrap;">
+                      <span class="badge ${improved ? 'teal' : ''}">${pb ?? '—'} → ${pa ?? '—'} / 10</span>
+                    </td>
+                    <td style="padding:12px 16px;font-size:12.5px;max-width:260px;">
+                      <div style="color:#0f172a;">${esc(tx)}</div>
+                      ${ex ? `<div style="color:#64748b;font-size:11.5px;margin-top:2px;">Ex: ${esc(ex)}</div>` : ''}
+                    </td>
+                    <td style="padding:12px 16px;font-size:12.5px;max-width:240px;color:#334155;">
+                      ${esc(n.note || nData.progress_note || 'Session completed per plan')}
+                    </td>
+                    <td style="padding:12px 16px;text-align:right;white-space:nowrap;">
+                      <div style="display:inline-flex;gap:6px;">
+                        <button type="button" class="light small" data-action="open-note-modal" data-note="${esc(n.id)}">View Note</button>
+                        <button type="button" class="light small" data-action="send-session-wa-update" data-patient="${esc(p.id)}" data-note="${esc(n.id)}" data-appt="${esc(nextAppt?.id || '')}">Send Update</button>
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              }).join('') : `
+                <tr>
+                  <td colspan="6" style="text-align:center;padding:48px 16px;color:#64748b;">
+                    No past sessions recorded for this patient.
                   </td>
                 </tr>
-              `;
-            }).join('') : `
-              <tr>
-                <td colspan="6" style="text-align:center;padding:48px 16px;color:#64748b;">
-                  No past sessions recorded for this patient.
-                </td>
-              </tr>
-            `}
-          </tbody>
-        </table>
+              `}
+            </tbody>
+          </table>
+        </div>
       </div>
     ` : ''}
   `;
