@@ -975,33 +975,66 @@ dialog::backdrop { background: #10243390; backdrop-filter: blur(3px); }
   align-items: center;
   justify-content: center;
   text-align: center;
-  max-width: 520px;
+  max-width: 640px;
   width: 100%;
-  padding: 28px 32px;
-  border-radius: 32px;
+  padding: 32px 36px;
+  border-radius: 36px;
   background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.65) 52%, rgba(255, 255, 255, 0) 78%);
 }
 
-.login-brand-logo {
-  width: clamp(260px, 22vw, 340px);
+.login-brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  text-align: left;
+}
+
+.login-brand-mark {
+  width: clamp(86px, 8vw, 118px);
   height: auto;
   display: block;
-  margin: 0 auto;
-  filter: drop-shadow(0 2px 8px rgba(20, 45, 82, 0.06));
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 8px rgba(20, 45, 82, 0.08));
+}
+
+.login-brand-text-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  line-height: 1.1;
+}
+
+.login-brand-title {
+  font-size: clamp(28px, 2.6vw, 38px);
+  font-weight: 800;
+  letter-spacing: -0.5px;
+  line-height: 1;
+}
+.login-brand-title .hosp { color: #123B63; }
+.login-brand-title .ai { color: #C4252D; }
+
+.login-brand-tagline {
+  margin-top: 5px;
+  font-size: clamp(11px, 0.95vw, 13.5px);
+  font-weight: 600;
+  color: #1E293B;
+  letter-spacing: 0.1px;
 }
 
 .login-brand-divider {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  margin: 22px 0 14px;
+  gap: 16px;
+  margin: 26px 0 16px;
   width: 100%;
 }
 
 .login-divider-line {
   height: 1.5px;
-  width: clamp(60px, 8vw, 110px);
+  width: clamp(80px, 11vw, 150px);
 }
 .login-divider-line-left {
   background: linear-gradient(90deg, rgba(13, 92, 85, 0.05) 0%, rgba(13, 92, 85, 0.5) 100%);
@@ -1016,16 +1049,16 @@ dialog::backdrop { background: #10243390; backdrop-filter: blur(3px); }
   justify-content: center;
 }
 .login-runner-icon svg {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   fill: #0D6E64;
 }
 
 .login-brand-sub {
-  font-size: clamp(12px, 1.05vw, 14.5px);
+  font-size: clamp(11.5px, 1vw, 14px);
   font-weight: 700;
   color: #0B4F4A;
-  letter-spacing: 3.5px;
+  letter-spacing: 3.6px;
   text-transform: uppercase;
   text-align: center;
   white-space: nowrap;

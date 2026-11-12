@@ -476,7 +476,13 @@ function loginScreen(message = '') {
     <div class="login-split-page">
       <div class="login-left-section">
         <div class="login-brand-wrapper">
-          <img src="/assets/logo-horizontal-transparent.png" alt="HospAI • Ai Driven Healthcare Optimization" class="login-brand-logo" onerror="this.src='/assets/logo.png'">
+          <div class="login-brand-lockup">
+            <img src="/assets/logo-mark-transparent.png" alt="HospAI Logo" class="login-brand-mark" onerror="this.src='/assets/logo-horizontal-transparent.png'">
+            <div class="login-brand-text-col">
+              <div class="login-brand-title"><span class="hosp">Hosp</span><span class="ai">AI</span></div>
+              <div class="login-brand-tagline">AI-Driven Healthcare Optimization</div>
+            </div>
+          </div>
           <div class="login-brand-divider">
             <span class="login-divider-line login-divider-line-left"></span>
             <span class="login-runner-icon" aria-hidden="true">
@@ -2143,14 +2149,6 @@ function renderDashboard() {
           <option value="IPD" ${activeSettingFilter === 'IPD' ? 'selected' : ''}>IPD (Inpatient)</option>
           <option value="Home" ${activeSettingFilter === 'Home' ? 'selected' : ''}>Home Care</option>
         </select>
-        <button type="button" class="btn-outline-primary" data-action="book">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-          Book appointment
-        </button>
-        <button type="button" class="btn-primary" data-action="nav" data-value="New Registration">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          Register patient
-        </button>
       </div>
     </div>
 
