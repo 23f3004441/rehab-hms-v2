@@ -1251,7 +1251,7 @@ def apply(db, action: str, x, actor: User):
             db.add(inv)
             db.flush()
             if pat_pay > 0:
-                charge(db, pid, pat_pay, f"Care Plan Package ({cp_code})", f"invoice:{inv.id}", actor)
+                charge(db, pid, pat_pay, f"Care Plan Package ({entity.plan_code or 'CP'})", f"invoice:{inv.id}", actor)
 
             # B. Automatically create appointment series in Scheduling
             per_week = data.get('sessions_per_week', 3)
