@@ -15296,7 +15296,7 @@ function poPatientSessions(p, plan) {
 
 function poNextAppointment(p) {
   if (!p) return null;
-  const todayStr = today();
+  const todayStr = (typeof C !== 'undefined' && typeof C.today === 'function') ? C.today() : new Date().toISOString().slice(0, 10);
   const upcoming = (s?.appointments || [])
     .filter(a => a.patient === p.id && ['Scheduled', 'Confirmed', 'Checked In'].includes(a.status) && String(a.date || '') >= todayStr)
     .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.time || '').localeCompare(String(b.time || '')));
