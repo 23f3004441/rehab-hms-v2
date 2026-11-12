@@ -15303,6 +15303,11 @@ function poNextAppointment(p) {
   return upcoming[0] || null;
 }
 
+function poRawStaffName(id) {
+  if (!id) return '';
+  return (s?.staff || []).find(u => u.id === id)?.name || id;
+}
+
 function buildSessionUpdateWhatsAppText(p, note, nextAppt) {
   const ptName = p?.name || 'Patient';
   const ptCode = p?.code ? ` (${p.code})` : '';
@@ -15313,7 +15318,7 @@ function buildSessionUpdateWhatsAppText(p, note, nextAppt) {
   ];
   if (note) {
     lines.push(`• *Date:* ${poFmtDate(note.date)}`);
-    if (note.therapist) lines.push(`• *Therapist:* ${note.therapist}`);
+    if (note.therapist) lines.push(`• *Therapist:* ${poRawStaffName(note.therapist)}`);
     const pb = note.pain_before ?? note.data?.pain_before;
     const pa = note.pain_after ?? note.data?.pain_after;
     if (pb != null || pa != null) {
@@ -15335,7 +15340,7 @@ function buildSessionUpdateWhatsAppText(p, note, nextAppt) {
     lines.push(`📅 *Next Scheduled Session:*`);
     lines.push(`• *Date:* ${poFmtDate(nextAppt.date)}`);
     lines.push(`• *Time:* ${nextAppt.time || 'To be confirmed'}`);
-    if (nextAppt.therapist) lines.push(`• *Therapist:* ${nextAppt.therapist}`);
+    if (nextAppt.therapist) lines.push(`• *Therapist:* ${poRawStaffName(nextAppt.therapist)}`);
     if (nextAppt.room) lines.push(`• *Room:* ${nextAppt.room}`);
   } else {
     lines.push(`📅 *Next Session:* Please reply or contact our front desk to confirm your next appointment timing.`);
@@ -15364,14 +15369,46 @@ function poSessionPainSvg(sessions, baselinePain) {
   if (!pts.length) {
     return `<div class="po-empty">${poIcon('chart')}<b>No pain scores recorded yet</b><span>Complete a therapy session with Pain Before/After scores to plot the recovery trajectory.</span></div>`;
   }
-  const w = 520, h = 190, pl = 34, pr = 22, pt = 18, pb = 32;
+  const w = 520, h = 185, pl = 34, pr = 28, pt = 20, pb = 32;
   const cw = w - pl - pr, ch = h - pt - pb;
-  const xFor = i => pts.length === 1 ? pl + cw / 2 : pl + (i / (pts.length - 1)) * cw;
   const yFor = val => pt + ((10 - Math.max(0, Math.min(10, val))) / 10) * ch;
   const grid = [0, 2, 4, 6, 8, 10].map(v => {
     const y = yFor(v);
     return `<line x1="${pl}" y1="${y}" x2="${w - pr}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="3 3"/><text x="${pl - 8}" y="${y + 4}" text-anchor="end" font-size="10" fill="#64748b">${v}</text>`;
   }).join('');
+
+  if (pts.length === 1) {
+    const d = pts[0];
+    const x1 = pl + 60, x2 = w - pr - 60;
+    const y1 = yFor(d.before), y2 = yFor(d.after), y0 = yFor(0);
+    const midX = (x1 + x2) / 2;
+    const pathD = `M${x1},${y1} C${midX},${y1} ${midX},${y2} ${x2},${y2}`;
+    const areaD = `${pathD} L${x2},${y0} L${x1},${y0} Z`;
+    const drop = d.before - d.after;
+    const dropPct = d.before > 0 ? Math.round((drop / d.before) * 100) : 0;
+    return `
+      <div class="po-chart-wrap">
+        <div class="po-chart-legend">
+          <span><i style="background:#f59e0b"></i> Pre-Session Pain</span>
+          <span><i style="background:#0d9488"></i> Post-Session Pain</span>
+          ${drop > 0 ? `<span style="margin-left:auto;color:#0f766e;font-weight:700;">↓ ${drop} pts (${dropPct}% reduction)</span>` : ''}
+        </div>
+        <svg viewBox="0 0 ${w} ${h}" class="po-pain-svg" role="img" aria-label="Session 1 pain reduction chart">
+          <defs><linearGradient id="poPainGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0d9488" stop-opacity="0.22"/><stop offset="100%" stop-color="#0d9488" stop-opacity="0.02"/></linearGradient></defs>
+          ${grid}
+          <path d="${areaD}" fill="url(#poPainGrad)"/>
+          <path d="${pathD}" fill="none" stroke="#0d9488" stroke-width="3" stroke-linecap="round"/>
+          <circle cx="${x1}" cy="${y1}" r="6" fill="#f59e0b" stroke="#fff" stroke-width="2"/>
+          <circle cx="${x2}" cy="${y2}" r="6" fill="#0d9488" stroke="#fff" stroke-width="2"/>
+          <text x="${x1}" y="${y1 - 11}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#b45309">${d.before} / 10</text>
+          <text x="${x2}" y="${y2 - 11}" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f766e">${d.after} / 10</text>
+          <text x="${x1}" y="${h - 8}" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">${esc(d.label)} Pre-Session</text>
+          <text x="${x2}" y="${h - 8}" text-anchor="middle" font-size="11" font-weight="600" fill="#0f766e">${esc(d.label)} Post-Session</text>
+        </svg>
+      </div>`;
+  }
+
+  const xFor = i => pl + (i / (pts.length - 1)) * cw;
   const beforePath = pts.map((d, i) => `${i === 0 ? 'M' : 'L'}${xFor(i).toFixed(1)},${yFor(d.before).toFixed(1)}`).join(' ');
   const afterPath = pts.map((d, i) => `${i === 0 ? 'M' : 'L'}${xFor(i).toFixed(1)},${yFor(d.after).toFixed(1)}`).join(' ');
   const areaAfter = `${afterPath} L${xFor(pts.length - 1).toFixed(1)},${yFor(0).toFixed(1)} L${xFor(0).toFixed(1)},${yFor(0).toFixed(1)} Z`;
@@ -15395,9 +15432,9 @@ function poSessionPainSvg(sessions, baselinePain) {
       <svg viewBox="0 0 ${w} ${h}" class="po-pain-svg" role="img" aria-label="Pain and recovery trajectory chart">
         <defs><linearGradient id="poPainGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0d9488" stop-opacity="0.22"/><stop offset="100%" stop-color="#0d9488" stop-opacity="0.02"/></linearGradient></defs>
         ${grid}
-        ${pts.length > 1 ? `<path d="${areaAfter}" fill="url(#poPainGrad)"/>` : ''}
-        ${pts.length > 1 ? `<path d="${beforePath}" fill="none" stroke="#f59e0b" stroke-width="2" stroke-dasharray="5 3"/>` : ''}
-        ${pts.length > 1 ? `<path d="${afterPath}" fill="none" stroke="#0d9488" stroke-width="2.5"/>` : ''}
+        <path d="${areaAfter}" fill="url(#poPainGrad)"/>
+        <path d="${beforePath}" fill="none" stroke="#f59e0b" stroke-width="2" stroke-dasharray="5 3"/>
+        <path d="${afterPath}" fill="none" stroke="#0d9488" stroke-width="2.5"/>
         ${dots}
       </svg>
     </div>`;
@@ -15446,10 +15483,10 @@ function poSessionVisualsPanel(p, plan, sm) {
         </div>
         ${nextAppt ? `
           <div class="po-next-details">
-            <div class="po-next-row"><span>📅 Date</span><b>${poFmtDate(nextAppt.date)}</b></div>
-            <div class="po-next-row"><span>⏰ Time</span><b>${esc(nextAppt.time || 'TBD')}</b></div>
-            <div class="po-next-row"><span>👨‍⚕️ Therapist</span><b>${esc(nextAppt.therapist || 'Assigned Physio')}</b></div>
-            <div class="po-next-row"><span>🏥 Room</span><b>${esc(nextAppt.room || 'Main Rehab Suite')}</b></div>
+            <div class="po-next-row"><span>Date</span><b>${poFmtDate(nextAppt.date)}</b></div>
+            <div class="po-next-row"><span>Time</span><b>${esc(nextAppt.time || 'TBD')}</b></div>
+            <div class="po-next-row"><span>Therapist</span><b>${nextAppt.therapist ? staffName(nextAppt.therapist) : 'Assigned Physio'}</b></div>
+            <div class="po-next-row"><span>Room</span><b>${esc(nextAppt.room || 'Main Rehab Suite')}</b></div>
           </div>
         ` : `
           <div class="po-empty po-empty-compact">
@@ -15459,9 +15496,9 @@ function poSessionVisualsPanel(p, plan, sm) {
           </div>
         `}
         <div class="po-wa-box">
-          <div class="po-field-hint" style="margin-bottom:8px;">Send latest session progress, pain score update, and next session timing directly to <b>${esc(p.name)}</b>.</div>
+          <div class="po-field-hint" style="margin-bottom:8px;">Send session summary &amp; next timing to <b>${esc(p.name)}</b>.</div>
           <button type="button" class="primary po-wa-btn" data-action="send-session-wa-update" data-patient="${esc(p.id)}" data-note="${esc(latest?.id || '')}" data-appt="${esc(nextAppt?.id || '')}">
-            💬 Send Session &amp; Next Timing Update
+            Send Session &amp; Next Timing Update
           </button>
         </div>
       </section>
@@ -15483,11 +15520,11 @@ function poSessionVisualsPanel(p, plan, sm) {
                 <div class="po-timeline-head">
                   <div>
                     <b>${poFmtDate(n.date)}</b>
-                    <span class="po-field-hint"> · ${esc(n.therapist || 'Physiotherapist')}</span>
+                    <span class="po-field-hint"> · ${n.therapist ? staffName(n.therapist) : 'Physiotherapist'}</span>
                   </div>
                   <div style="display:flex;align-items:center;gap:8px;">
                     ${(pb != null || pa != null) ? `<span class="badge ${pa < pb ? 'teal' : ''}">Pain ${pb ?? '—'} → ${pa ?? '—'}/10</span>` : ''}
-                    <button type="button" class="light small" data-action="send-session-wa-update" data-patient="${esc(p.id)}" data-note="${esc(n.id)}" data-appt="${esc(nextAppt?.id || '')}" title="Send update &amp; next timing for this session">💬 Send Update</button>
+                    <button type="button" class="light small" data-action="send-session-wa-update" data-patient="${esc(p.id)}" data-note="${esc(n.id)}" data-appt="${esc(nextAppt?.id || '')}" title="Send update &amp; next timing for this session">Send Update</button>
                   </div>
                 </div>
                 <div class="po-timeline-body">
@@ -15543,12 +15580,17 @@ function viewProgressOutcomes() {
         ${poStatCard('goal', 'Goals achieved', sm.goals_total ? `${sm.goals_met} / ${sm.goals_total}` : '—', sm.goals_total ? 'Based on recorded goal status' : 'No goals in the care plan', 'po-tab', 'Care-plan goals', 'Open care-plan goals')}
       </div>
       ${poSessionVisualsPanel(p, plan, sm)}
+      ${active.length ? `
       <div class="po-overview">
         ${poOverviewMeasures(sm)}
         ${poGoalsSummary(sm)}
         ${poTrendPanel(active, cat, true)}
         ${poReviewSummary(plan)}
-      </div>`;
+      </div>` : `
+      <div class="po-overview-2col">
+        ${poGoalsSummary(sm)}
+        ${poReviewSummary(plan)}
+      </div>`}`;
   } else if (poTab === 'Outcome measures') {
     const scoped = poOrderedForDisplay(sm.measures.filter(m => poMeasureScope === 'All' || m.status === poMeasureScope));
     const showTools = sm.measures.length > 6 || sm.measures.some(m => m.status === 'Retired');

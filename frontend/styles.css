@@ -6827,7 +6827,14 @@ button[data-action="wa-send"][disabled] { opacity: .5; cursor: not-allowed; }
   margin-top: 2px;
 }
 @media (max-width: 960px) {
-  .po-visual-grid {
+  .po-visual-grid,
+  .po-overview-2col {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+.po-overview-2col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
 }
