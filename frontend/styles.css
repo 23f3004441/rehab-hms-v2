@@ -38,8 +38,52 @@
   --amber: #f59e0b;
 }
 
-* { box-sizing: border-box; caret-color: transparent; }
-input, textarea, [contenteditable="true"] { caret-color: auto; }
+*, *::before, *::after {
+  box-sizing: border-box;
+  caret-color: transparent !important;
+}
+
+/* Strictly allow caret and text selection only inside editable text inputs */
+input, textarea, [contenteditable="true"], [contenteditable=""] {
+  caret-color: auto !important;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([readonly]),
+textarea {
+  cursor: text;
+}
+
+input[readonly], input[disabled], textarea[disabled] {
+  cursor: default;
+  caret-color: transparent !important;
+}
+
+/* Prevent unwanted carets, selection, and text cursors across application shell & UI elements */
+body, header, nav, aside, footer, section,
+.card, .kpi-card, .badge, .chip, .cond-chip,
+.login-split-page, .login-left-section, .login-right-section, .login-card,
+.login-field, .login-field-icon, .login-brand-wrapper, .modal-card {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+}
+
+/* Ensure interactive controls maintain pointer cursor */
+button, a, select, [role="button"], [data-action], .btn, [onclick], .clickable,
+button *, a *, [role="button"] *, [data-action] *, .btn * {
+  cursor: pointer;
+}
+
+/* Allow text selection only where explicitly desired */
+.selectable, .selectable-text, .clinical-note-content, pre, code {
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
+
 aside, .brand, nav button { user-select: none; }
 body {
   margin: 0;
@@ -47,6 +91,7 @@ body {
   color: var(--text-primary);
   background: var(--page-bg);
   -webkit-font-smoothing: antialiased;
+  cursor: default;
 }
 
 button, input, select, textarea { font: inherit; }
