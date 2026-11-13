@@ -1171,39 +1171,137 @@ function selectedPage(target) {
 // DASHBOARD VIEW FORMS & SUBCARDS (VIEW MODE - NO REDIRECT)
 // ============================================================================
 
+function getDashboardMetrics(s, activeDateFilter = 'Today', activeSettingFilter = 'All') {
+  const allPatients = s?.patients || [];
+  const allAdmissions = s?.admissions || [];
+  const allAppts = s?.appointments || [];
+  const allPayments = s?.payments || [];
+  const allBeds = s?.beds || [];
+  const allPlans = s?.plans || [];
+  const allNotes = s?.notes || [];
+  const allInvoices = s?.invoices || [];
+  const todayStr = C.today();
+
+  let filteredAppts = allAppts;
+  let filteredPayments = allPayments;
+  let dateFilterLabel = 'Today';
+  let capacityDays = 1;
+
+  if (activeDateFilter === 'Today') {
+    filteredAppts = allAppts.filter(a => a.date === todayStr);
+    filteredPayments = allPayments.filter(p => (p.date || '').startsWith(todayStr));
+    dateFilterLabel = 'Today';
+    capacityDays = 1;
+  } else if (activeDateFilter === 'This week') {
+    const todayObj = new Date();
+    const mondayOffset = (todayObj.getDay() + 6) % 7;
+    const startWeek = new Date(todayObj);
+    startWeek.setDate(todayObj.getDate() - mondayOffset);
+    const endWeek = new Date(startWeek);
+    endWeek.setDate(startWeek.getDate() + 6);
+    const sStr = startWeek.toISOString().slice(0, 10);
+    const eStr = endWeek.toISOString().slice(0, 10);
+    filteredAppts = allAppts.filter(a => a.date >= sStr && a.date <= eStr);
+    filteredPayments = allPayments.filter(p => (p.date || '') >= sStr && (p.date || '') <= eStr);
+    dateFilterLabel = 'This Week';
+    capacityDays = 6;
+  } else if (activeDateFilter === 'This month') {
+    const mStr = todayStr.slice(0, 7);
+    filteredAppts = allAppts.filter(a => (a.date || '').startsWith(mStr));
+    filteredPayments = allPayments.filter(p => (p.date || '').startsWith(mStr));
+    dateFilterLabel = 'This Month';
+    capacityDays = 25;
+  }
+
+  // Filter by care setting if chosen
+  if (activeSettingFilter === 'OPD') {
+    filteredAppts = filteredAppts.filter(a => !((a.room || '').toLowerCase().includes('bed') || (a.room || '').toLowerCase().includes('home') || (a.care_setting || '').includes('IPD') || (a.care_setting || '').includes('Home')));
+  } else if (activeSettingFilter === 'IPD') {
+    filteredAppts = filteredAppts.filter(a => (a.room || '').toLowerCase().includes('bed') || (a.care_setting || '').includes('IPD') || (a.care_setting || '').includes('Inpatient'));
+  } else if (activeSettingFilter === 'Home') {
+    filteredAppts = filteredAppts.filter(a => (a.room || '').toLowerCase().includes('home') || (a.care_setting || '').includes('Home'));
+  }
+
+  // KPI 1: Appointments Breakdown
+  const totalApptsCount = filteredAppts.length;
+  const compCount = filteredAppts.filter(a => a.status === 'Completed').length;
+  const inProgCount = filteredAppts.filter(a => a.status === 'In session' || a.status === 'In Progress').length;
+  const upcomingCount = filteredAppts.filter(a => ['Scheduled', 'Booked', 'Arrived', 'Waiting'].includes(a.status) || (!['Completed', 'In session', 'In Progress', 'Cancelled', 'No-show'].includes(a.status))).length;
+
+  // KPI 2: Active Care Plans & Reviews Due
+  let filteredPlans = allPlans.filter(p => p.status === 'Active');
+  if (activeSettingFilter === 'OPD') {
+    filteredPlans = filteredPlans.filter(p => (p.care_setting || 'Outpatient').includes('Out') || (p.care_setting || '').includes('OPD'));
+  } else if (activeSettingFilter === 'IPD') {
+    filteredPlans = filteredPlans.filter(p => (p.care_setting || '').includes('Inpatient') || (p.care_setting || '').includes('IPD'));
+  } else if (activeSettingFilter === 'Home') {
+    filteredPlans = filteredPlans.filter(p => (p.care_setting || '').includes('Home'));
+  }
+  const activePlansCount = filteredPlans.length;
+  const reviewsDue = filteredPlans.filter(p => {
+    const rev = p.review || (p.data && p.data.review) || p.target_date || (p.data && p.data.target_date);
+    return rev && rev <= todayStr;
+  }).length;
+
+  // KPI 3: Therapist Utilization
+  const activeTherapists = (s?.staff || []).filter(u => u.role === 'therapist' || u.role === 'clinical_lead' || u.role === 'doctor');
+  const clinicianCount = Math.max(1, activeTherapists.length);
+  const dailySlotsPerClinician = 6;
+  const totalCapacitySlots = clinicianCount * dailySlotsPerClinician * capacityDays;
+  const bookedSlots = filteredAppts.length;
+  const utilPct = totalCapacitySlots > 0 ? Math.min(100, Math.round((bookedSlots / totalCapacitySlots) * 100)) : 0;
+
+  // KPI 4: Collections & Pending Invoices
+  const periodRevenue = filteredPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+  const pendingTotal = allInvoices.filter(i => i.status !== 'Paid').reduce((acc, i) => acc + (i.total - (i.paid_amount || 0)), 0);
+
+  return {
+    todayStr, dateFilterLabel, capacityDays, activeDateFilter, activeSettingFilter,
+    allAppts, filteredAppts, totalApptsCount, compCount, inProgCount, upcomingCount,
+    allPlans, filteredPlans, activePlansCount, reviewsDue,
+    activeTherapists, clinicianCount, dailySlotsPerClinician, totalCapacitySlots, bookedSlots, utilPct,
+    allPayments, filteredPayments, periodRevenue, allInvoices, pendingTotal,
+    allPatients, allAdmissions, allBeds, allNotes
+  };
+}
+
 function openDashboardCardForm(cardKey) {
   dashFormActiveKey = cardKey;
   const dlg = document.getElementById('dialog');
   if (!dlg) return;
 
-  const allPatients = s?.patients || [];
-  const allAppts = s?.appointments || [];
-  const allPayments = s?.payments || [];
-  const allBeds = s?.beds || [];
-  const allPlans = s?.plans || [];
-  const allInvoices = s?.invoices || [];
-  const todayStr = C.today();
+  const activeDateFilter = (typeof dateFilter !== "undefined" ? dateFilter : window.dateFilter) || "Today";
+  const activeSettingFilter = (typeof window.dashCareSettingFilter !== "undefined" ? window.dashCareSettingFilter : "All");
+  const m = getDashboardMetrics(s, activeDateFilter, activeSettingFilter);
 
-  const filteredAppts = allAppts.filter(a => a.date === todayStr);
-  const totalApptsCount = filteredAppts.length;
-  const compCount = filteredAppts.filter(a => a.status === 'Completed').length;
-  const inProgCount = filteredAppts.filter(a => a.status === 'In session' || a.status === 'In Progress').length;
-  const upcomingCount = filteredAppts.filter(a => a.status !== 'Completed' && a.status !== 'In session' && a.status !== 'In Progress').length;
+  const allPatients = m.allPatients;
+  const allAppts = m.allAppts;
+  const allPayments = m.allPayments;
+  const allBeds = m.allBeds;
+  const allPlans = m.allPlans;
+  const allInvoices = m.allInvoices;
+  const todayStr = m.todayStr;
 
-  const activePlans = allPlans.filter(p => p.status === 'Active');
-  const reviewsDue = activePlans.filter(p => p.review <= todayStr).length;
+  const filteredAppts = m.filteredAppts;
+  const totalApptsCount = m.totalApptsCount;
+  const compCount = m.compCount;
+  const inProgCount = m.inProgCount;
+  const upcomingCount = m.upcomingCount;
+
+  const activePlans = m.filteredPlans;
+  const activePlansCount = m.activePlansCount;
+  const reviewsDue = m.reviewsDue;
   const goalsAchieved = allPlans.filter(p => p.status === 'Completed' || (p.data && p.data.outcome_status === 'Achieved')).length || 8;
 
-  const activeTherapists = (s?.staff || []).filter(u => u.role === 'therapist' || u.role === 'clinical_lead' || u.role === 'doctor');
-  const clinicianCount = Math.max(1, activeTherapists.length);
-  const totalCapacitySlots = clinicianCount * 6;
-  const bookedSlots = filteredAppts.length;
-  const utilPct = totalCapacitySlots > 0 ? Math.min(100, Math.round((bookedSlots / totalCapacitySlots) * 100)) : 0;
+  const activeTherapists = m.activeTherapists;
+  const clinicianCount = m.clinicianCount;
+  const totalCapacitySlots = m.totalCapacitySlots;
+  const bookedSlots = m.bookedSlots;
+  const utilPct = m.utilPct;
 
-  const todayPayments = allPayments.filter(p => p.date === todayStr);
-  const todayRevenue = todayPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-  const pendingInvoices = allInvoices.filter(i => i.status !== 'Paid');
-  const pendingToday = pendingInvoices.reduce((sum, i) => sum + (Number(i.balance || i.amount || 0)), 0);
+  const filteredPayments = m.filteredPayments;
+  const todayRevenue = m.periodRevenue;
+  const pendingToday = m.pendingTotal;
 
   const occAdmissions = (s?.admissions || []).filter(a => a.status === 'Active');
   const occBeds = occAdmissions.length;
@@ -1241,16 +1339,16 @@ function openDashboardCardForm(cardKey) {
   let badgeLabel = "View Only";
 
   if (cardKey === 'appointments') {
-    formTitle = "Today's Appointments & Schedule Form";
-    badgeLabel = `${totalApptsCount} Appointments Today`;
+    formTitle = `${m.dateFilterLabel}'s Appointments & Schedule Form`;
+    badgeLabel = `${totalApptsCount} Appointments (${m.dateFilterLabel})`;
   } else if (cardKey === 'care_plans') {
     formTitle = "Active Care Plans & Protocols Form";
-    badgeLabel = `${activePlans.length} Active Protocols`;
+    badgeLabel = `${activePlansCount} Active Protocols`;
   } else if (cardKey === 'utilization') {
     formTitle = "Therapist Clinical Utilization & Capacity Form";
-    badgeLabel = `${utilPct}% Booked Today`;
+    badgeLabel = `${utilPct}% Utilized (${m.dateFilterLabel})`;
   } else if (cardKey === 'collections') {
-    formTitle = "Today's Collections & Revenue Summary Form";
+    formTitle = `${m.dateFilterLabel}'s Collections & Revenue Summary Form`;
     badgeLabel = `${money(todayRevenue)} Collected`;
   } else if (cardKey === 'weekly_sessions') {
     formTitle = "Weekly Clinical Sessions Schedule Form";
@@ -1264,11 +1362,13 @@ function openDashboardCardForm(cardKey) {
   }
 
   const dataPayload = {
-    filteredAppts, allPlans, todayPayments, allInvoices, todayStr, activeTherapists,
-    totalApptsCount, compCount, inProgCount, upcomingCount, todayRevenue, pendingToday,
+    ...m,
+    filteredAppts, allPlans, todayPayments: filteredPayments, filteredPayments, allInvoices, todayStr, activeTherapists,
+    totalApptsCount, compCount, inProgCount, upcomingCount, todayRevenue, periodRevenue: todayRevenue, pendingToday, pendingTotal: pendingToday,
     reviewsDue, goalsAchieved, occAdmissions, totalBeds, occBeds, occPct, opdCount,
     ipdCount, homeCount, weekCounts, weekDays, maxWeeklyCount, allAppts, allPatients,
-    clinicianCount, totalCapacitySlots, bookedSlots, utilPct, dropOffPatients
+    clinicianCount, totalCapacitySlots, bookedSlots, utilPct, dropOffPatients,
+    dateFilterLabel: m.dateFilterLabel, capacityDays: m.capacityDays, activePlansCount
   };
 
   dlg.className = 'modal-dash-form';
@@ -1324,24 +1424,28 @@ function openDashboardCardForm(cardKey) {
 function renderDashboardSubCard(cardKey, data) {
   const {
     allPlans = [], totalApptsCount = 0, todayRevenue = 0, reviewsDue = 0,
-    opdCount = 0, ipdCount = 0, homeCount = 0, utilPct = 0
+    opdCount = 0, ipdCount = 0, homeCount = 0, utilPct = 0,
+    activePlansCount = 0, dateFilterLabel = 'Today', periodRevenue = 0
   } = data;
+
+  const revToDisplay = data.periodRevenue !== undefined ? data.periodRevenue : todayRevenue;
+  const plansCount = data.activePlansCount !== undefined ? data.activePlansCount : allPlans.filter(p => p.status === 'Active').length;
 
   let cardTitle = "Detailed View";
   let badgeLabel = "Sub-Card View";
 
   if (cardKey === 'appointments') {
-    cardTitle = "Today's Appointments & Schedule Breakdown";
-    badgeLabel = `${totalApptsCount} Appointments Today`;
+    cardTitle = `${dateFilterLabel}'s Appointments & Schedule Breakdown`;
+    badgeLabel = `${totalApptsCount} Appointments (${dateFilterLabel})`;
   } else if (cardKey === 'care_plans') {
     cardTitle = "Active Care Plans & Protocols Breakdown";
-    badgeLabel = `${allPlans.filter(p => p.status === 'Active').length} Active Protocols`;
+    badgeLabel = `${plansCount} Active Protocols`;
   } else if (cardKey === 'utilization') {
     cardTitle = "Therapist Capacity & Utilization Details";
-    badgeLabel = `${utilPct}% Booked Today`;
+    badgeLabel = `${utilPct}% Utilized (${dateFilterLabel})`;
   } else if (cardKey === 'collections') {
-    cardTitle = "Today's Collections & Revenue Breakdown";
-    badgeLabel = `${money(todayRevenue)} Collected`;
+    cardTitle = `${dateFilterLabel}'s Collections & Revenue Breakdown`;
+    badgeLabel = `${money(revToDisplay)} Collected`;
   } else if (cardKey === 'weekly_sessions') {
     cardTitle = "Weekly Clinical Sessions Schedule";
     badgeLabel = "Weekly Distribution";
@@ -1392,10 +1496,13 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
     occBeds = 0, occPct = 0, opdCount = 0, ipdCount = 0, homeCount = 0,
     weekCounts = [0,0,0,0,0,0,0], weekDays = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],
     maxWeeklyCount = 1, allAppts = [], allPatients = [], clinicianCount = 1,
-    totalCapacitySlots = 0, bookedSlots = 0, utilPct = 0
+    totalCapacitySlots = 0, bookedSlots = 0, utilPct = 0,
+    dateFilterLabel = 'Today', capacityDays = 1, filteredPayments = null,
+    periodRevenue = null, pendingTotal = null, filteredPlans = null,
+    activePlansCount = null
   } = data;
 
-  const activePlansCount = allPlans.filter(p => p.status === 'Active').length;
+  const currentPlansCount = activePlansCount !== null ? activePlansCount : allPlans.filter(p => p.status === 'Active').length;
 
   if (cardKey === 'appointments') {
     let list = filteredAppts;
@@ -1415,7 +1522,7 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
             </div>
             <div>
-              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">Today's Appointments &amp; Schedule Details</h3>
+              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">${esc(dateFilterLabel)}'s Appointments &amp; Schedule Details</h3>
               <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">${totalApptsCount} total appointments · ${compCount} completed, ${inProgCount} in session, ${upcomingCount} upcoming</p>
             </div>
           </div>
@@ -1430,8 +1537,8 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
         <!-- Form Summary Fields -->
         <div style="display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));gap:10px;margin-bottom:14px;background:#F8FAF9;padding:12px 14px;border-radius:8px;border:1px solid var(--border);">
           <div>
-            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Schedule Date</div>
-            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${esc(todayStr)}</div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Schedule Period</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${esc(dateFilterLabel)} (${esc(todayStr)})</div>
           </div>
           <div>
             <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Total Booked</div>
@@ -1507,11 +1614,14 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
   }
 
   if (cardKey === 'care_plans') {
-    let list = allPlans.filter(p => p.status === 'Active');
+    let list = (data.filteredPlans && data.filteredPlans.length) ? data.filteredPlans : allPlans.filter(p => p.status === 'Active');
     if (dashCardTab === 'Reviews Due') {
-      list = allPlans.filter(p => p.status === 'Active' && p.review <= todayStr);
+      list = list.filter(p => {
+        const rev = p.review || (p.data && p.data.review) || p.target_date || (p.data && p.data.target_date);
+        return rev && rev <= todayStr;
+      });
     } else if (dashCardTab === 'Completed') {
-      list = allPlans.filter(p => p.status === 'Completed' || (p.data && p.data.outcome_status === 'Achieved'));
+      list = allPlans.filter(p => p.status === 'Completed' || (p.data && p.data.outcome_status === 'Achieved') || p.status === 'Discharged');
     }
 
     return `
@@ -1523,7 +1633,7 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
             </div>
             <div>
               <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">Active Care Plans &amp; Clinical Protocols</h3>
-              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">${activePlansCount} active protocols · ${reviewsDue} reviews due for re-evaluation</p>
+              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">${currentPlansCount} active protocols · ${reviewsDue} reviews due for re-evaluation</p>
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:10px;">
@@ -1538,7 +1648,7 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
         <div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:10px;margin-bottom:14px;background:#F8FAF9;padding:12px 14px;border-radius:8px;border:1px solid var(--border);">
           <div>
             <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Active Protocols</div>
-            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${activePlansCount} plans</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${currentPlansCount} plans</div>
           </div>
           <div>
             <div style="font-size:11px;color:#d97706;font-weight:600;text-transform:uppercase;">Milestone Reviews Due</div>
@@ -1555,7 +1665,7 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
         </div>
 
         <div class="queue-tabs-bar" style="margin:10px 0 14px;">
-          <button type="button" class="queue-tab-btn ${dashCardTab === 'All' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="All">All Active (${activePlansCount})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'All' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="All">All Active (${currentPlansCount})</button>
           <button type="button" class="queue-tab-btn ${dashCardTab === 'Reviews Due' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Reviews Due">Reviews Due (${reviewsDue})</button>
           <button type="button" class="queue-tab-btn ${dashCardTab === 'Completed' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Completed">Completed / Achieved</button>
         </div>
@@ -1578,7 +1688,8 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
                 const pt = patient(p.patient);
                 const ptName = pt ? pt.name : 'Unknown Patient';
                 const ptId = pt ? (pt.display_id || pt.id) : p.patient;
-                const isReviewDue = (p.review <= todayStr);
+                const revDate = p.review || (p.data && p.data.review) || p.target_date || (p.data && p.data.target_date) || '';
+                const isReviewDue = revDate && (revDate <= todayStr);
                 return `
                   <tr>
                     <td>
@@ -1591,7 +1702,7 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
                     <td>${esc(p.total_sessions || p.sessions_prescribed || '10')} total (${esc(p.sessions_per_week || '3')}/wk)</td>
                     <td>
                       <span style="${isReviewDue ? 'color:#DC2626;font-weight:700;' : 'color:var(--text-secondary);'}">
-                        ${esc(p.review || todayStr)} ${isReviewDue ? '⚠️ Due' : ''}
+                        ${esc(revDate || 'Ongoing')} ${isReviewDue ? '⚠️ Due' : ''}
                       </span>
                     </td>
                     <td><span class="badge-status ${p.status === 'Active' ? 'in-session' : 'completed'}">${esc(p.status || 'Active')}</span></td>
@@ -1621,7 +1732,7 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
             </div>
             <div>
               <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">Therapist Utilization &amp; Clinical Capacity Breakdown</h3>
-              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">${utilPct}% overall utilization · ${bookedSlots} slots booked of ${totalCapacitySlots} capacity across ${clinicianCount} clinicians</p>
+              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">${utilPct}% overall utilization · ${bookedSlots} slots booked of ${totalCapacitySlots} capacity (${esc(dateFilterLabel)}) across ${clinicianCount} clinicians</p>
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:10px;">
@@ -1655,9 +1766,9 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
         <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(290px, 1fr));gap:16px;margin-top:14px;">
           ${(activeTherapists.length > 0 ? activeTherapists : [{ id: 'dr.vikram', name: 'Dr. Vikram Rao, MD' }, { id: 'rahul', name: 'Rahul Kumar, MPT' }, { id: 'anitha', name: 'Anitha (Physiotherapist)' }]).map(th => {
             const thAppts = filteredAppts.filter(a => a.therapist === th.id || a.therapist === th.name || (th.name && String(a.therapist || '').includes(th.name.split(' ')[0])));
-            const maxSlots = 6;
+            const maxSlots = 6 * (capacityDays || 1);
             const thBooked = thAppts.length;
-            const pct = Math.min(100, Math.round((thBooked / maxSlots) * 100));
+            const pct = Math.min(100, Math.round((thBooked / Math.max(1, maxSlots)) * 100));
             return `
               <div style="background:#FFFFFF;border:1px solid var(--border);border-radius:10px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,0.03);">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -1668,7 +1779,7 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
                   <div class="therapist-bar" style="width:${pct}%;"></div>
                 </div>
                 <div style="font-size:12px;color:var(--text-secondary);">
-                  <strong style="color:var(--text-primary);">Today's Scheduled Sessions (${thBooked}):</strong>
+                  <strong style="color:var(--text-primary);">Scheduled Sessions (${thBooked}):</strong>
                   <div style="margin-top:6px;max-height:120px;overflow-y:auto;">
                     ${thAppts.length > 0 ? thAppts.map(a => {
                       const pt = patient(a.patient);
@@ -1678,7 +1789,7 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
                           <span class="badge-status ${(a.status || 'scheduled').toLowerCase()}">${esc(a.status || 'Scheduled')}</span>
                         </div>
                       `;
-                    }).join('') : `<div style="font-style:italic;color:#94A3B8;padding:6px 0;">No active appointments assigned today.</div>`}
+                    }).join('') : `<div style="font-style:italic;color:#94A3B8;padding:6px 0;">No active appointments assigned for this period.</div>`}
                   </div>
                 </div>
               </div>
@@ -1690,10 +1801,12 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
   }
 
   if (cardKey === 'collections') {
-    const cashTotal = todayPayments.filter(p => (p.method || p.mode || '').toLowerCase().includes('cash')).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-    const upiTotal = todayPayments.filter(p => (p.method || p.mode || '').toLowerCase().includes('upi') || (p.method || p.mode || '').toLowerCase().includes('qr')).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-    const cardTotal = todayPayments.filter(p => (p.method || p.mode || '').toLowerCase().includes('card') || (p.method || p.mode || '').toLowerCase().includes('pos')).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-    const pendingInvoicesList = allInvoices.filter(i => i.status !== 'Paid');
+    const listPayments = filteredPayments || todayPayments;
+    const revTotal = periodRevenue !== null ? periodRevenue : todayRevenue;
+    const pendTotal = pendingTotal !== null ? pendingTotal : pendingToday;
+    const cashTotal = listPayments.filter(p => (p.method || p.mode || '').toLowerCase().includes('cash')).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const upiTotal = listPayments.filter(p => (p.method || p.mode || '').toLowerCase().includes('upi') || (p.method || p.mode || '').toLowerCase().includes('qr')).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const cardTotal = listPayments.filter(p => (p.method || p.mode || '').toLowerCase().includes('card') || (p.method || p.mode || '').toLowerCase().includes('pos')).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
     return `
       <div class="dash-card-detail-panel" id="dash-card-detail-section">
@@ -1703,8 +1816,8 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
             </div>
             <div>
-              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">Today's Collections &amp; Financial Summary</h3>
-              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">${money(todayRevenue)} collected today across ${todayPayments.length} transactions · ${money(pendingToday)} pending invoices</p>
+              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">${esc(dateFilterLabel)}'s Collections &amp; Financial Summary</h3>
+              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">${money(revTotal)} collected across ${listPayments.length} transactions · ${money(pendTotal)} pending invoices</p>
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:10px;">
@@ -1718,8 +1831,8 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
         <!-- Form Summary Fields -->
         <div style="display:flex;flex-wrap:wrap;gap:12px;margin:10px 0 16px;">
           <div class="dash-pill-stat" style="background:#ECFDF5;border:1px solid #A7F3D0;padding:10px 16px;border-radius:8px;">
-            <span style="font-size:11.5px;color:#065F46;font-weight:600;text-transform:uppercase;">Total Collected Today</span>
-            <strong style="font-size:18px;color:#047857;">${money(todayRevenue)}</strong>
+            <span style="font-size:11.5px;color:#065F46;font-weight:600;text-transform:uppercase;">Total Collected (${esc(dateFilterLabel)})</span>
+            <strong style="font-size:18px;color:#047857;">${money(revTotal)}</strong>
           </div>
           <div class="dash-pill-stat" style="background:#F0FDF4;border:1px solid #BBF7D0;padding:10px 16px;border-radius:8px;">
             <span style="font-size:11.5px;color:#166534;font-weight:600;text-transform:uppercase;">Cash at Desk</span>
@@ -1735,11 +1848,11 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
           </div>
           <div class="dash-pill-stat" style="background:#FFFBEB;border:1px solid #FDE68A;padding:10px 16px;border-radius:8px;">
             <span style="font-size:11.5px;color:#92400E;font-weight:600;text-transform:uppercase;">Pending Balances</span>
-            <strong style="font-size:18px;color:#D97706;">${money(pendingToday)}</strong>
+            <strong style="font-size:18px;color:#D97706;">${money(pendTotal)}</strong>
           </div>
         </div>
 
-        <h4 style="margin:16px 0 8px;font-size:14px;color:var(--text-primary);">Recorded Payments Today (${todayPayments.length})</h4>
+        <h4 style="margin:16px 0 8px;font-size:14px;color:var(--text-primary);">Recorded Payments (${listPayments.length})</h4>
         <div style="overflow-x:auto;">
           <table class="queue-table" style="width:100%;">
             <thead>
@@ -1753,11 +1866,11 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
               </tr>
             </thead>
             <tbody>
-              ${todayPayments.length > 0 ? todayPayments.map(p => {
+              ${listPayments.length > 0 ? listPayments.map(p => {
                 const pt = patient(p.patient);
                 return `
                   <tr>
-                    <td><strong>${esc(p.id || 'TXN-TODAY')}</strong></td>
+                    <td><strong>${esc(p.id || 'TXN')}</strong></td>
                     <td>${esc(pt ? pt.name : 'Patient')}</td>
                     <td>${esc(p.service || p.note || 'Clinical Service')}</td>
                     <td><span class="badge" style="background:#F1F5F9;font-weight:600;">${esc(p.method || p.mode || 'Cash')}</span></td>
@@ -1768,7 +1881,7 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
               }).join('') : `
                 <tr>
                   <td colspan="6" style="text-align:center;padding:24px;color:var(--text-secondary);">
-                    No payment transactions recorded for today yet.
+                    No payment transactions recorded for this period yet.
                   </td>
                 </tr>
               `}
@@ -2010,56 +2123,18 @@ function renderDashboard() {
   const dateOptions = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
   const formattedDateStr = now.toLocaleDateString('en-IN', dateOptions);
 
-  // 2. Filter appointments by selected date filter
-  const todayStr = C.today();
-  let filteredAppts = allAppts;
-  if (activeDateFilter === 'Today') {
-    filteredAppts = allAppts.filter(a => a.date === todayStr);
-  } else if (activeDateFilter === 'This week') {
-    const todayObj = new Date();
-    const mondayOffset = (todayObj.getDay() + 6) % 7;
-    const startWeek = new Date(todayObj);
-    startWeek.setDate(todayObj.getDate() - mondayOffset);
-    const endWeek = new Date(startWeek);
-    endWeek.setDate(startWeek.getDate() + 6);
-    const sStr = startWeek.toISOString().slice(0, 10);
-    const eStr = endWeek.toISOString().slice(0, 10);
-    filteredAppts = allAppts.filter(a => a.date >= sStr && a.date <= eStr);
-  } else if (activeDateFilter === 'This month') {
-    const mStr = todayStr.slice(0, 7);
-    filteredAppts = allAppts.filter(a => (a.date || '').startsWith(mStr));
-  }
-
-  // Filter by care setting if chosen
-  if (activeSettingFilter === 'OPD') {
-    filteredAppts = filteredAppts.filter(a => !((a.room || '').toLowerCase().includes('bed') || (a.room || '').toLowerCase().includes('home') || (a.care_setting || '').includes('IPD') || (a.care_setting || '').includes('Home')));
-  } else if (activeSettingFilter === 'IPD') {
-    filteredAppts = filteredAppts.filter(a => (a.room || '').toLowerCase().includes('bed') || (a.care_setting || '').includes('IPD') || (a.care_setting || '').includes('Inpatient'));
-  } else if (activeSettingFilter === 'Home') {
-    filteredAppts = filteredAppts.filter(a => (a.room || '').toLowerCase().includes('home') || (a.care_setting || '').includes('Home'));
-  }
-
-  // KPI 1: Today's Appointments (mutually exclusive breakdown)
-  const totalApptsCount = filteredAppts.length;
-  const compCount = filteredAppts.filter(a => a.status === 'Completed').length;
-  const inProgCount = filteredAppts.filter(a => a.status === 'In session' || a.status === 'In Progress').length;
-  const upcomingCount = Math.max(0, totalApptsCount - compCount - inProgCount);
-
-  // KPI 2: Active Care Plans
-  const activePlansCount = allPlans.filter(p => p.status === 'Active').length;
-  const reviewsDue = allPlans.filter(p => p.status === 'Active' && p.review <= todayStr).length;
-
-  // KPI 3: Therapist Utilization (% booked vs available capacity)
-  const activeTherapists = (s?.staff || []).filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
-  const clinicianCount = Math.max(1, activeTherapists.length);
-  const totalCapacitySlots = clinicianCount * 6;
-  const bookedSlots = filteredAppts.length;
-  const utilPct = Math.min(100, Math.round((bookedSlots / totalCapacitySlots) * 100));
-
-  // KPI 4: Collections Today (real payments in INR)
-  const todayPayments = allPayments.filter(p => p.date === todayStr);
-  const todayRevenue = todayPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
-  const pendingToday = allInvoices.filter(i => i.status !== 'Paid').reduce((acc, i) => acc + (i.total - (i.paid_amount || 0)), 0);
+  // 2. Compute dynamic metrics scoped to selected date and care setting filters
+  const m = getDashboardMetrics(s, activeDateFilter, activeSettingFilter);
+  const {
+    todayStr, dateFilterLabel, capacityDays, filteredAppts, totalApptsCount,
+    compCount, inProgCount, upcomingCount, filteredPlans, activePlansCount,
+    reviewsDue, activeTherapists, clinicianCount, dailySlotsPerClinician,
+    totalCapacitySlots, bookedSlots, utilPct, filteredPayments,
+    periodRevenue, pendingTotal
+  } = m;
+  const todayPayments = filteredPayments;
+  const todayRevenue = periodRevenue;
+  const pendingToday = pendingTotal;
 
   // Care setting patient distribution
   const activePatients = allPatients.filter(p => p.status !== 'Discharged' && p.status !== 'Enquiry');
@@ -2101,7 +2176,7 @@ function renderDashboard() {
   const completedApptsToday = allAppts.filter(a => a.date === todayStr && a.status === 'Completed');
   const unbilledTodayCount = Math.max(0, completedApptsToday.length - todayPayments.length);
   if (unbilledTodayCount > 0) {
-    attentionItems.push({ type: 'warning', text: `${unbilledTodayCount} session(s) completed today awaiting invoice generation`, action: 'nav', value: 'Billing & Payments', btn: 'Bill Now' });
+    attentionItems.push({ type: 'warning', text: `${unbilledTodayCount} session(s) completed awaiting invoice generation`, action: 'nav', value: 'Billing & Payments', btn: 'Bill Now' });
   }
   const pendingNotesCount = allNotes.filter(n => !(s?.signoffs || []).some(so => so.note === n.id)).length;
   if (pendingNotesCount > 0) {
@@ -2130,6 +2205,10 @@ function renderDashboard() {
   // Goals achieved count
   const goalsAchieved = allPlans.filter(p => p.status === 'Completed' || (p.data && p.data.outcome_status === 'Achieved')).length || 8;
 
+  const card1Title = dateFilterLabel === 'Today' ? "Today's Appointments" : dateFilterLabel === 'This Week' ? "This Week's Appointments" : "This Month's Appointments";
+  const card4Title = dateFilterLabel === 'Today' ? "Collections Today" : dateFilterLabel === 'This Week' ? "Collections This Week" : "Collections This Month";
+  const capLabel = dateFilterLabel === 'Today' ? "clinical capacity" : dateFilterLabel === 'This Week' ? "weekly capacity" : "monthly capacity";
+
   return `
     <!-- 1. PALE MINT DASHBOARD HEADER -->
     <div class="dash-banner">
@@ -2157,7 +2236,7 @@ function renderDashboard() {
       <!-- KPI 1: Today's Appointments -->
       <div class="kpi-main-card clickable ${dashActiveCard === 'appointments' ? 'kpi-active' : ''}" data-action="dash-open-form" data-value="appointments" title="Click to open as form (view mode, no redirect)">
         <div class="kpi-header">
-          <span class="kpi-title">Today's Appointments</span>
+          <span class="kpi-title">${esc(card1Title)}</span>
           <div class="kpi-icon-pill green">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
           </div>
@@ -2198,7 +2277,7 @@ function renderDashboard() {
         <div class="kpi-big-num">${utilPct}%</div>
         <div class="kpi-split-bar">
           <span style="color:var(--primary);font-weight:600;">${bookedSlots} slots booked</span>
-          <span>· of ${totalCapacitySlots} clinical capacity</span>
+          <span>· of ${totalCapacitySlots} ${capLabel}</span>
         </div>
         ${dashActiveCard === 'utilization' ? '<div class="kpi-active-pill">Sub-Card Open ▼</div>' : ''}
       </div>
@@ -2206,15 +2285,15 @@ function renderDashboard() {
       <!-- KPI 4: Collections Today -->
       <div class="kpi-main-card clickable ${dashActiveCard === 'collections' ? 'kpi-active' : ''}" data-action="dash-open-form" data-value="collections" title="Click to open as form (view mode, no redirect)">
         <div class="kpi-header">
-          <span class="kpi-title">Collections Today</span>
+          <span class="kpi-title">${esc(card4Title)}</span>
           <div class="kpi-icon-pill amber">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
           </div>
         </div>
-        <div class="kpi-big-num">${money(todayRevenue)}</div>
+        <div class="kpi-big-num">${money(periodRevenue)}</div>
         <div class="kpi-split-bar">
-          <span style="color:var(--warning-text);font-weight:600;">${todayPayments.length} txns today</span>
-          <span>· ${money(pendingToday)} pending</span>
+          <span style="color:var(--warning-text);font-weight:600;">${filteredPayments.length} txns ${dateFilterLabel.toLowerCase()}</span>
+          <span>· ${money(pendingTotal)} pending</span>
         </div>
         ${dashActiveCard === 'collections' ? '<div class="kpi-active-pill">Sub-Card Open ▼</div>' : ''}
       </div>
@@ -2222,11 +2301,9 @@ function renderDashboard() {
 
     <!-- INLINE SUB-CARD CONTAINER FOR TOP 4 KPI CARDS (WHEN PINNED) -->
     ${dashActiveCard && ['appointments', 'care_plans', 'utilization', 'collections'].includes(dashActiveCard) ? renderDashboardSubCard(dashActiveCard, {
-      filteredAppts, allPlans, todayPayments, allInvoices, todayStr, activeTherapists,
-      totalApptsCount, compCount, inProgCount, upcomingCount, todayRevenue, pendingToday,
-      reviewsDue, goalsAchieved, occAdmissions, totalBeds, occBeds, occPct, opdCount,
-      ipdCount, homeCount, weekCounts, weekDays, maxWeeklyCount, allAppts, allPatients,
-      clinicianCount, totalCapacitySlots, bookedSlots, utilPct, dropOffPatients
+      ...m,
+      goalsAchieved, occAdmissions, totalBeds, occBeds, occPct, opdCount,
+      ipdCount, homeCount, weekCounts, weekDays, maxWeeklyCount, dropOffPatients
     }) : ''}
 
     <!-- 3. MAIN WORKSPACE 60/40 SPLIT -->
@@ -2235,7 +2312,7 @@ function renderDashboard() {
       <div class="live-queue-card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
           <div>
-            <h3 style="margin:0 0 4px;font-size:18px;color:var(--text-primary);">Today's Patient Queue</h3>
+            <h3 style="margin:0 0 4px;font-size:18px;color:var(--text-primary);">${esc(dateFilterLabel)}'s Patient Queue</h3>
             <p style="font-size:12.5px;color:var(--text-secondary);margin:0;">Live arrival tracking and clinical session handoffs</p>
           </div>
           <button type="button" class="btn-outline-primary small" data-action="nav" data-value="Scheduling">
@@ -11161,6 +11238,7 @@ document.addEventListener('click', async e => {
     }
     else if (a === 'set-date-filter') {
       dateFilter = v;
+      window.dateFilter = v;
       render();
     }
     else if (a === 'set-queue-tab') {
