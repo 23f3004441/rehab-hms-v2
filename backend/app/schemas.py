@@ -498,7 +498,7 @@ class NotificationRetryInput(PatientRef):
 
 class PayInput(PatientRef):
     amount: Annotated[int, Field(strict=True, gt=0, le=1_000_000_000)]
-    method: Literal['Cash', 'UPI', 'Card', 'Bank transfer']
+    method: Literal['Cash', 'UPI', 'Card', 'Bank transfer', 'Insurance']
     reference: str = Field(default='', max_length=200)
 
 class DischargeInput(PatientRef):
@@ -1009,6 +1009,7 @@ SCHEMAS = dict(
     complete=CompleteInput,
     review=ReviewInput,
     pay=PayInput,
+    payment=PayInput,
     discharge=DischargeInput,
     bedReady=BedReadyInput,
     settings=SettingsInput,
@@ -1065,7 +1066,7 @@ ROLES = {
         'enquiryStage', 'enquiryConvert', 'homeVisitCreate', 'invoiceCreate', 'invoicePay',
         'patient', 'patientUpdate', 'admit', 'book', 'status', 'bedReady',
         'messagingPermission', 'notificationSend', 'notificationRetry', 'notificationManual',
-        'changePassword', 'firstLoginPassword',
+        'changePassword', 'firstLoginPassword', 'pay', 'payment',
     } | _HRMS_SELF_SERVICE,
     'clinical_lead': {
         'enquiryStage', 'enquiryConvert', 'clinicalDischarge', 'homeVisitCreate', 'homeVisitComplete', 'inventoryItem', 'inventoryUsage',
@@ -1090,7 +1091,7 @@ ROLES = {
     } | _HRMS_SELF_SERVICE,
     'accounts': {
         'invoiceCreate', 'invoicePay',
-        'pay', 'closeDay',
+        'pay', 'payment', 'closeDay',
         'changePassword', 'firstLoginPassword',
     } | _HRMS_SELF_SERVICE | _HRMS_PAYROLL,
 }

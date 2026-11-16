@@ -1705,8 +1705,8 @@ def apply(db, action: str, x, actor: User):
             data={**data, 'log_id': f"LOG-{u_count + 1:04d}", 'item_name': itm.name, 'user': actor.name}
         )
 
-    elif action == 'pay':
-        require(x.method == 'Cash' or x.reference, 'Transaction reference is required.', 422)
+    elif action in ('pay', 'payment'):
+        require(x.method in ('Cash', 'Insurance') or x.reference, 'Transaction reference is required.', 422)
         require(not db.scalar(select(DayClose.id).where(DayClose.date == today(), DayClose.status == 'Closed')), 'Today is closed. Ask an administrator to resolve the accounting period before further receipts.')
         entity = Payment(patient=pid, date=today(), amount=x.amount, method=x.method, reference=x.reference, author=actor.id)
 

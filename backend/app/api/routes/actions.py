@@ -51,6 +51,7 @@ ACTION_PERMISSIONS = {
     'shiftHandoverCreate': ('nursing_ward_care', 'create'),
     'shiftHandoverAck': ('nursing_ward_care', 'sign'),
     'pay': ('billing_payments', 'create'),
+    'payment': ('billing_payments', 'create'),
     'closeDay': ('billing_payments', 'create'),
     'settings': ('staff_security', 'edit'),
     'reopenDay': ('staff_security', 'edit'),

@@ -12924,7 +12924,7 @@ document.addEventListener('click', async e => {
           ['Insurance', 'Insurance Settlement']
         ], '')}
         ${input('Transaction / Reference Note', 'reference', 'text', '', false)}
-      `, unpaidInvoices.length > 0 ? 'invoicePay' : 'payment', {}, 'Record Payment', 'primary');
+      `, unpaidInvoices.length > 0 ? 'invoicePay' : 'pay', {}, 'Record Payment', 'primary');
     }
     else if (a === 'payment') {
       modal('Receive Payment / Patient Advance', `
@@ -13929,9 +13929,17 @@ document.addEventListener('submit', async e => {
     data.reassign_upcoming = !!data.reassign_upcoming;
     data.role = (s?.staff || []).find(u => u.id === data.staff)?.role === 'clinical_lead' ? 'clinical_lead' : 'therapist';
   }
+  let formAction = form.dataset.form;
+  if (formAction === 'invoicePay' && !data.invoice_id) {
+    formAction = 'pay';
+    delete data.invoice_id;
+  }
+  if (formAction === 'payment') {
+    formAction = 'pay';
+  }
   form.dataset.key ||= requestKey();
   try {
-    await transact(form.dataset.form, data, form.dataset.key);
+    await transact(formAction, data, form.dataset.key);
     $('#dialog').close();
     if (form.dataset.form === 'userDelete') toast('Staff account deleted successfully.');
     else if (form.dataset.form === 'roleDelete') {
@@ -13945,7 +13953,7 @@ document.addEventListener('submit', async e => {
         billingTab = 'invoices';
       }
     }
-    else if (form.dataset.form === 'invoicePay' || form.dataset.form === 'payment') {
+    else if (form.dataset.form === 'invoicePay' || form.dataset.form === 'payment' || form.dataset.form === 'pay') {
       toast('Payment received and credited to patient ledger.');
     }
     else if (form.dataset.form === 'assignPatient') {
