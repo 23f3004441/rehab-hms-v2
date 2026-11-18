@@ -16,6 +16,8 @@
   let empPageNum = 1;
   let empPageSize = 10;
   let openKebabId = null;
+  let hrmsDashModalCardKey = null;
+  let hrmsDashModalFilter = 'All';
 
   let attDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   let attMonth = attDate.slice(0, 7);
@@ -155,6 +157,225 @@
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   }
+
+  function openHrmsDashboardCardForm(cardKey, initialFilter = 'All') {
+    hrmsDashModalCardKey = cardKey;
+    hrmsDashModalFilter = initialFilter;
+    renderHrmsDashboardCardForm();
+  }
+
+  function renderHrmsDashboardCardForm() {
+    const dlg = document.getElementById('dialog');
+    if (!dlg) return;
+
+    const all = emps();
+    const totalCount = all.length;
+    const activeCount = all.filter(e => e.status === 'Active').length;
+    const leaveCount = all.filter(e => e.status === 'On Leave').length;
+    const inactiveCount = all.filter(e => e.status === 'Inactive').length;
+    const activeDeptsCount = new Set(all.map(e => e.department || 'General')).size;
+
+    let formTitle = "Employee Workforce Directory Form";
+    let badgeLabel = `${totalCount} Staff Members`;
+
+    if (hrmsDashModalCardKey === 'All' || hrmsDashModalCardKey === 'total_employees') {
+      formTitle = "Total Employees & Workforce Directory Form";
+      badgeLabel = `${totalCount} Staff Members`;
+    } else if (hrmsDashModalCardKey === 'Active' || hrmsDashModalCardKey === 'active_employees') {
+      formTitle = "Active Duty Staff & Roster Readiness Form";
+      badgeLabel = `${activeCount} On Duty`;
+    } else if (hrmsDashModalCardKey === 'On Leave' || hrmsDashModalCardKey === 'on_leave') {
+      formTitle = "Employees On Leave & Absence Register Form";
+      badgeLabel = `${leaveCount} On Leave`;
+    } else if (hrmsDashModalCardKey === 'Inactive' || hrmsDashModalCardKey === 'inactive') {
+      formTitle = "Inactive & Suspended Staff Archive Form";
+      badgeLabel = `${inactiveCount} Inactive`;
+    } else if (hrmsDashModalCardKey === 'Present') {
+      formTitle = "Present Staff & On-Duty Attendance Form";
+      badgeLabel = "Daily Attendance";
+    } else if (hrmsDashModalCardKey === 'Absent') {
+      formTitle = "Absenteeism & Attendance Inspection Form";
+      badgeLabel = "Daily Attendance";
+    } else if (hrmsDashModalCardKey === 'Late Arrivals') {
+      formTitle = "Late Arrivals & Shift Punctuality Form";
+      badgeLabel = "Daily Attendance";
+    }
+
+    dlg.className = 'modal-dash-form';
+    dlg.style.cssText = '';
+    dlg.innerHTML = `
+      <div class="modal-head" style="margin-bottom:10px;padding-bottom:10px;border-bottom:1.5px solid var(--border);">
+        <div>
+          <span class="eyebrow" style="color:var(--primary);font-size:10px;font-weight:700;letter-spacing:0.5px;">HOSPAI HRMS · VIEW FORM</span>
+          <h2 style="margin:3px 0 0;font-size:17.5px;font-weight:700;color:var(--text-primary);display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span>${esc(formTitle)}</span>
+            <span class="badge" style="background:#ccfbf1;color:#0f766e;font-size:11.5px;padding:2px 8px;border-radius:6px;font-weight:700;">${esc(badgeLabel)}</span>
+            <span class="badge" style="background:#F1F5F9;color:#64748B;font-size:10.5px;padding:2px 7px;border-radius:6px;font-weight:600;">View Mode (No Redirect)</span>
+          </h2>
+        </div>
+        <button type="button" class="icon" data-action="dismiss" onclick="document.getElementById('dialog').close()" title="Close form" style="font-size:18px;cursor:pointer;width:28px;height:28px;border:none;background:transparent;">×</button>
+      </div>
+
+      <!-- View-Only Info Bar -->
+      <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:7px;padding:7px 12px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">
+        <div style="font-size:12px;color:#166534;display:flex;align-items:center;gap:6px;">
+          <span style="font-size:13px;">📋</span>
+          <span>Displaying live HR records in view form • Sidebar navigation remains on <strong>HRMS</strong></span>
+        </div>
+      </div>
+
+      <!-- Form Content -->
+      <div class="dash-card-form-body" style="max-height:50vh;overflow-y:auto;padding-right:4px;">
+        ${renderHrmsModalDetail(hrmsDashModalCardKey, {
+          all, totalCount, activeCount, leaveCount, inactiveCount, activeDeptsCount
+        })}
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="modal-foot" style="margin-top:12px;padding-top:10px;border-top:1.5px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <span style="font-size:11.5px;color:var(--text-secondary);">
+          Form View Mode · Read-only access · No page redirection
+        </span>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn-primary" data-action="dismiss" onclick="document.getElementById('dialog').close()" style="padding:6px 18px;font-size:12.5px;font-weight:600;border-radius:6px;background:var(--primary,#007664);color:#fff;border:none;cursor:pointer;">
+            Close Form
+          </button>
+        </div>
+      </div>
+    `;
+
+    try {
+      if (!dlg.open) dlg.showModal();
+    } catch (_) {}
+  }
+
+  function renderHrmsModalDetail(cardKey, data) {
+    const { all = [], totalCount = 0, activeCount = 0, leaveCount = 0, inactiveCount = 0, activeDeptsCount = 0 } = data;
+
+    let baseList = all;
+    let scopeLabel = 'All Centre Workforce';
+
+    if (cardKey === 'Active' || cardKey === 'active_employees') {
+      baseList = all.filter(e => e.status === 'Active');
+      scopeLabel = 'Active Duty Roster';
+    } else if (cardKey === 'On Leave' || cardKey === 'on_leave') {
+      baseList = all.filter(e => e.status === 'On Leave');
+      scopeLabel = 'Approved Leave Register';
+    } else if (cardKey === 'Inactive' || cardKey === 'inactive') {
+      baseList = all.filter(e => e.status === 'Inactive');
+      scopeLabel = 'Inactive / Relieved Archive';
+    } else if (cardKey === 'Present') {
+      baseList = all.filter(e => e.status === 'Active');
+      scopeLabel = 'Present Staff Today';
+    } else if (cardKey === 'Absent') {
+      baseList = all.filter(e => e.status !== 'Active');
+      scopeLabel = 'Unplanned Absences';
+    } else if (cardKey === 'Late Arrivals') {
+      baseList = all.filter(e => e.status === 'Active');
+      scopeLabel = 'Late Arrivals';
+    }
+
+    const rawDepts = Array.from(new Set(all.map(e => e.department).filter(Boolean))).sort();
+    const categories = ['All', ...rawDepts];
+    const activeCat = hrmsDashModalFilter || 'All';
+
+    let list = baseList;
+    if (activeCat !== 'All') {
+      list = baseList.filter(e => (e.department || '').toLowerCase() === activeCat.toLowerCase());
+    }
+
+    return `
+      <div class="dash-card-detail-panel">
+        <!-- 5 Metric Summary Fields -->
+        <div style="display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));gap:10px;margin-bottom:14px;background:#F8FAF9;padding:12px 14px;border-radius:8px;border:1px solid var(--border);">
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Workforce Scope</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${esc(scopeLabel)}</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Total Staff</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${totalCount} items</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#059669;font-weight:600;text-transform:uppercase;">Active on Duty</div>
+            <div style="font-size:13px;font-weight:700;color:#059669;margin-top:2px;">${activeCount} available</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#d97706;font-weight:600;text-transform:uppercase;">On Leave</div>
+            <div style="font-size:13px;font-weight:700;color:#d97706;margin-top:2px;">${leaveCount} on leave</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#0284c7;font-weight:600;text-transform:uppercase;">Departments</div>
+            <div style="font-size:13px;font-weight:700;color:#0284c7;margin-top:2px;">${activeDeptsCount} types</div>
+          </div>
+        </div>
+
+        <!-- Department Filter Tabs -->
+        <div class="queue-tabs-bar" style="margin:10px 0 14px;display:flex;flex-wrap:wrap;gap:6px;">
+          ${categories.map(cat => {
+            const count = cat === 'All'
+              ? baseList.length
+              : baseList.filter(e => (e.department || '').toLowerCase() === cat.toLowerCase()).length;
+            if (count === 0 && cat !== 'All') return '';
+            const isActive = activeCat.toLowerCase() === cat.toLowerCase();
+            return `
+              <button type="button" class="queue-tab-btn ${isActive ? 'active' : ''}" data-action="hrms-dash-modal-filter" data-value="${esc(cat)}">
+                ${esc(cat)} <span class="queue-tab-count">${count}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        <!-- Structured Table -->
+        <div style="overflow-x:auto;">
+          <table class="queue-table" style="width:100%;">
+            <thead>
+              <tr>
+                <th>Employee Name &amp; ID</th>
+                <th>Designation / Role</th>
+                <th>Department</th>
+                <th>Employment Type</th>
+                <th>Join Date</th>
+                <th>Contact</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.length > 0 ? list.map(e => `
+                <tr>
+                  <td>
+                    <div style="display:flex;align-items:center;gap:10px;">
+                      <div class="dir-avatar" style="width:34px;height:34px;font-size:12px;background:#e6f4f2;color:#168f88;font-weight:700;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">${esc(initials(e.name))}</div>
+                      <div>
+                        <a href="#" style="font-weight:700;font-size:13px;color:var(--text-primary);text-decoration:none;display:block;" data-action="hrms-modal-view-emp" data-value="${esc(e.id)}">${esc(e.name)}</a>
+                        <div style="font-family:monospace;font-size:11px;color:var(--text-secondary);margin-top:2px;">${esc(e.emp_code)}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td style="font-size:12.5px;font-weight:600;color:#334155;">${esc(e.designation || '—')}</td>
+                  <td>
+                    <span style="display:inline-block;padding:2px 8px;border-radius:4px;font-size:11.5px;font-weight:600;background:#f1f5f9;color:#475569;border:1px solid #e2e8f0;">
+                      ${esc(e.department || '—')}
+                    </span>
+                  </td>
+                  <td style="font-size:12px;color:var(--text-secondary);font-weight:500;">${esc(e.employment_type || 'Full-time')}</td>
+                  <td style="font-size:12px;color:var(--text-secondary);">${fmtDateShort(e.join_date)}</td>
+                  <td style="font-size:12px;color:var(--text-secondary);">${esc(e.phone || e.email || '—')}</td>
+                  <td>
+                    <span class="hrms-badge ${statusClass(e.status)}" style="font-size:11px;padding:3px 9px;border-radius:4px;font-weight:700;">${esc(e.status)}</span>
+                  </td>
+                </tr>
+              `).join('') : `
+                <tr><td colspan="7" style="text-align:center;padding:24px;color:var(--text-secondary);">No employee records found in this category.</td></tr>
+              `}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  window.openHrmsDashboardCardForm = openHrmsDashboardCardForm;
 
   function hrmsModal(title, subtitle, bodyHtml, formName, submitLabel = 'Save', wide = false) {
     const dlg = document.getElementById('dialog');
@@ -711,10 +932,10 @@
       </div>
 
       <div class="kpi-four-grid" style="margin-bottom:18px;">
-        <div class="kpi-main-card"><div class="kpi-header"><span class="kpi-title">Present</span><div class="kpi-icon-pill green"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg></div></div><div class="kpi-big-num">${presentCnt}</div><div class="kpi-split-bar"><span>On ${fmtDateShort(attDate)}</span></div></div>
-        <div class="kpi-main-card"><div class="kpi-header"><span class="kpi-title">On Leave</span><div class="kpi-icon-pill amber"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div></div><div class="kpi-big-num">${leaveCnt}</div><div class="kpi-split-bar"><span>Approved leave records</span></div></div>
-        <div class="kpi-main-card"><div class="kpi-header"><span class="kpi-title">Absent</span><div class="kpi-icon-pill red"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></div></div><div class="kpi-big-num">${absentCnt}</div><div class="kpi-split-bar"><span>Unplanned absences</span></div></div>
-        <div class="kpi-main-card"><div class="kpi-header"><span class="kpi-title">Late Arrivals</span><div class="kpi-icon-pill blue"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div></div><div class="kpi-big-num">${lateCnt}</div><div class="kpi-split-bar"><span>&gt;15 mins past shift start</span></div></div>
+        <div class="kpi-main-card clickable" data-action="hrms-att-kpi" data-value="Present" title="Click to open as form (view mode, no redirect)"><div class="kpi-header"><span class="kpi-title">Present</span><div class="kpi-icon-pill green"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg></div></div><div class="kpi-big-num">${presentCnt}</div><div class="kpi-split-bar"><span>On ${fmtDateShort(attDate)}</span></div></div>
+        <div class="kpi-main-card clickable" data-action="hrms-att-kpi" data-value="On Leave" title="Click to open as form (view mode, no redirect)"><div class="kpi-header"><span class="kpi-title">On Leave</span><div class="kpi-icon-pill amber"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div></div><div class="kpi-big-num">${leaveCnt}</div><div class="kpi-split-bar"><span>Approved leave records</span></div></div>
+        <div class="kpi-main-card clickable" data-action="hrms-att-kpi" data-value="Absent" title="Click to open as form (view mode, no redirect)"><div class="kpi-header"><span class="kpi-title">Absent</span><div class="kpi-icon-pill red"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></div></div><div class="kpi-big-num">${absentCnt}</div><div class="kpi-split-bar"><span>Unplanned absences</span></div></div>
+        <div class="kpi-main-card clickable" data-action="hrms-att-kpi" data-value="Late Arrivals" title="Click to open as form (view mode, no redirect)"><div class="kpi-header"><span class="kpi-title">Late Arrivals</span><div class="kpi-icon-pill blue"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div></div><div class="kpi-big-num">${lateCnt}</div><div class="kpi-split-bar"><span>&gt;15 mins past shift start</span></div></div>
       </div>
 
       <div class="hrms-tabs-bar">
@@ -1859,7 +2080,25 @@
     openKebabId = null;
 
     if (a === 'hrms-emp-tab') { empTab = v; empPageNum = 1; render(); }
-    else if (a === 'hrms-emp-kpi') { empStatusFilter = v; empTab = 'all'; empPageNum = 1; render(); }
+    else if (a === 'hrms-emp-kpi') {
+      empStatusFilter = v;
+      empTab = 'all';
+      empPageNum = 1;
+      render();
+      openHrmsDashboardCardForm(v);
+    }
+    else if (a === 'hrms-att-kpi') {
+      openHrmsDashboardCardForm(v);
+    }
+    else if (a === 'hrms-dash-modal-filter') {
+      hrmsDashModalFilter = v || 'All';
+      renderHrmsDashboardCardForm();
+    }
+    else if (a === 'hrms-modal-view-emp') {
+      const dlg = document.getElementById('dialog');
+      if (dlg && dlg.open) dlg.close();
+      openEmployeeProfile(v, 'profile');
+    }
     else if (a === 'hrms-emp-clear') { empSearch = ''; empDeptFilter = 'All'; empTypeFilter = 'All'; empStatusFilter = 'All'; empPageNum = 1; render(); }
     else if (a === 'hrms-emp-prev') { if (empPageNum > 1) { empPageNum--; render(); } }
     else if (a === 'hrms-emp-next') { empPageNum++; render(); }
