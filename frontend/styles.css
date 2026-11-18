@@ -10037,8 +10037,8 @@ label {
   margin-bottom: 5px;
 }
 
-/* 4. Global Buttons (Sharp 4px Radius, Consistent Heights) */
-button,
+/* 4. Global Buttons (Sharp 4px Radius, Consistent Heights) - Excluding Sidebar Navigation */
+button:not(aside button):not(.nav):not(.nav-group-header):not(.nav-sub-item),
 .btn,
 .btn-primary,
 .btn-secondary,
@@ -10268,3 +10268,278 @@ aside button,
     padding: 14px 16px !important;
   }
 }
+
+/* =============================================================================
+   SIDEBAR NAVIGATION ALIGNMENT & STRUCTURE (STRICT MATCH WITH REFERENCE UI)
+   ============================================================================= */
+
+aside {
+  width: 250px !important;
+  padding: 16px 14px 20px 14px !important;
+  box-sizing: border-box !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+aside .brand-hospai {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  text-align: center !important;
+  padding: 8px 10px 16px 10px !important;
+  margin-bottom: 14px !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+aside .brand-tagline {
+  font-size: 11px !important;
+  color: #e2e8f0 !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.2px !important;
+  margin-top: 5px !important;
+  text-align: center !important;
+}
+
+aside .brand-subtitle {
+  display: inline-block !important;
+  border-radius: 999px !important;
+  padding: 4px 14px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: #5EEAD4 !important;
+  background: rgba(94, 234, 212, 0.1) !important;
+  border: 1px solid rgba(94, 234, 212, 0.3) !important;
+  margin-top: 8px !important;
+  letter-spacing: 0.35px !important;
+  text-align: center !important;
+  width: auto !important;
+}
+
+aside nav {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+  width: 100% !important;
+}
+
+aside .nav-section-label {
+  padding: 14px 10px 6px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  color: #56C2B6 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.08em !important;
+  text-align: left !important;
+  margin: 0 !important;
+  display: block !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+aside .nav-section-label:first-of-type {
+  padding-top: 4px !important;
+}
+
+/* Base button reset for all sidebar interactive items */
+aside nav button,
+aside .nav,
+aside .nav-group-header,
+aside .nav-sub-item {
+  min-height: unset !important;
+  box-shadow: none !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  box-sizing: border-box !important;
+  text-align: left !important;
+  cursor: pointer !important;
+  font-family: inherit !important;
+}
+
+/* Primary Sidebar Items (Dashboard, Reports & Analytics, etc.) */
+aside .nav {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 12px !important;
+  width: 100% !important;
+  padding: 8px 10px !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  color: #D1DFEB !important;
+  border-radius: 4px !important;
+  border: 1px solid transparent !important;
+  text-align: left !important;
+  transition: background 0.15s ease, color 0.15s ease;
+  box-sizing: border-box !important;
+}
+
+aside .nav:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #ffffff !important;
+}
+
+aside .nav.active {
+  background: #103D43 !important;
+  color: #8CE0D1 !important;
+  border: 1px solid #168F88 !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+}
+
+aside .nav > span {
+  width: 20px !important;
+  font-size: 18px !important;
+  display: inline-flex !important;
+  justify-content: center !important;
+  align-items: center !important;
+  color: #8EACC4 !important;
+  flex-shrink: 0 !important;
+}
+
+aside .nav.active > span {
+  color: #8CE0D1 !important;
+}
+
+/* Group Accordion Items (Patient Registration, Clinical Assessment, etc.) */
+aside .nav-group {
+  display: flex !important;
+  flex-direction: column !important;
+  width: 100% !important;
+}
+
+aside .nav-group-header {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  width: 100% !important;
+  padding: 8px 10px !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  color: #D1DFEB !important;
+  border-radius: 4px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  cursor: pointer !important;
+  transition: background 0.15s ease, color 0.15s ease;
+  box-sizing: border-box !important;
+  text-align: left !important;
+}
+
+aside .nav-group-header:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #ffffff !important;
+}
+
+aside .nav-group-header.open {
+  color: #ffffff !important;
+  font-weight: 600 !important;
+  background: transparent !important;
+}
+
+aside .nav-group-header.active-group:not(.open) {
+  background: #103D43 !important;
+  color: #8CE0D1 !important;
+  border: 1px solid #168F88 !important;
+  font-weight: 600 !important;
+}
+
+aside .nav-group-header.open .nav-group-left > span {
+  color: #5EEAD4 !important;
+}
+
+aside .nav-group-header.active-group .nav-group-left > span {
+  color: #8CE0D1 !important;
+}
+
+aside .nav-group-left {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 12px !important;
+  min-width: 0 !important;
+  text-align: left !important;
+  flex: 1 1 auto !important;
+}
+
+aside .nav-group-left > span {
+  width: 20px !important;
+  font-size: 18px !important;
+  display: inline-flex !important;
+  justify-content: center !important;
+  align-items: center !important;
+  color: #8EACC4 !important;
+  flex-shrink: 0 !important;
+}
+
+aside .nav-group-chevron {
+  margin-left: auto !important;
+  font-size: 10px !important;
+  color: #8EACC4 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex-shrink: 0 !important;
+  line-height: 1 !important;
+  transform: none !important;
+  transition: color 0.15s ease !important;
+}
+
+aside .nav-group-chevron.open,
+aside .nav-group-header.open .nav-group-chevron {
+  color: #ffffff !important;
+}
+
+/* Submenu Items & Connecting Guide Line */
+aside .nav-sub {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 3px !important;
+  margin: 4px 0 6px 19px !important;
+  padding-left: 12px !important;
+  border-left: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-sizing: border-box !important;
+}
+
+aside .nav-sub-item {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 10px !important;
+  width: 100% !important;
+  padding: 7px 10px !important;
+  min-height: 32px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  color: #B9CEE0 !important;
+  border-radius: 4px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  text-align: left !important;
+  cursor: pointer !important;
+  transition: background 0.15s ease, color 0.15s ease;
+  box-sizing: border-box !important;
+}
+
+aside .nav-sub-item:hover {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #ffffff !important;
+}
+
+aside .nav-sub-item.active {
+  background: #103D43 !important;
+  color: #8CE0D1 !important;
+  border: 1px solid #168F88 !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+}
+
+aside .nav-sub-item span.sub-icon {
+  width: 16px !important;
+  display: inline-flex !important;
+  justify-content: center !important;
+  align-items: center !important;
+  color: inherit !important;
+  flex-shrink: 0 !important;
+}
+

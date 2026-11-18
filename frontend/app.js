@@ -1201,7 +1201,7 @@ function render() {
                       <span>${item.icon}</span>
                       ${item.label}
                     </div>
-                    <span class="nav-group-chevron ${isOpen ? 'open' : ''}">⌄</span>
+                    <span class="nav-group-chevron ${isOpen ? 'open' : ''}">${isOpen ? '▲' : '▼'}</span>
                   </button>
                   ${isOpen ? `
                     <div class="nav-sub">
