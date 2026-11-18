@@ -11318,7 +11318,8 @@ aside .brand-hospai {
 .sidebar-toggle-corner {
   position: absolute !important;
   top: 6px !important;
-  right: 6px !important;
+  left: 8px !important;
+  right: auto !important;
   width: 30px !important;
   height: 30px !important;
   background: rgba(255, 255, 255, 0.08) !important;
