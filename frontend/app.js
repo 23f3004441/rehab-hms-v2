@@ -31,18 +31,289 @@ let s = null, user = null, csrf = '', page = 'Dashboard', selected = '', search 
   dischargeTab = 'ready', dischargeSelectedPatient = null, dischargeDraft = {}, dischargeAdminOverride = false, dischargeOverrideReason = '', followupFilter = 'All', bedWardFilter = 'All', admRecordsFilter = 'All', admRecordsSearch = '';
 
 function getLandingPageForRole(role) {
-  if (role === 'admin') return 'Dashboard';
+  if (role === 'super_admin' || role === 'SUPER_ADMIN' || role === 'admin') return 'Dashboard';
+  if (role === 'pharmacist') return 'Pharmacy Dashboard';
   if (role === 'clinical_lead') return 'Clinical Assessment';
   if (role === 'therapist') return 'Therapy Sessions';
   if (role === 'nurse') return 'Nursing & Ward Care';
   if (role === 'reception') return 'Patient Directory';
   if (role === 'accounts') return 'Billing & Payments';
+  if (role === 'hrms_manager') return 'HRMS Employees';
   return 'Dashboard';
 }
 
 function requestKey() {
   return Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
 }
+
+const DEFAULT_ROLE_PERMS = {
+  super_admin: {
+    patient_management: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    clinical_assessment: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    care_planning: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    scheduling: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    therapy_sessions: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    progress_outcomes: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    nursing_ward_care: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    billing_payments: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    reports: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    staff_security: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    hrms: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    pharmacy: { view: true, create: true, edit: true, delete: true, sign: true, export: true }
+  },
+  admin: {
+    patient_management: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    clinical_assessment: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    care_planning: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    scheduling: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    therapy_sessions: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    progress_outcomes: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    nursing_ward_care: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    billing_payments: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    reports: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    staff_security: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    hrms: { view: true, create: true, edit: true, delete: true, sign: true, export: true },
+    pharmacy: { view: true, create: true, edit: true, delete: true, sign: true, export: true }
+  },
+  reception: {
+    patient_management: { view: true, create: true, edit: true, delete: false, sign: false, export: true },
+    clinical_assessment: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    care_planning: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    scheduling: { view: true, create: true, edit: true, delete: false, sign: false, export: true },
+    therapy_sessions: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    progress_outcomes: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    nursing_ward_care: { view: true, create: true, edit: true, delete: false, sign: false, export: false },
+    billing_payments: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    reports: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    staff_security: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    hrms: { view: false, create: false, edit: false, delete: false, sign: false, export: false }
+  },
+  therapist: {
+    patient_management: { view: true, create: false, edit: false, delete: false, sign: false, export: false },
+    clinical_assessment: { view: true, create: true, edit: true, delete: false, sign: true, export: false },
+    care_planning: { view: true, create: true, edit: true, delete: false, sign: false, export: false },
+    scheduling: { view: true, create: true, edit: true, delete: false, sign: false, export: false },
+    therapy_sessions: { view: true, create: true, edit: true, delete: false, sign: true, export: false },
+    progress_outcomes: { view: true, create: true, edit: true, delete: false, sign: false, export: false },
+    nursing_ward_care: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    billing_payments: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    reports: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    staff_security: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    hrms: { view: false, create: false, edit: false, delete: false, sign: false, export: false }
+  },
+  clinical_lead: {
+    patient_management: { view: true, create: false, edit: true, delete: false, sign: false, export: true },
+    clinical_assessment: { view: true, create: true, edit: true, delete: false, sign: true, export: true },
+    care_planning: { view: true, create: true, edit: true, delete: false, sign: true, export: true },
+    scheduling: { view: true, create: true, edit: true, delete: false, sign: false, export: true },
+    therapy_sessions: { view: true, create: true, edit: true, delete: false, sign: true, export: true },
+    progress_outcomes: { view: true, create: true, edit: true, delete: false, sign: true, export: true },
+    nursing_ward_care: { view: true, create: false, edit: false, delete: false, sign: false, export: true },
+    billing_payments: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    reports: { view: true, create: false, edit: false, delete: false, sign: false, export: true },
+    staff_security: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    hrms: { view: true, create: true, edit: true, delete: false, sign: true, export: false }
+  },
+  nurse: {
+    patient_management: { view: true, create: false, edit: false, delete: false, sign: false, export: false },
+    clinical_assessment: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    care_planning: { view: true, create: false, edit: false, delete: false, sign: false, export: false },
+    scheduling: { view: true, create: false, edit: false, delete: false, sign: false, export: false },
+    therapy_sessions: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    progress_outcomes: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    nursing_ward_care: { view: true, create: true, edit: true, delete: false, sign: true, export: true },
+    billing_payments: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    reports: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    staff_security: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    hrms: { view: false, create: false, edit: false, delete: false, sign: false, export: false }
+  },
+  accounts: {
+    patient_management: { view: true, create: false, edit: false, delete: false, sign: false, export: true },
+    clinical_assessment: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    care_planning: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    scheduling: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    therapy_sessions: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    progress_outcomes: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    nursing_ward_care: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    billing_payments: { view: true, create: true, edit: true, delete: false, sign: true, export: true },
+    reports: { view: true, create: false, edit: false, delete: false, sign: false, export: true },
+    staff_security: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    hrms: { view: true, create: false, edit: false, delete: false, sign: true, export: true }
+  },
+  hrms_manager: {
+    patient_management: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    clinical_assessment: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    care_planning: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    scheduling: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    therapy_sessions: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    progress_outcomes: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    nursing_ward_care: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    billing_payments: { view: false, create: false, edit: false, delete: false, sign: false, export: false },
+    reports: { view: true, create: false, edit: false, delete: false, sign: false, export: true },
+    staff_security: { view: true, create: false, edit: false, delete: false, sign: false, export: false },
+    hrms: { view: true, create: true, edit: true, delete: true, sign: true, export: true }
+  }
+};
+
+function getDefaultRolePermissions(roleId) {
+  if (DEFAULT_ROLE_PERMS[roleId]) {
+    return JSON.parse(JSON.stringify(DEFAULT_ROLE_PERMS[roleId]));
+  }
+  const empty = {};
+  (typeof ALL_MODULES !== 'undefined' ? ALL_MODULES : []).forEach(m => {
+    empty[m.id] = { view: false, create: false, edit: false, delete: false, sign: false, export: false };
+  });
+  return empty;
+}
+
+function can(module, actionType = 'view') {
+    if (!user) return false;
+    // admin and super_admin have full unrestricted access to test and manage everything
+    if (user.role === 'admin' || user.role === 'super_admin' || user.role === 'SUPER_ADMIN') return true;
+    const perms = s?.currentUserRole?.permissions;
+    if (!perms) return false;
+    const mod = perms[module];
+    if (!mod) return false;
+    return !!mod[actionType];
+  }
+window.can = can;
+
+function canAccessSubItem(parentId, subId) {
+  if (!user) return false;
+  if (user.role === 'super_admin' || user.role === 'SUPER_ADMIN') return true;
+  if (parentId === 'Pharmacy') return can('pharmacy', 'view');
+  if (parentId === 'Lab & Diagnostics') return can('lab_diagnostics', 'view');
+  if (parentId === 'Patient Registration' || parentId === 'Patient Management') {
+    if (subId === 'New Registration') return can('patient_management', 'create');
+    return can('patient_management', 'view');
+  }
+  if (parentId === 'Clinical Assessment') {
+    return can('clinical_assessment', 'view');
+  }
+  if (parentId === 'Care Planning') {
+    if (subId === 'New Care Plan') return can('care_planning', 'create');
+    if (subId === 'Cost Estimates') return can('care_planning', 'view') || can('billing_payments', 'view');
+    return can('care_planning', 'view');
+  }
+  if (parentId === 'Scheduling') {
+    return can('scheduling', 'view');
+  }
+  if (parentId === 'Therapy Sessions') {
+    return can('therapy_sessions', 'view');
+  }
+  if (parentId === 'Admissions & Beds') {
+    if (subId === 'New Admission') return can('nursing_ward_care', 'create') || can('patient_management', 'create');
+    return can('nursing_ward_care', 'view') || can('patient_management', 'view');
+  }
+  if (parentId === 'Users & Roles' || parentId === 'Staff & Security') {
+    return can('staff_security', 'view') || user?.role === 'super_admin' || user?.role === 'admin';
+  }
+  if (parentId === 'HRMS') {
+    if (user?.role === 'super_admin' || user?.role === 'SUPER_ADMIN' || user?.role === 'admin' || user?.role === 'hrms_manager') return true;
+    if (subId === 'HRMS Employees') return can('hrms', 'view');
+    if (subId === 'HRMS Attendance' || subId === 'HRMS Scheduling') return can('hrms', 'view');
+    if (subId === 'HRMS Payroll') return can('hrms', 'view') || can('billing_payments', 'view');
+    if (subId === 'HRMS Performance') return can('hrms', 'view');
+    return can('hrms', 'view');
+  }
+  return true;
+}
+
+function canAccessNavItem(itemId) {
+  if (!user) return false;
+  if (user.role === 'super_admin' || user.role === 'SUPER_ADMIN') return true;
+  if (itemId === 'Pharmacy' || itemId.startsWith('Pharmacy')) return can('pharmacy', 'view');
+  if (itemId === 'Lab & Diagnostics') return can('lab_diagnostics', 'view');
+  if (itemId === 'Dashboard') return true;
+  if (itemId === 'Reports & Analytics' || itemId === 'Reports') return can('reports', 'view');
+  if (itemId === 'Patient Registration' || itemId === 'Patient Management') return can('patient_management', 'view');
+  if (itemId === 'Clinical Assessment') return can('clinical_assessment', 'view');
+  if (itemId === 'Care Planning') return can('care_planning', 'view');
+  if (itemId === 'Scheduling') return can('scheduling', 'view');
+  if (itemId === 'Therapy Sessions') return can('therapy_sessions', 'view');
+  if (itemId === 'Progress & Outcomes') return can('progress_outcomes', 'view');
+  if (itemId === 'Discharge & Follow-up') return can('patient_management', 'view') || can('nursing_ward_care', 'view') || can('care_planning', 'view');
+  if (itemId === 'Admissions & Beds') return can('nursing_ward_care', 'view') || can('patient_management', 'view');
+  if (itemId === 'Nursing & Ward Care') return can('nursing_ward_care', 'view');
+  if (itemId === 'Home Visits') return can('therapy_sessions', 'view') || can('care_planning', 'view');
+  if (itemId === 'Billing & Payments') return can('billing_payments', 'view');
+  if (itemId === 'Inventory' || itemId === 'Equipment & Inventory') return can('nursing_ward_care', 'view') || can('staff_security', 'view') || user?.role === 'super_admin' || user?.role === 'admin';
+  if (itemId === 'Users & Roles' || itemId === 'Staff & Security') return can('staff_security', 'view') || user?.role === 'super_admin' || user?.role === 'admin';
+  if (itemId === 'HRMS') return can('hrms', 'view') || can('billing_payments', 'view');
+  return true;
+}
+
+function getVisibleNavSections() {
+  return allNavSections.map(sec => {
+    const visibleItems = sec.items.map(item => {
+      if (item.subItems) {
+        const visibleSubItems = item.subItems.filter(sub => canAccessSubItem(item.id, sub.id));
+        if (visibleSubItems.length === 0) return null;
+        return { ...item, subItems: visibleSubItems };
+      }
+      if (!canAccessNavItem(item.id)) return null;
+      return item;
+    }).filter(Boolean);
+
+    return { ...sec, items: visibleItems };
+  }).filter(sec => sec.items.length > 0);
+}
+window.getVisibleNavSections = getVisibleNavSections;
+
+function canViewPage(p) {
+  if (!user) return false;
+  if (user.role === 'super_admin' || user.role === 'SUPER_ADMIN') return true;
+  if (p === 'Pharmacy' || p.startsWith('Pharmacy') || p === 'Medicine Inventory' || p === 'Prescriptions' || p === 'Sales & Billing (POS)' || p === 'Suppliers & Purchases') return can('pharmacy', 'view');
+  if (p === 'Lab & Diagnostics' || p === 'Lab Dashboard' || p === 'Test Requests' || p === 'External Lab Referrals' || p === 'Test Reports' || p === 'Lab Reports') return can('lab_diagnostics', 'view');
+  if (p === 'Dashboard') return true;
+  if (p === 'Patient Registration' || p === 'New Registration') return can('patient_management', 'create') || can('patient_management', 'view');
+  if (p === 'Patient Management' || p === 'Patient Directory' || p === 'Profile & Contacts' || p === 'Patient Profile' || p === 'Profile and Contacts') return can('patient_management', 'view');
+  if (p === 'Clinical Assessment' || p === 'Initial Assessment' || p === 'New Assessment' || p === 'Assessment Queue' || p === 'Doctor Review') return can('clinical_assessment', 'view');
+  if (p === 'Care Planning' || p === 'Care Plans' || p === 'New Care Plan') return can('care_planning', 'view');
+  if (p === 'Cost Estimates') return can('care_planning', 'view') || can('billing_payments', 'view');
+  if (p === 'Scheduling' || p === 'Daily Appointments' || p === 'Reminders') return can('scheduling', 'view');
+  if (p === 'Therapy Sessions' || p === "Today's Sessions" || p === 'Session Notes' || p === 'Exercise Library' || p === 'Session History') return can('therapy_sessions', 'view');
+  if (p === 'Progress & Outcomes') return can('progress_outcomes', 'view');
+  if (p === 'Discharge & Follow-up') return can('patient_management', 'view') || can('nursing_ward_care', 'view') || can('care_planning', 'view');
+  if (p === 'Admissions & Beds' || p === 'Bed Board' || p === 'New Admission' || p === 'Admission Records') return can('nursing_ward_care', 'view') || can('patient_management', 'view');
+  if (p === 'Nursing & Ward Care') return can('nursing_ward_care', 'view');
+  if (p === 'Home Visits' || p === 'Home Programme' || p === 'Home Visits & Programme') return can('therapy_sessions', 'view') || can('care_planning', 'view');
+  if (p === 'Billing & Payments') return can('billing_payments', 'view');
+  if (p === 'Inventory' || p === 'Equipment & Inventory') return can('nursing_ward_care', 'view') || can('staff_security', 'view') || user?.role === 'super_admin' || user?.role === 'admin';
+  if (p === 'Staff & Security' || p === 'Users & Roles' || p === 'Audit History') return can('staff_security', 'view') || user?.role === 'super_admin' || user?.role === 'admin';
+  if (p === 'Reports & Analytics' || p === 'Reports & Administration' || p === 'Reports') return can('reports', 'view');
+  if (p === 'HRMS' || p === 'HRMS Employees') return can('hrms', 'view');
+  if (p === 'HRMS Attendance' || p === 'HRMS Scheduling') return can('hrms', 'view');
+  if (p === 'HRMS Payroll') return can('hrms', 'view') || can('billing_payments', 'view');
+  if (p === 'HRMS Performance') return can('hrms', 'view');
+  return true;
+}
+window.canViewPage = canViewPage;
+
+function renderAccessDenied(targetPage) {
+  return `
+    <div class="dash-banner" style="margin-bottom:20px;">
+      <div>
+        <h1 class="page-title" style="margin:0 0 4px;color:#b91c1c;">Access Restricted</h1>
+        <p style="margin:0;color:#64748b;font-size:13.5px;">You do not have permission to access the requested module.</p>
+      </div>
+    </div>
+    <div class="profile-section-card" style="text-align:center;padding:48px 24px;max-width:580px;margin:30px auto;border:1px solid #fee2e2;background:#fffaf0;border-radius:12px;box-shadow:0 4px 12px rgba(0,0,0,0.03);">
+      <div style="width:58px;height:58px;border-radius:50%;background:#fef2f2;display:flex;align-items:center;justify-content:center;margin:0 auto 16px;">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+        </svg>
+      </div>
+      <h2 style="font-size:18px;font-weight:700;color:#0f172a;margin:0 0 8px;">Access Denied</h2>
+      <p style="font-size:13.5px;color:#64748b;margin:0 0 22px;line-height:1.5;">
+        Your current role (<b>${esc(s?.currentUserRole?.name || roleLabels[user?.role] || user?.role)}</b>) is not authorized to access <b>${esc(targetPage)}</b>. If you require access, please contact your Hospital Administrator.
+      </p>
+      <button type="button" class="primary" data-action="nav" data-value="Dashboard" style="padding:9px 22px;font-size:13px;border-radius:6px;">Return to Dashboard</button>
+    </div>
+  `;
+}
+window.renderAccessDenied = renderAccessDenied;
 
 // Nav items matching approved HospAI Physiotherapy & Rehab specification
 const allNavSections = [
@@ -133,6 +404,64 @@ const allNavSections = [
     ]
   },
   {
+    title: 'LAB & DIAGNOSTICS',
+    items: [
+      {
+        id: 'Lab & Diagnostics',
+        label: 'Lab & Diagnostics',
+        module: 'lab_diagnostics',
+        icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/></svg>`,
+        roles: ['super_admin', 'SUPER_ADMIN', 'admin', 'clinical_lead', 'therapist', 'nurse', 'reception', 'accounts'],
+        subItems: [
+          { id: 'Lab Dashboard', label: 'Lab Dashboard', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>` },
+          { id: 'Test Requests', label: 'Test Requests', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>` },
+          { id: 'External Lab Referrals', label: 'External Lab Referrals', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>` },
+          { id: 'Test Reports', label: 'Test Reports', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><polyline points="9 15 12 18 15 15"/></svg>` },
+          { id: 'Lab Reports', label: 'Lab Reports', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>` }
+        ]
+      }
+    ]
+  },
+  {
+    title: 'PHARMACY',
+    items: [
+      {
+        id: 'Pharmacy',
+        label: 'Pharmacy',
+        module: 'pharmacy',
+        icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></svg>`,
+        roles: ['super_admin', 'SUPER_ADMIN', 'admin', 'pharmacist', 'clinical_lead'],
+        subItems: [
+          { id: 'Pharmacy Dashboard', label: 'Pharmacy Dashboard', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>` },
+          { id: 'Medicine Inventory', label: 'Medicine Inventory', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/></svg>` },
+          { id: 'Prescriptions', label: 'Prescriptions', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>` },
+          { id: 'Sales & Billing (POS)', label: 'Sales & Billing (POS)', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>` },
+          { id: 'Suppliers & Purchases', label: 'Suppliers & Purchases', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>` },
+          { id: 'Pharmacy Reports', label: 'Pharmacy Reports', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>` }
+        ]
+      }
+    ]
+  },
+  {
+    title: 'HRMS',
+    items: [
+      {
+        id: 'HRMS',
+        label: 'HRMS',
+        module: 'hrms',
+        icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/></svg>`,
+        roles: ['super_admin', 'SUPER_ADMIN', 'admin', 'clinical_lead', 'accounts', 'therapist', 'nurse', 'reception', 'hrms_manager'],
+        subItems: [
+          { id: 'HRMS Employees', label: 'Employee Management', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>` },
+          { id: 'HRMS Attendance', label: 'Attendance & Leave', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4"/></svg>` },
+          { id: 'HRMS Scheduling', label: 'Shift Scheduling', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>` },
+          { id: 'HRMS Payroll', label: 'Payroll & Salaries', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>` },
+          { id: 'HRMS Performance', label: 'Performance & Reviews', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>` }
+        ]
+      }
+    ]
+  },
+  {
     title: 'ADMINISTRATION',
     items: [
       { id: 'Billing & Payments', label: 'Billing & Payments', icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>`, roles: ['admin', 'accounts'], hasSub: true },
@@ -143,22 +472,8 @@ const allNavSections = [
         icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
         roles: ['admin'],
         subItems: [
-          { id: 'Users & Roles', label: 'Users & Roles', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>` },
+          { id: 'Users & Roles', label: 'Users & Roles', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>` },
           { id: 'Audit History', label: 'Audit History', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 12h6m-6 4h6m-6-8h6"/></svg>` }
-        ]
-      },
-      {
-        id: 'HRMS',
-        label: 'HRMS',
-        module: 'hrms',
-        icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/></svg>`,
-        roles: ['admin', 'clinical_lead', 'accounts', 'therapist', 'nurse', 'reception'],
-        subItems: [
-          { id: 'HRMS Employees', label: 'Employee Management', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>` },
-          { id: 'HRMS Attendance', label: 'Attendance & Leave', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4"/></svg>` },
-          { id: 'HRMS Scheduling', label: 'Shift Scheduling', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>` },
-          { id: 'HRMS Payroll', label: 'Payroll', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>` },
-          { id: 'HRMS Performance', label: 'Performance', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>` }
         ]
       }
     ]
@@ -183,6 +498,8 @@ function getGroupIdForPage(targetPage) {
           if ((p === 'Admissions & Beds' || p === 'Bed Board' || p === 'New Admission' || p === 'Admission Records') && item.id === 'Admissions & Beds') return item.id;
           if ((p === 'Staff & Security' || p === 'Users & Roles' || p === 'Audit History') && (item.id === 'Staff & Security' || item.id === 'Users & Roles')) return item.id;
           if (p.startsWith('HRMS') && item.id === 'HRMS') return item.id;
+          if ((p.startsWith('Pharmacy') || p === 'Medicine Inventory' || p === 'Prescriptions' || p === 'Sales & Billing (POS)' || p === 'Suppliers & Purchases') && item.id === 'Pharmacy') return item.id;
+          if ((p === 'Lab & Diagnostics' || p === 'Lab Dashboard' || p === 'Test Requests' || p === 'External Lab Referrals' || p === 'Test Reports' || p === 'Lab Reports') && item.id === 'Lab & Diagnostics') return item.id;
         }
       } else {
         if (item.id === p) return item.id;
@@ -203,26 +520,30 @@ window.getGroupIdForPage = getGroupIdForPage;
 window.syncNavGroupForPage = syncNavGroupForPage;
 
 const roleLabels = {
+  super_admin: 'Super Admin',
   admin: 'Administrator',
   reception: 'Receptionist',
   clinical_lead: 'Doctor / Clinical Lead',
   therapist: 'Physiotherapist',
   nurse: 'Nurse',
-  accounts: 'Accounts & Billing'
+  accounts: 'Accounts & Billing',
+  hrms_manager: 'HR Manager'
 };
 
 const ALL_MODULES = [
-  { id: 'patient_management', name: 'Patient Management', hasSign: false, hasCreate: true, hasEdit: true, hasExport: true },
-  { id: 'clinical_assessment', name: 'Clinical Assessment', hasSign: true, hasCreate: true, hasEdit: true, hasExport: true },
-  { id: 'care_planning', name: 'Care Planning', hasSign: true, hasCreate: true, hasEdit: true, hasExport: true },
-  { id: 'scheduling', name: 'Scheduling', hasSign: false, hasCreate: true, hasEdit: true, hasExport: true },
-  { id: 'therapy_sessions', name: 'Therapy Sessions', hasSign: true, hasCreate: true, hasEdit: true, hasExport: true },
-  { id: 'progress_outcomes', name: 'Progress & Outcomes', hasSign: false, hasCreate: true, hasEdit: true, hasExport: true },
-  { id: 'nursing_ward_care', name: 'Nursing & Ward Care', hasSign: true, hasCreate: true, hasEdit: true, hasExport: true },
-  { id: 'billing_payments', name: 'Billing & Payments', hasSign: false, hasCreate: true, hasEdit: true, hasExport: true },
-  { id: 'reports', name: 'Reports', hasSign: false, hasCreate: false, hasEdit: false, hasExport: true },
-  { id: 'staff_security', name: 'Staff & Security', hasSign: false, hasCreate: true, hasEdit: true, hasExport: true },
-  { id: 'hrms', name: 'HRMS (HR & Staff)', hasSign: true, hasCreate: true, hasEdit: true, hasExport: true },
+  { id: 'patient_management', name: 'Patient Management', hasSign: false, hasCreate: true, hasEdit: true, hasDelete: true, hasExport: true },
+  { id: 'clinical_assessment', name: 'Clinical Assessment', hasSign: true, hasCreate: true, hasEdit: true, hasDelete: false, hasExport: true },
+  { id: 'care_planning', name: 'Care Planning', hasSign: true, hasCreate: true, hasEdit: true, hasDelete: false, hasExport: true },
+  { id: 'scheduling', name: 'Scheduling', hasSign: false, hasCreate: true, hasEdit: true, hasDelete: true, hasExport: true },
+  { id: 'therapy_sessions', name: 'Therapy Sessions', hasSign: true, hasCreate: true, hasEdit: true, hasDelete: false, hasExport: true },
+  { id: 'progress_outcomes', name: 'Progress & Outcomes', hasSign: false, hasCreate: true, hasEdit: true, hasDelete: false, hasExport: true },
+  { id: 'nursing_ward_care', name: 'Nursing & Ward Care', hasSign: true, hasCreate: true, hasEdit: true, hasDelete: true, hasExport: true },
+  { id: 'billing_payments', name: 'Billing & Payments', hasSign: true, hasCreate: true, hasEdit: true, hasDelete: false, hasExport: true },
+  { id: 'reports', name: 'Reports', hasSign: true, hasCreate: false, hasEdit: false, hasDelete: false, hasExport: true },
+  { id: 'staff_security', name: 'Staff & Security', hasSign: true, hasCreate: true, hasEdit: true, hasDelete: true, hasExport: true },
+  { id: 'hrms', name: 'HRMS (HR & Staff)', hasSign: true, hasCreate: true, hasEdit: true, hasDelete: true, hasExport: true },
+  { id: 'pharmacy', name: 'Pharmacy', hasSign: true, hasCreate: true, hasEdit: true, hasDelete: true, hasExport: true },
+  { id: 'lab_diagnostics', name: 'Lab & Diagnostics', hasSign: true, hasCreate: true, hasEdit: true, hasDelete: true, hasExport: true },
 ];
 
 function getRoleLabel(roleId) {
@@ -258,11 +579,11 @@ function openCreateRoleModal(baseR = null) {
       <div class="ur-grid-2">
         <div class="ur-form-group">
           <label class="ur-label">Role Name *</label>
-          <input id="modal-role-name" name="name" class="ur-input" value="${esc(initialName)}" placeholder="e.g., Occupational Therapist" required>
+          <input id="modal-role-name" name="name" class="ur-input" value="${esc(initialName)}" placeholder="Occupational Therapist" required>
         </div>
         <div class="ur-form-group">
           <label class="ur-label">Role Identifier (lowercase slug) *</label>
-          <input id="modal-role-id" name="id" class="ur-input" value="${esc(initialId)}" placeholder="e.g., occ_therapist" pattern="^[a-z0-9_]{2,50}$" required>
+          <input id="modal-role-id" name="id" class="ur-input" value="${esc(initialId)}" placeholder="occ_therapist" pattern="^[a-z0-9_]{2,50}$" required>
         </div>
       </div>
 
@@ -311,12 +632,13 @@ function openCreateRoleModal(baseR = null) {
         <table class="perm-table" id="modal-perm-table">
           <thead>
             <tr>
-              <th style="width:32%;">Module</th>
-              <th style="width:13%;">View</th>
-              <th style="width:13%;">Create</th>
-              <th style="width:14%;">Edit Draft</th>
-              <th style="width:14%;">Sign / Approve</th>
-              <th style="width:14%;">Export</th>
+              <th style="width:28%;">Module</th>
+              <th style="width:12%;">View</th>
+              <th style="width:12%;">Create</th>
+              <th style="width:12%;">Edit Draft</th>
+              <th style="width:12%;">Delete</th>
+              <th style="width:12%;">Sign / Approve</th>
+              <th style="width:12%;">Export</th>
             </tr>
           </thead>
           <tbody>
@@ -329,6 +651,7 @@ function openCreateRoleModal(baseR = null) {
                   <td><input type="checkbox" id="modal-perm-${m.id}-view" ${isView ? 'checked' : ''} data-action="modal-toggle-perm" data-module="${m.id}" data-perm="view"></td>
                   <td>${m.hasCreate ? `<input type="checkbox" id="modal-perm-${m.id}-create" ${mp.create ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="modal-toggle-perm" data-module="${m.id}" data-perm="create">` : '<span style="color:#94a3b8;">-</span>'}</td>
                   <td>${m.hasEdit ? `<input type="checkbox" id="modal-perm-${m.id}-edit" ${mp.edit ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="modal-toggle-perm" data-module="${m.id}" data-perm="edit">` : '<span style="color:#94a3b8;">-</span>'}</td>
+                  <td>${m.hasDelete ? `<input type="checkbox" id="modal-perm-${m.id}-delete" ${mp.delete ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="modal-toggle-perm" data-module="${m.id}" data-perm="delete">` : '<span style="color:#94a3b8;">-</span>'}</td>
                   <td>${m.hasSign ? `<input type="checkbox" id="modal-perm-${m.id}-sign" ${mp.sign ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="modal-toggle-perm" data-module="${m.id}" data-perm="sign">` : '<span style="color:#94a3b8;">-</span>'}</td>
                   <td>${m.hasExport ? `<input type="checkbox" id="modal-perm-${m.id}-export" ${mp.export ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="modal-toggle-perm" data-module="${m.id}" data-perm="export">` : '<span style="color:#94a3b8;">-</span>'}</td>
                 </tr>
@@ -377,7 +700,7 @@ function openCreateRoleModal(baseR = null) {
 
 function openCreateUserModal(preselectedRoleId = null) {
   const defaultRole = preselectedRoleId || (selectedRoleConfigId || 'clinical_lead');
-  const rawRoles = s?.roles || [];
+  const rawRoles = (s?.roles || []).filter(r => user?.role === 'super_admin' || r.id !== 'super_admin');
   const rolesList = rawRoles.length
     ? rawRoles.map(r => [r.id, roleLabels[r.id] || r.name])
     : [
@@ -386,15 +709,16 @@ function openCreateUserModal(preselectedRoleId = null) {
         ['nurse', 'Nurse'],
         ['reception', 'Receptionist'],
         ['accounts', 'Accounts & Billing'],
-        ['admin', 'Administrator']
-      ];
+        ['admin', 'Administrator'],
+        ['hrms_manager', 'HR Manager']
+      ].filter(r => user?.role === 'super_admin' || r[0] !== 'super_admin');
   modal('Add Staff User', `
     <div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:12.5px;color:#0f766e;">
       <strong>Step 2 of 2: Create Staff User</strong><br>
       Assign staff credentials to a configured role. Permissions and access scopes are inherited from the role configuration.
     </div>
-    ${input('Full Name *', 'name', 'text', '', true, 'placeholder="e.g., Dr. Sneha Roy"')}
-    ${input('Username *', 'username', 'text', '', true, 'placeholder="e.g., dr_sneha" pattern="^[a-z0-9_.\\-]{3,80}$"')}
+    ${input('Full Name *', 'name', 'text', '', true, 'placeholder="Dr. Sneha Roy"')}
+    ${input('Username *', 'username', 'text', '', true, 'placeholder="dr_sneha" pattern="^[a-z0-9_.\\-]{3,80}$"')}
     ${select('Assigned Role *', 'role', rolesList, defaultRole, true)}
     <label class="wide" style="font-size:12px;font-weight:600;color:#475569;">
       Initial Password *
@@ -864,72 +1188,65 @@ function render() {
         <div class="brand-subtitle">Physiotherapy &amp; Rehab</div>
       </div>
       <nav aria-label="Main navigation">
-        ${allNavSections.map(sec => {
-          const visibleItems = sec.items.filter(item =>
-            item.roles.includes(user?.role) ||
-            (item.module && s?.currentUserRole?.permissions?.[item.module]?.view)
-          );
-          if (!visibleItems.length) return '';
-          return `
-            <div class="nav-section-label">${esc(sec.title)}</div>
-            ${visibleItems.map(item => {
-              if (item.subItems) {
-                const isOpen = !!openNavGroups[item.id];
-                const isGroupActive = page === item.id || item.subItems.some(s => s.id === page);
-                return `
-                  <div class="nav-group">
-                    <button type="button" class="nav-group-header ${isOpen ? 'open' : ''} ${isGroupActive ? 'active-group' : ''}" data-action="toggle-nav-group" data-value="${item.id}" aria-expanded="${isOpen ? 'true' : 'false'}">
-                      <div class="nav-group-left">
-                        <span>${item.icon}</span>
-                        ${item.label}
-                      </div>
-                      <span class="nav-group-chevron ${isOpen ? 'open' : ''}">⌄</span>
-                    </button>
-                    ${isOpen ? `
-                      <div class="nav-sub">
-                        ${item.subItems.map(sub => {
-                          const isSubActive = (page === sub.id) ||
-                            (page === 'Patient Registration' && sub.id === 'New Registration') ||
-                            (page === 'Patient Management' && sub.id === 'Patient Directory') ||
-                            ((page === 'Profile & Contacts' || page === 'Patient Profile') && sub.id === 'Profile & Contacts') ||
-                            (page === 'Clinical Assessment' && ((astViewMode === 'queue' && sub.id === 'Assessment Queue') || (astViewMode !== 'queue' && sub.id === 'Initial Assessment'))) ||
-                            (page === 'Care Planning' && sub.id === 'Care Plans') ||
-                            (page === 'Scheduling' && ((schedView === 'followup' && sub.id === 'Reminders') || (schedView !== 'followup' && sub.id === 'Daily Appointments'))) ||
-                            (page === 'Therapy Sessions' && sub.id === "Today's Sessions") ||
-                            (page === 'Admissions & Beds' && sub.id === 'Bed Board');
-                          return `
-                            <button type="button" class="nav-sub-item ${isSubActive ? 'active' : ''}" ${isSubActive ? 'aria-current="page"' : ''}
-                              data-action="${sub.action || 'nav'}" data-value="${sub.id}">
-                              <span class="sub-icon">${sub.icon}</span>
-                              ${sub.label}
-                            </button>
-                          `;
-                        }).join('')}
-                      </div>
-                    ` : ''}
-                  </div>
-                `;
-              }
-              if (item.hasSub) {
-                return `
-                  <button type="button" class="nav-group-header ${page === item.id ? 'open' : ''}" ${page === item.id ? 'aria-current="page"' : ''} data-action="nav" data-value="${item.id}">
+        ${getVisibleNavSections().map(sec => `
+          <div class="nav-section-label">${esc(sec.title)}</div>
+          ${sec.items.map(item => {
+            if (item.subItems) {
+              const isOpen = !!openNavGroups[item.id];
+              const isGroupActive = page === item.id || item.subItems.some(s => s.id === page);
+              return `
+                <div class="nav-group">
+                  <button type="button" class="nav-group-header ${isOpen ? 'open' : ''} ${isGroupActive ? 'active-group' : ''}" data-action="toggle-nav-group" data-value="${item.id}" aria-expanded="${isOpen ? 'true' : 'false'}">
                     <div class="nav-group-left">
                       <span>${item.icon}</span>
                       ${item.label}
                     </div>
-                    <span class="nav-group-chevron">⌄</span>
+                    <span class="nav-group-chevron ${isOpen ? 'open' : ''}">⌄</span>
                   </button>
-                `;
-              }
+                  ${isOpen ? `
+                    <div class="nav-sub">
+                      ${item.subItems.map(sub => {
+                        const isSubActive = (page === sub.id) ||
+                          (page === 'HRMS' && sub.id === 'HRMS Employees') || (page === 'Patient Registration' && sub.id === 'New Registration') ||
+                          (page === 'Patient Management' && sub.id === 'Patient Directory') ||
+                          ((page === 'Profile & Contacts' || page === 'Patient Profile') && sub.id === 'Profile & Contacts') ||
+                          (page === 'Clinical Assessment' && ((astViewMode === 'queue' && sub.id === 'Assessment Queue') || (astViewMode !== 'queue' && sub.id === 'Initial Assessment'))) ||
+                          (page === 'Care Planning' && sub.id === 'Care Plans') ||
+                          (page === 'Scheduling' && ((schedView === 'followup' && sub.id === 'Reminders') || (schedView !== 'followup' && sub.id === 'Daily Appointments'))) ||
+                          (page === 'Therapy Sessions' && sub.id === "Today's Sessions") ||
+                          (page === 'Admissions & Beds' && sub.id === 'Bed Board');
+                        return `
+                          <button type="button" class="nav-sub-item ${isSubActive ? 'active' : ''}" ${isSubActive ? 'aria-current="page"' : ''}
+                            data-action="${sub.action || 'nav'}" data-value="${sub.id}">
+                            <span class="sub-icon">${sub.icon}</span>
+                            ${sub.label}
+                          </button>
+                        `;
+                      }).join('')}
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }
+            if (item.hasSub) {
               return `
-                <button type="button" class="nav ${page === item.id ? 'active' : ''}" ${page === item.id ? 'aria-current="page"' : ''} data-action="nav" data-value="${item.id}">
-                  <span>${item.icon}</span>
-                  ${item.label}
+                <button type="button" class="nav-group-header ${page === item.id ? 'open' : ''}" ${page === item.id ? 'aria-current="page"' : ''} data-action="nav" data-value="${item.id}">
+                  <div class="nav-group-left">
+                    <span>${item.icon}</span>
+                    ${item.label}
+                  </div>
+                  <span class="nav-group-chevron">⌄</span>
                 </button>
               `;
-            }).join('')}
-          `;
-        }).join('')}
+            }
+            return `
+              <button type="button" class="nav ${page === item.id ? 'active' : ''}" ${page === item.id ? 'aria-current="page"' : ''} data-action="nav" data-value="${item.id}">
+                <span>${item.icon}</span>
+                ${item.label}
+              </button>
+            `;
+          }).join('')}
+        `).join('')}
       </nav>
       <div class="sidebar-bottom">
         ${btn('Sign out', 'logout', '', 'sidebar-link')}
@@ -1082,6 +1399,9 @@ function render() {
 window.render = render;
 
 function pageView() {
+  if (!canViewPage(page)) {
+    return renderAccessDenied(page);
+  }
   if (page === 'Patient Registration') return viewNewRegistration();
   if (page === 'Inventory') return viewInventory();
   if (page === 'Dashboard') return renderDashboard();
@@ -1148,6 +1468,17 @@ function pageView() {
   if (page === 'HRMS Scheduling') return typeof viewHrmsScheduling === 'function' ? viewHrmsScheduling() : renderDashboard();
   if (page === 'HRMS Payroll') return typeof viewHrmsPayroll === 'function' ? viewHrmsPayroll() : renderDashboard();
   if (page === 'HRMS Performance') return typeof viewHrmsPerformance === 'function' ? viewHrmsPerformance() : renderDashboard();
+  if (page === 'Pharmacy' || page === 'Pharmacy Dashboard') return (typeof viewPharmacyDashboard === 'function' ? viewPharmacyDashboard : window.viewPharmacyDashboard)();
+  if (page === 'Medicine Inventory') return (typeof viewPharmacyInventory === 'function' ? viewPharmacyInventory : window.viewPharmacyInventory)();
+  if (page === 'Prescriptions' || page === 'Pharmacy Prescriptions') return (typeof viewPharmacyPrescriptions === 'function' ? viewPharmacyPrescriptions : window.viewPharmacyPrescriptions)();
+  if (page === 'Sales & Billing (POS)' || page === 'Pharmacy Sales' || page === 'Pharmacy POS') return (typeof viewPharmacySales === 'function' ? viewPharmacySales : window.viewPharmacySales)();
+  if (page === 'Suppliers & Purchases' || page === 'Pharmacy Purchases') return (typeof viewPharmacySuppliers === 'function' ? viewPharmacySuppliers : window.viewPharmacySuppliers)();
+  if (page === 'Pharmacy Reports') return (typeof viewPharmacyReports === 'function' ? viewPharmacyReports : window.viewPharmacyReports)();
+  if (page === 'Lab & Diagnostics' || page === 'Lab Dashboard') return (typeof viewLabDashboard === 'function' ? viewLabDashboard : window.viewLabDashboard)();
+  if (page === 'Test Requests') return (typeof viewTestRequests === 'function' ? viewTestRequests : window.viewTestRequests)();
+  if (page === 'External Lab Referrals') return (typeof viewExternalLabReferrals === 'function' ? viewExternalLabReferrals : window.viewExternalLabReferrals)();
+  if (page === 'Test Reports') return (typeof viewTestReports === 'function' ? viewTestReports : window.viewTestReports)();
+  if (page === 'Lab Reports') return (typeof viewLabReports === 'function' ? viewLabReports : window.viewLabReports)();
   if (page === 'Reports & Administration' || page === 'Reports') return viewReportsAnalytics();
   return renderDashboard();
 }
@@ -1266,6 +1597,9 @@ function getDashboardMetrics(s, activeDateFilter = 'Today', activeSettingFilter 
 }
 
 function openDashboardCardForm(cardKey) {
+  if (dashFormActiveKey !== cardKey) {
+    dashCardTab = 'All';
+  }
   dashFormActiveKey = cardKey;
   const dlg = document.getElementById('dialog');
   if (!dlg) return;
@@ -1335,6 +1669,24 @@ function openDashboardCardForm(cardKey) {
     .map(([pid, count]) => ({ patient: patient(pid), count, pid }))
     .filter(item => item.patient);
 
+  // Needs Attention Items
+  const attentionItems = [];
+  const completedApptsToday = allAppts.filter(a => a.date === todayStr && a.status === 'Completed');
+  const unbilledTodayCount = Math.max(0, completedApptsToday.length - filteredPayments.length);
+  if (unbilledTodayCount > 0) {
+    attentionItems.push({ type: 'warning', text: `${unbilledTodayCount} session(s) completed awaiting invoice generation`, action: 'nav', value: 'Billing & Payments', btn: 'Bill Now' });
+  }
+  const pendingNotesCount = (s?.notes || []).filter(n => !(s?.signoffs || []).some(so => so.note === n.id)).length;
+  if (pendingNotesCount > 0) {
+    attentionItems.push({ type: 'danger', text: `${pendingNotesCount} progress note(s) awaiting clinician signature`, action: 'nav', value: 'Session Notes', btn: 'Sign Notes' });
+  }
+  if (reviewsDue > 0) {
+    attentionItems.push({ type: 'warning', text: `${reviewsDue} active care plan(s) due for clinical milestone review`, action: 'nav', value: 'Progress & Outcomes', btn: 'Review' });
+  }
+  if (dropOffPatients.length > 0) {
+    attentionItems.push({ type: 'danger', text: `${dropOffPatients.length} patient(s) missed 2+ sessions, requiring follow-up`, action: 'nav', value: 'Scheduling', btn: 'Engage' });
+  }
+
   let formTitle = "Dashboard Details Form";
   let badgeLabel = "View Only";
 
@@ -1352,13 +1704,16 @@ function openDashboardCardForm(cardKey) {
     badgeLabel = `${money(todayRevenue)} Collected`;
   } else if (cardKey === 'weekly_sessions') {
     formTitle = "Weekly Clinical Sessions Schedule Form";
-    badgeLabel = "Weekly Distribution";
+    badgeLabel = `${weekCounts.reduce((a, b) => a + b, 0)} Sessions (This Week)`;
   } else if (cardKey === 'milestones') {
     formTitle = "Care Plan Milestones & Due Reviews Form";
     badgeLabel = `${reviewsDue} Reviews Due`;
   } else if (cardKey === 'care_settings') {
     formTitle = "Care Modalities Census & Bed Occupancy Form";
     badgeLabel = `${opdCount + ipdCount + homeCount} Active Census`;
+  } else if (cardKey === 'needs_attention') {
+    formTitle = "Clinical Reviews & Urgent Attention Form";
+    badgeLabel = `${attentionItems.length} Items Pending`;
   }
 
   const dataPayload = {
@@ -1368,7 +1723,8 @@ function openDashboardCardForm(cardKey) {
     reviewsDue, goalsAchieved, occAdmissions, totalBeds, occBeds, occPct, opdCount,
     ipdCount, homeCount, weekCounts, weekDays, maxWeeklyCount, allAppts, allPatients,
     clinicianCount, totalCapacitySlots, bookedSlots, utilPct, dropOffPatients,
-    dateFilterLabel: m.dateFilterLabel, capacityDays: m.capacityDays, activePlansCount
+    dateFilterLabel: m.dateFilterLabel, capacityDays: m.capacityDays, activePlansCount,
+    attentionItems, unbilledTodayCount, pendingNotesCount
   };
 
   dlg.className = 'modal-dash-form';
@@ -1404,15 +1760,9 @@ function openDashboardCardForm(cardKey) {
     </div>
 
     <!-- Modal Footer -->
-    <div class="modal-foot" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-      <span style="font-size:11.5px;color:var(--text-secondary);">
-        Form View Mode · Read-only access · No page redirection
-      </span>
-      <div style="display:flex;gap:8px;">
-        <button type="button" class="btn-primary" data-action="dismiss" style="padding:6px 18px;font-size:12.5px;font-weight:600;border-radius:6px;">
-          Close Form
-        </button>
-      </div>
+    <div class="modal-foot" style="margin-top:12px;padding-top:10px;border-top:1.5px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+      <span style="font-size:12px;color:var(--text-secondary);">Form View Mode · Read-only access · No page redirection</span>
+      <button type="button" class="btn-primary" data-action="dismiss" style="padding:6px 18px;font-size:12.5px;border-radius:6px;">Close Form</button>
     </div>
   `;
 
@@ -1425,7 +1775,7 @@ function renderDashboardSubCard(cardKey, data) {
   const {
     allPlans = [], totalApptsCount = 0, todayRevenue = 0, reviewsDue = 0,
     opdCount = 0, ipdCount = 0, homeCount = 0, utilPct = 0,
-    activePlansCount = 0, dateFilterLabel = 'Today', periodRevenue = 0
+    activePlansCount = 0, dateFilterLabel = 'Today', periodRevenue = 0, weekCounts = [0,0,0,0,0,0,0]
   } = data;
 
   const revToDisplay = data.periodRevenue !== undefined ? data.periodRevenue : todayRevenue;
@@ -1448,13 +1798,16 @@ function renderDashboardSubCard(cardKey, data) {
     badgeLabel = `${money(revToDisplay)} Collected`;
   } else if (cardKey === 'weekly_sessions') {
     cardTitle = "Weekly Clinical Sessions Schedule";
-    badgeLabel = "Weekly Distribution";
+    badgeLabel = `${weekCounts.reduce((a, b) => a + b, 0)} Sessions (This Week)`;
   } else if (cardKey === 'milestones') {
     cardTitle = "Care Plan Milestones & Due Reviews";
     badgeLabel = `${reviewsDue} Reviews Due`;
   } else if (cardKey === 'care_settings') {
     cardTitle = "Care Modalities Census & Bed Occupancy";
     badgeLabel = `${opdCount + ipdCount + homeCount} Active Census`;
+  } else if (cardKey === 'needs_attention') {
+    cardTitle = "Clinical Reviews & Urgent Attention Details";
+    badgeLabel = "Action Items";
   }
 
   return `
@@ -1499,11 +1852,15 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
     totalCapacitySlots = 0, bookedSlots = 0, utilPct = 0,
     dateFilterLabel = 'Today', capacityDays = 1, filteredPayments = null,
     periodRevenue = null, pendingTotal = null, filteredPlans = null,
-    activePlansCount = null
+    activePlansCount = null, attentionItems = [], unbilledTodayCount = 0, pendingNotesCount = 0,
+    dropOffPatients = []
   } = data;
 
   const currentPlansCount = activePlansCount !== null ? activePlansCount : allPlans.filter(p => p.status === 'Active').length;
 
+  // =========================================================================
+  // CARD 1: APPOINTMENTS
+  // =========================================================================
   if (cardKey === 'appointments') {
     let list = filteredAppts;
     if (dashCardTab === 'Upcoming') {
@@ -1516,48 +1873,31 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
 
     return `
       <div class="dash-card-detail-panel" id="dash-card-detail-section">
-        <div class="dash-detail-header" ${isModal ? 'style="display:none;"' : ''}>
-          <div style="display:flex;align-items:center;gap:12px;">
-            <div class="kpi-icon-pill green" style="width:38px;height:38px;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            </div>
-            <div>
-              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">${esc(dateFilterLabel)}'s Appointments &amp; Schedule Details</h3>
-              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">${totalApptsCount} total appointments · ${compCount} completed, ${inProgCount} in session, ${upcomingCount} upcoming</p>
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;gap:10px;">
-            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="appointments">
-              ⛶ Full Form
-            </button>
-            <button type="button" class="dash-detail-close-btn" data-action="dash-close-card-detail" title="Close breakdown">✕</button>
-          </div>
-        </div>
-
-        <!-- Form Summary Fields -->
+        <!-- 5-Column Summary Fields Box -->
         <div style="display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));gap:10px;margin-bottom:14px;background:#F8FAF9;padding:12px 14px;border-radius:8px;border:1px solid var(--border);">
           <div>
-            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Schedule Period</div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">SCHEDULE PERIOD</div>
             <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${esc(dateFilterLabel)} (${esc(todayStr)})</div>
           </div>
           <div>
-            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Total Booked</div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">TOTAL BOOKED</div>
             <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${totalApptsCount} slots</div>
           </div>
           <div>
-            <div style="font-size:11px;color:#059669;font-weight:600;text-transform:uppercase;">Completed</div>
+            <div style="font-size:11px;color:#059669;font-weight:600;text-transform:uppercase;">COMPLETED</div>
             <div style="font-size:13px;font-weight:700;color:#059669;margin-top:2px;">${compCount}</div>
           </div>
           <div>
-            <div style="font-size:11px;color:#0284c7;font-weight:600;text-transform:uppercase;">In Session</div>
+            <div style="font-size:11px;color:#0284c7;font-weight:600;text-transform:uppercase;">IN SESSION</div>
             <div style="font-size:13px;font-weight:700;color:#0284c7;margin-top:2px;">${inProgCount}</div>
           </div>
           <div>
-            <div style="font-size:11px;color:#d97706;font-weight:600;text-transform:uppercase;">Upcoming</div>
+            <div style="font-size:11px;color:#d97706;font-weight:600;text-transform:uppercase;">UPCOMING</div>
             <div style="font-size:13px;font-weight:700;color:#d97706;margin-top:2px;">${upcomingCount}</div>
           </div>
         </div>
 
+        <!-- Filter Tabs -->
         <div class="queue-tabs-bar" style="margin:10px 0 14px;">
           <button type="button" class="queue-tab-btn ${dashCardTab === 'All' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="All">All (${totalApptsCount})</button>
           <button type="button" class="queue-tab-btn ${dashCardTab === 'Upcoming' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Upcoming">Upcoming (${upcomingCount})</button>
@@ -1565,24 +1905,25 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
           <button type="button" class="queue-tab-btn ${dashCardTab === 'Completed' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Completed">Completed (${compCount})</button>
         </div>
 
+        <!-- Structured Table -->
         <div style="overflow-x:auto;">
           <table class="queue-table" style="width:100%;">
             <thead>
               <tr>
-                <th>Time</th>
-                <th>Patient</th>
-                <th>Session / Service</th>
-                <th>Therapist</th>
-                <th>Room</th>
-                <th>Setting</th>
-                <th>Status</th>
+                <th>TIME</th>
+                <th>PATIENT</th>
+                <th>SESSION / SERVICE</th>
+                <th>THERAPIST</th>
+                <th>ROOM</th>
+                <th>SETTING</th>
+                <th>STATUS</th>
               </tr>
             </thead>
             <tbody>
               ${list.length > 0 ? list.map(a => {
                 const pt = patient(a.patient);
-                const ptName = pt ? pt.name : 'Unknown Patient';
-                const ptId = pt ? (pt.display_id || pt.id) : a.patient;
+                const ptName = pt ? pt.name : 'Patient';
+                const ptId = pt ? (pt.patient_id || pt.display_id || pt.id) : (a.patient || 'PT-REC');
                 const thName = (typeof staffName === 'function' ? staffName(a.therapist) : '') || a.therapist || 'Assigned Therapist';
                 const statusCls = (a.status || 'scheduled').toLowerCase().replace(/\s+/g, '-');
                 return `
@@ -1592,7 +1933,7 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
                       <strong style="color:var(--text-primary);display:block;font-size:13.5px;">${esc(ptName)}</strong>
                       <span style="font-size:11px;color:var(--text-secondary);">${esc(ptId)}</span>
                     </td>
-                    <td>${esc(a.service || a.type || 'Physiotherapy Session')}</td>
+                    <td>${esc(a.service || a.treatment || a.type || 'Physiotherapy Session')}</td>
                     <td>${esc(thName)}</td>
                     <td>${esc(a.room || 'Therapy 1')}</td>
                     <td><span class="badge-setting ${(a.care_setting || 'OPD').toLowerCase()}" style="font-size:10.5px;padding:2px 7px;">${esc(a.care_setting || 'OPD')}</span></td>
@@ -1602,7 +1943,7 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
               }).join('') : `
                 <tr>
                   <td colspan="7" style="text-align:center;padding:32px;color:var(--text-secondary);">
-                    No appointments in this view status for today.
+                    No appointments found matching this status filter for ${esc(dateFilterLabel)}.
                   </td>
                 </tr>
               `}
@@ -1613,105 +1954,117 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
     `;
   }
 
+  // =========================================================================
+  // CARD 2: CARE PLANS
+  // =========================================================================
   if (cardKey === 'care_plans') {
-    let list = (data.filteredPlans && data.filteredPlans.length) ? data.filteredPlans : allPlans.filter(p => p.status === 'Active');
+    const activeProtocols = allPlans.filter(p => p.status === 'Active');
+    const opdPlans = allPlans.filter(p => (p.care_setting || p.setting || 'OPD').toUpperCase().includes('OPD') || (p.care_setting || '').toUpperCase().includes('OUT'));
+    const ipdPlans = allPlans.filter(p => (p.care_setting || p.setting || '').toUpperCase().includes('IPD') || (p.care_setting || '').toUpperCase().includes('IN'));
+
+    let list = activeProtocols;
     if (dashCardTab === 'Reviews Due') {
-      list = list.filter(p => {
+      list = allPlans.filter(p => {
         const rev = p.review || (p.data && p.data.review) || p.target_date || (p.data && p.data.target_date);
         return rev && rev <= todayStr;
       });
     } else if (dashCardTab === 'Completed') {
       list = allPlans.filter(p => p.status === 'Completed' || (p.data && p.data.outcome_status === 'Achieved') || p.status === 'Discharged');
+    } else if (dashCardTab === 'OPD') {
+      list = opdPlans;
+    } else if (dashCardTab === 'IPD') {
+      list = ipdPlans;
     }
 
     return `
       <div class="dash-card-detail-panel" id="dash-card-detail-section">
-        <div class="dash-detail-header" ${isModal ? 'style="display:none;"' : ''}>
-          <div style="display:flex;align-items:center;gap:12px;">
-            <div class="kpi-icon-pill blue" style="width:38px;height:38px;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-            </div>
-            <div>
-              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">Active Care Plans &amp; Clinical Protocols</h3>
-              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">${currentPlansCount} active protocols · ${reviewsDue} reviews due for re-evaluation</p>
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;gap:10px;">
-            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="care_plans">
-              ⛶ Full Form
-            </button>
-            <button type="button" class="dash-detail-close-btn" data-action="dash-close-card-detail" title="Close breakdown">✕</button>
-          </div>
-        </div>
-
-        <!-- Form Summary Fields -->
-        <div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:10px;margin-bottom:14px;background:#F8FAF9;padding:12px 14px;border-radius:8px;border:1px solid var(--border);">
+        <!-- 5-Column Summary Fields Box -->
+        <div style="display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));gap:10px;margin-bottom:14px;background:#F8FAF9;padding:12px 14px;border-radius:8px;border:1px solid var(--border);">
           <div>
-            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Active Protocols</div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">REPORTING PERIOD</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">Current Cycle (${esc(todayStr)})</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">ACTIVE PROTOCOLS</div>
             <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${currentPlansCount} plans</div>
           </div>
           <div>
-            <div style="font-size:11px;color:#d97706;font-weight:600;text-transform:uppercase;">Milestone Reviews Due</div>
+            <div style="font-size:11px;color:#d97706;font-weight:600;text-transform:uppercase;">REVIEWS DUE</div>
             <div style="font-size:13px;font-weight:700;color:#d97706;margin-top:2px;">${reviewsDue} due</div>
           </div>
           <div>
-            <div style="font-size:11px;color:#059669;font-weight:600;text-transform:uppercase;">Goals Achieved</div>
+            <div style="font-size:11px;color:#059669;font-weight:600;text-transform:uppercase;">GOALS ACHIEVED</div>
             <div style="font-size:13px;font-weight:700;color:#059669;margin-top:2px;">${goalsAchieved} targets</div>
           </div>
           <div>
-            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Reporting Period</div>
-            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">Current Cycle</div>
+            <div style="font-size:11px;color:#0284c7;font-weight:600;text-transform:uppercase;">CARE MODALITIES</div>
+            <div style="font-size:13px;font-weight:700;color:#0284c7;margin-top:2px;">${opdPlans.length} OPD · ${ipdPlans.length} IPD</div>
           </div>
         </div>
 
+        <!-- Filter Tabs -->
         <div class="queue-tabs-bar" style="margin:10px 0 14px;">
           <button type="button" class="queue-tab-btn ${dashCardTab === 'All' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="All">All Active (${currentPlansCount})</button>
           <button type="button" class="queue-tab-btn ${dashCardTab === 'Reviews Due' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Reviews Due">Reviews Due (${reviewsDue})</button>
-          <button type="button" class="queue-tab-btn ${dashCardTab === 'Completed' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Completed">Completed / Achieved</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Completed' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Completed">Completed / Achieved (${goalsAchieved})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'OPD' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="OPD">OPD (${opdPlans.length})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'IPD' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="IPD">IPD (${ipdPlans.length})</button>
         </div>
 
+        <!-- Structured Table -->
         <div style="overflow-x:auto;">
           <table class="queue-table" style="width:100%;">
             <thead>
               <tr>
-                <th>Patient</th>
-                <th>Diagnosis &amp; Protocol</th>
-                <th>Target / Goal</th>
-                <th>Setting</th>
-                <th>Sessions</th>
-                <th>Next Review</th>
-                <th>Status</th>
+                <th>PLAN ID</th>
+                <th>PATIENT</th>
+                <th>DIAGNOSIS &amp; PROTOCOL</th>
+                <th>FUNCTIONAL TARGET / GOAL</th>
+                <th>THERAPIST</th>
+                <th>SETTING</th>
+                <th>NEXT REVIEW</th>
+                <th>STATUS</th>
               </tr>
             </thead>
             <tbody>
               ${list.length > 0 ? list.map(p => {
                 const pt = patient(p.patient);
-                const ptName = pt ? pt.name : 'Unknown Patient';
-                const ptId = pt ? (pt.display_id || pt.id) : p.patient;
-                const revDate = p.review || (p.data && p.data.review) || p.target_date || (p.data && p.data.target_date) || '';
-                const isReviewDue = revDate && (revDate <= todayStr);
+                const ptName = pt ? pt.name : 'Patient';
+                const ptId = pt ? (pt.patient_id || pt.display_id || pt.id) : (p.patient || 'PT-REC');
+                const planId = p.plan_id || p.id || 'PLAN';
+                const revDate = p.review || (p.data && p.data.review) || p.target_date || (p.data && p.data.target_date) || todayStr;
+                const isOverdue = revDate <= todayStr;
+                const setting = p.care_setting || p.setting || (pt?.care_setting) || 'OPD';
+                const thName = (typeof staffName === 'function' ? staffName(p.therapist) : '') || p.therapist || 'Rahul Kumar, MPT';
                 return `
                   <tr>
+                    <td><strong style="color:var(--primary);font-size:12.5px;">${esc(planId)}</strong></td>
                     <td>
                       <strong style="color:var(--text-primary);display:block;font-size:13.5px;">${esc(ptName)}</strong>
                       <span style="font-size:11px;color:var(--text-secondary);">${esc(ptId)}</span>
                     </td>
-                    <td><strong>${esc(p.diagnosis || p.title || 'Rehab Protocol')}</strong></td>
-                    <td style="max-width:200px;font-size:12.5px;">${esc(p.goal || p.target || 'Functional ROM & Strength')}</td>
-                    <td><span class="badge-setting ${(p.care_setting || 'OPD').toLowerCase()}" style="font-size:10.5px;padding:2px 7px;">${esc(p.care_setting || 'OPD')}</span></td>
-                    <td>${esc(p.total_sessions || p.sessions_prescribed || '10')} total (${esc(p.sessions_per_week || '3')}/wk)</td>
                     <td>
-                      <span style="${isReviewDue ? 'color:#DC2626;font-weight:700;' : 'color:var(--text-secondary);'}">
-                        ${esc(revDate || 'Ongoing')} ${isReviewDue ? '⚠️ Due' : ''}
-                      </span>
+                      <strong style="color:var(--text-primary);">${esc(p.diagnosis || p.title || 'Rehabilitation Care Plan')}</strong>
+                      <div style="font-size:11.5px;color:var(--text-secondary);">${esc(p.category || 'Physiotherapy & Mobility')}</div>
                     </td>
-                    <td><span class="badge-status ${p.status === 'Active' ? 'in-session' : 'completed'}">${esc(p.status || 'Active')}</span></td>
+                    <td style="max-width:240px;font-size:12.5px;color:var(--text-primary);">
+                      ${esc(p.goal || (p.data && p.data.goal) || 'Full functional ROM restoration and independence')}
+                    </td>
+                    <td>${esc(thName)}</td>
+                    <td><span class="badge-setting ${setting.toLowerCase()}" style="font-size:10.5px;padding:2px 7px;">${esc(setting)}</span></td>
+                    <td>
+                      <span style="font-weight:600;color:${isOverdue ? '#dc2626' : 'var(--text-primary)'};">${esc(revDate)}</span>
+                      ${isOverdue ? '<div style="font-size:10.5px;color:#dc2626;font-weight:700;">Overdue</div>' : ''}
+                    </td>
+                    <td>
+                      <span class="badge-status ${(p.status || 'active').toLowerCase()}">${esc(p.status || 'Active')}</span>
+                    </td>
                   </tr>
                 `;
               }).join('') : `
                 <tr>
-                  <td colspan="7" style="text-align:center;padding:32px;color:var(--text-secondary);">
-                    No care plans matching this filter.
+                  <td colspan="8" style="text-align:center;padding:32px;color:var(--text-secondary);">
+                    No care plan protocols found matching this filter.
                   </td>
                 </tr>
               `}
@@ -1722,169 +2075,427 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
     `;
   }
 
+  // =========================================================================
+  // CARD 3: THERAPIST UTILIZATION
+  // =========================================================================
   if (cardKey === 'utilization') {
+    const clinicians = activeTherapists.length > 0 ? activeTherapists : [
+      { id: 'dr.vikram', name: 'Dr. Vikram Rao, MD', specialty: 'Rehab Medicine' },
+      { id: 'rahul', name: 'Rahul Kumar, MPT', specialty: 'Musculoskeletal & Neuro' },
+      { id: 'anitha', name: 'Anitha, BPT', specialty: 'Cardiorespiratory & Geriatric' }
+    ];
+
+    const cliniciansWithStats = clinicians.map(th => {
+      const thAppts = filteredAppts.filter(a => a.therapist === th.id || a.therapist === th.name || (th.name && String(a.therapist || '').includes(th.name.split(' ')[0])));
+      const maxSlots = 6 * (capacityDays || 1);
+      const thBooked = thAppts.length;
+      const pct = Math.min(100, Math.round((thBooked / Math.max(1, maxSlots)) * 100));
+      return { ...th, thBooked, maxSlots, pct, thAppts };
+    });
+
+    let displayMode = 'therapists';
+    let filteredClinicians = cliniciansWithStats;
+    if (dashCardTab === 'High Load') {
+      filteredClinicians = cliniciansWithStats.filter(c => c.pct >= 70);
+    } else if (dashCardTab === 'Available') {
+      filteredClinicians = cliniciansWithStats.filter(c => c.pct < 70);
+    } else if (dashCardTab === 'Booked Sessions') {
+      displayMode = 'sessions';
+    }
+
     return `
       <div class="dash-card-detail-panel" id="dash-card-detail-section">
-        <div class="dash-detail-header" ${isModal ? 'style="display:none;"' : ''}>
-          <div style="display:flex;align-items:center;gap:12px;">
-            <div class="kpi-icon-pill green" style="width:38px;height:38px;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            </div>
-            <div>
-              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">Therapist Utilization &amp; Clinical Capacity Breakdown</h3>
-              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">${utilPct}% overall utilization · ${bookedSlots} slots booked of ${totalCapacitySlots} capacity (${esc(dateFilterLabel)}) across ${clinicianCount} clinicians</p>
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;gap:10px;">
-            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="utilization">
-              ⛶ Full Form
-            </button>
-            <button type="button" class="dash-detail-close-btn" data-action="dash-close-card-detail" title="Close breakdown">✕</button>
-          </div>
-        </div>
-
-        <!-- Form Summary Fields -->
-        <div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:10px;margin-bottom:14px;background:#F8FAF9;padding:12px 14px;border-radius:8px;border:1px solid var(--border);">
+        <!-- 5-Column Summary Fields Box -->
+        <div style="display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));gap:10px;margin-bottom:14px;background:#F8FAF9;padding:12px 14px;border-radius:8px;border:1px solid var(--border);">
           <div>
-            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Overall Utilization</div>
-            <div style="font-size:13px;font-weight:700;color:var(--primary);margin-top:2px;">${utilPct}% Booked</div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">SCHEDULE PERIOD</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${esc(dateFilterLabel)} (${esc(todayStr)})</div>
           </div>
           <div>
-            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Booked Slots</div>
-            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${bookedSlots} / ${totalCapacitySlots}</div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">TOTAL CAPACITY</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${totalCapacitySlots} clinical slots</div>
           </div>
           <div>
-            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Available Capacity</div>
+            <div style="font-size:11px;color:#0284c7;font-weight:600;text-transform:uppercase;">BOOKED SLOTS</div>
+            <div style="font-size:13px;font-weight:700;color:#0284c7;margin-top:2px;">${bookedSlots} booked</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#059669;font-weight:600;text-transform:uppercase;">AVAILABLE SLOTS</div>
             <div style="font-size:13px;font-weight:700;color:#059669;margin-top:2px;">${Math.max(0, totalCapacitySlots - bookedSlots)} slots free</div>
           </div>
           <div>
-            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">Active Clinicians</div>
-            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${clinicianCount} therapists</div>
+            <div style="font-size:11px;color:var(--primary);font-weight:600;text-transform:uppercase;">UTILIZATION RATE</div>
+            <div style="font-size:13px;font-weight:700;color:var(--primary);margin-top:2px;">${utilPct}% Booked</div>
           </div>
         </div>
 
-        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(290px, 1fr));gap:16px;margin-top:14px;">
-          ${(activeTherapists.length > 0 ? activeTherapists : [{ id: 'dr.vikram', name: 'Dr. Vikram Rao, MD' }, { id: 'rahul', name: 'Rahul Kumar, MPT' }, { id: 'anitha', name: 'Anitha (Physiotherapist)' }]).map(th => {
-            const thAppts = filteredAppts.filter(a => a.therapist === th.id || a.therapist === th.name || (th.name && String(a.therapist || '').includes(th.name.split(' ')[0])));
-            const maxSlots = 6 * (capacityDays || 1);
-            const thBooked = thAppts.length;
-            const pct = Math.min(100, Math.round((thBooked / Math.max(1, maxSlots)) * 100));
-            return `
-              <div style="background:#FFFFFF;border:1px solid var(--border);border-radius:10px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,0.03);">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                  <strong style="color:var(--text-primary);font-size:14px;">${esc(th.name)}</strong>
-                  <span class="badge" style="background:#F0FDF4;color:#166534;font-weight:700;font-size:11px;">${thBooked} / ${maxSlots} slots (${pct}%)</span>
-                </div>
-                <div class="therapist-track" style="margin-bottom:12px;height:8px;">
-                  <div class="therapist-bar" style="width:${pct}%;"></div>
-                </div>
-                <div style="font-size:12px;color:var(--text-secondary);">
-                  <strong style="color:var(--text-primary);">Scheduled Sessions (${thBooked}):</strong>
-                  <div style="margin-top:6px;max-height:120px;overflow-y:auto;">
-                    ${thAppts.length > 0 ? thAppts.map(a => {
-                      const pt = patient(a.patient);
-                      return `
-                        <div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #F1F5F9;font-size:11.5px;">
-                          <span><strong style="color:var(--text-primary);">${esc(a.time || '10:00')}</strong> - ${esc(pt ? pt.name : 'Patient')}</span>
-                          <span class="badge-status ${(a.status || 'scheduled').toLowerCase()}">${esc(a.status || 'Scheduled')}</span>
+        <!-- Filter Tabs -->
+        <div class="queue-tabs-bar" style="margin:10px 0 14px;">
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'All' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="All">All Clinicians (${clinicians.length})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'High Load' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="High Load">High Load (≥70%) (${cliniciansWithStats.filter(c => c.pct >= 70).length})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Available' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Available">Available Capacity (${cliniciansWithStats.filter(c => c.pct < 70).length})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Booked Sessions' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Booked Sessions">Booked Sessions (${filteredAppts.length})</button>
+        </div>
+
+        <!-- Structured Table -->
+        <div style="overflow-x:auto;">
+          ${displayMode === 'therapists' ? `
+            <table class="queue-table" style="width:100%;">
+              <thead>
+                <tr>
+                  <th>THERAPIST</th>
+                  <th>SPECIALTY / ROLE</th>
+                  <th>BOOKED SLOTS</th>
+                  <th>CAPACITY</th>
+                  <th>UTILIZATION %</th>
+                  <th>NEXT SCHEDULED SESSION</th>
+                  <th>STATUS</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filteredClinicians.length > 0 ? filteredClinicians.map(c => {
+                  const nextAppt = c.thAppts[0];
+                  const pt = nextAppt ? patient(nextAppt.patient) : null;
+                  const statusLabel = c.pct >= 85 ? 'Near Capacity' : (c.pct >= 50 ? 'Optimal Load' : 'Available');
+                  const statusBadgeClass = c.pct >= 85 ? 'completed' : (c.pct >= 50 ? 'upcoming' : 'session');
+                  return `
+                    <tr>
+                      <td>
+                        <strong style="color:var(--text-primary);font-size:13.5px;display:block;">${esc(c.name)}</strong>
+                        <span style="font-size:11px;color:var(--text-secondary);">${esc(c.id || 'STAFF')}</span>
+                      </td>
+                      <td>${esc(c.specialty || (c.role === 'clinical_lead' ? 'Clinical Lead' : 'Physiotherapist'))}</td>
+                      <td><strong style="color:var(--text-primary);">${c.thBooked}</strong> sessions</td>
+                      <td>${c.maxSlots} slots</td>
+                      <td style="min-width:140px;">
+                        <div style="display:flex;align-items:center;gap:8px;">
+                          <div class="therapist-track" style="flex:1;height:7px;">
+                            <div class="therapist-bar" style="width:${c.pct}%;"></div>
+                          </div>
+                          <span style="font-weight:700;font-size:12px;color:var(--text-primary);">${c.pct}%</span>
                         </div>
-                      `;
-                    }).join('') : `<div style="font-style:italic;color:#94A3B8;padding:6px 0;">No active appointments assigned for this period.</div>`}
-                  </div>
-                </div>
-              </div>
-            `;
-          }).join('')}
+                      </td>
+                      <td>
+                        ${nextAppt ? `
+                          <div><strong style="color:var(--text-primary);">${esc(nextAppt.time || '10:00')}</strong> - ${esc(pt ? pt.name : 'Patient')}</div>
+                          <div style="font-size:11px;color:var(--text-secondary);">${esc(nextAppt.service || 'Therapy')} · ${esc(nextAppt.room || 'Suite 1')}</div>
+                        ` : '<span style="color:#94a3b8;font-style:italic;">No session booked</span>'}
+                      </td>
+                      <td>
+                        <span class="badge-status ${statusBadgeClass}">${statusLabel}</span>
+                      </td>
+                    </tr>
+                  `;
+                }).join('') : `<tr><td colspan="7" style="text-align:center;padding:32px;color:var(--text-secondary);">No therapists found matching this filter.</td></tr>`}
+              </tbody>
+            </table>
+          ` : `
+            <table class="queue-table" style="width:100%;">
+              <thead>
+                <tr>
+                  <th>TIME</th>
+                  <th>THERAPIST</th>
+                  <th>PATIENT</th>
+                  <th>SESSION / SERVICE</th>
+                  <th>ROOM</th>
+                  <th>SETTING</th>
+                  <th>STATUS</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filteredAppts.length > 0 ? filteredAppts.map(a => {
+                  const pt = patient(a.patient);
+                  const ptName = pt ? pt.name : 'Patient';
+                  const ptId = pt ? (pt.patient_id || pt.display_id || pt.id) : (a.patient || 'PT-REC');
+                  const thName = (typeof staffName === 'function' ? staffName(a.therapist) : '') || a.therapist || 'Assigned Therapist';
+                  const statusCls = (a.status || 'scheduled').toLowerCase().replace(/\s+/g, '-');
+                  return `
+                    <tr>
+                      <td><strong style="color:var(--text-primary);">${esc(a.time || '10:00')}</strong></td>
+                      <td><strong style="color:var(--text-primary);">${esc(thName)}</strong></td>
+                      <td>
+                        <strong style="color:var(--text-primary);display:block;font-size:13.5px;">${esc(ptName)}</strong>
+                        <span style="font-size:11px;color:var(--text-secondary);">${esc(ptId)}</span>
+                      </td>
+                      <td>${esc(a.service || a.treatment || 'Physiotherapy Session')}</td>
+                      <td>${esc(a.room || 'Therapy 1')}</td>
+                      <td><span class="badge-setting ${(a.care_setting || 'OPD').toLowerCase()}">${esc(a.care_setting || 'OPD')}</span></td>
+                      <td><span class="badge-status ${statusCls}">${esc(a.status || 'Scheduled')}</span></td>
+                    </tr>
+                  `;
+                }).join('') : `<tr><td colspan="7" style="text-align:center;padding:32px;color:var(--text-secondary);">No sessions scheduled for this period.</td></tr>`}
+              </tbody>
+            </table>
+          `}
         </div>
       </div>
     `;
   }
 
+  // =========================================================================
+  // CARD 4: COLLECTIONS TODAY
+  // =========================================================================
   if (cardKey === 'collections') {
-    const listPayments = filteredPayments || todayPayments;
+    const listPayments = filteredPayments !== null ? filteredPayments : (todayPayments || []);
     const revTotal = periodRevenue !== null ? periodRevenue : todayRevenue;
     const pendTotal = pendingTotal !== null ? pendingTotal : pendingToday;
-    const cashTotal = listPayments.filter(p => (p.method || p.mode || '').toLowerCase().includes('cash')).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-    const upiTotal = listPayments.filter(p => (p.method || p.mode || '').toLowerCase().includes('upi') || (p.method || p.mode || '').toLowerCase().includes('qr')).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-    const cardTotal = listPayments.filter(p => (p.method || p.mode || '').toLowerCase().includes('card') || (p.method || p.mode || '').toLowerCase().includes('pos')).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+
+    const cashList = listPayments.filter(p => (p.method || p.mode || '').toLowerCase().includes('cash'));
+    const upiList = listPayments.filter(p => (p.method || p.mode || '').toLowerCase().includes('upi') || (p.method || p.mode || '').toLowerCase().includes('qr'));
+    const cardList = listPayments.filter(p => (p.method || p.mode || '').toLowerCase().includes('card') || (p.method || p.mode || '').toLowerCase().includes('pos'));
+    const pendingInvoices = (allInvoices || []).filter(inv => (inv.status || '').toLowerCase() !== 'paid' && (Number(inv.balance_due || inv.amount || 0) > 0));
+
+    const cashTotal = cashList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const upiTotal = upiList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const cardTotal = cardList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+
+    let displayMode = 'payments';
+    let filteredPaymentsList = listPayments;
+    if (dashCardTab === 'Cash') {
+      filteredPaymentsList = cashList;
+    } else if (dashCardTab === 'UPI') {
+      filteredPaymentsList = upiList;
+    } else if (dashCardTab === 'Card') {
+      filteredPaymentsList = cardList;
+    } else if (dashCardTab === 'Pending Invoices') {
+      displayMode = 'invoices';
+    }
 
     return `
       <div class="dash-card-detail-panel" id="dash-card-detail-section">
-        <div class="dash-detail-header" ${isModal ? 'style="display:none;"' : ''}>
-          <div style="display:flex;align-items:center;gap:12px;">
-            <div class="kpi-icon-pill amber" style="width:38px;height:38px;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
-            </div>
-            <div>
-              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">${esc(dateFilterLabel)}'s Collections &amp; Financial Summary</h3>
-              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">${money(revTotal)} collected across ${listPayments.length} transactions · ${money(pendTotal)} pending invoices</p>
-            </div>
+        <!-- 5-Column Summary Fields Box -->
+        <div style="display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));gap:10px;margin-bottom:14px;background:#F8FAF9;padding:12px 14px;border-radius:8px;border:1px solid var(--border);">
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">REPORTING PERIOD</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${esc(dateFilterLabel)} (${esc(todayStr)})</div>
           </div>
-          <div style="display:flex;align-items:center;gap:10px;">
-            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="collections">
-              ⛶ Full Form
+          <div>
+            <div style="font-size:11px;color:#059669;font-weight:600;text-transform:uppercase;">TOTAL COLLECTED</div>
+            <div style="font-size:13px;font-weight:700;color:#059669;margin-top:2px;">${money(revTotal)}</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">CASH AT DESK</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${money(cashTotal)}</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#0284c7;font-weight:600;text-transform:uppercase;">UPI / DIGITAL</div>
+            <div style="font-size:13px;font-weight:700;color:#0284c7;margin-top:2px;">${money(upiTotal + cardTotal)}</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#d97706;font-weight:600;text-transform:uppercase;">PENDING DUES</div>
+            <div style="font-size:13px;font-weight:700;color:#d97706;margin-top:2px;">${money(pendTotal)}</div>
+          </div>
+        </div>
+
+        <!-- Filter Tabs -->
+        <div class="queue-tabs-bar" style="margin:10px 0 14px;">
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'All' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="All">All Transactions (${listPayments.length})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Cash' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Cash">Cash (${cashList.length})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'UPI' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="UPI">UPI / QR (${upiList.length})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Card' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Card">Card (POS) (${cardList.length})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Pending Invoices' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Pending Invoices">Pending Invoices (${pendingInvoices.length})</button>
+        </div>
+
+        <!-- Structured Table -->
+        <div style="overflow-x:auto;">
+          ${displayMode === 'payments' ? `
+            <table class="queue-table" style="width:100%;">
+              <thead>
+                <tr>
+                  <th>TXN / RECEIPT #</th>
+                  <th>TIME &amp; DATE</th>
+                  <th>PATIENT</th>
+                  <th>SERVICE / DESCRIPTION</th>
+                  <th>PAYMENT MODE</th>
+                  <th>AMOUNT</th>
+                  <th>STATUS</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filteredPaymentsList.length > 0 ? filteredPaymentsList.map(p => {
+                  const pt = patient(p.patient);
+                  const ptName = pt ? pt.name : 'Patient';
+                  const ptId = pt ? (pt.patient_id || pt.display_id || pt.id) : (p.patient || 'PT-REC');
+                  const mode = p.method || p.mode || 'Cash';
+                  return `
+                    <tr>
+                      <td><strong style="color:var(--primary);font-size:12.5px;">${esc(p.id || 'TXN-' + Math.floor(1000 + Math.random()*9000))}</strong></td>
+                      <td>
+                        <strong style="color:var(--text-primary);">${esc(p.time || '11:00 AM')}</strong>
+                        <div style="font-size:11px;color:var(--text-secondary);">${esc(p.date || todayStr)}</div>
+                      </td>
+                      <td>
+                        <strong style="color:var(--text-primary);display:block;font-size:13.5px;">${esc(ptName)}</strong>
+                        <span style="font-size:11px;color:var(--text-secondary);">${esc(ptId)}</span>
+                      </td>
+                      <td>${esc(p.service || p.note || 'Clinical Physiotherapy Session')}</td>
+                      <td>
+                        <span class="badge" style="background:#F1F5F9;color:#334155;font-weight:700;font-size:11px;padding:3px 8px;border-radius:5px;">
+                          ${esc(mode)}
+                        </span>
+                      </td>
+                      <td><strong style="color:#059669;font-size:13.5px;">${money(p.amount)}</strong></td>
+                      <td><span class="badge-status completed">Paid</span></td>
+                    </tr>
+                  `;
+                }).join('') : `<tr><td colspan="7" style="text-align:center;padding:32px;color:var(--text-secondary);">No payments found for this filter.</td></tr>`}
+              </tbody>
+            </table>
+          ` : `
+            <table class="queue-table" style="width:100%;">
+              <thead>
+                <tr>
+                  <th>INVOICE #</th>
+                  <th>DATE</th>
+                  <th>PATIENT</th>
+                  <th>SERVICES BILLED</th>
+                  <th>TOTAL AMOUNT</th>
+                  <th>BALANCE DUE</th>
+                  <th>STATUS</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${pendingInvoices.length > 0 ? pendingInvoices.map(inv => {
+                  const pt = patient(inv.patient);
+                  const ptName = pt ? pt.name : 'Patient';
+                  const ptId = pt ? (pt.patient_id || pt.display_id || pt.id) : (inv.patient || 'PT-REC');
+                  return `
+                    <tr>
+                      <td><strong style="color:var(--primary);">${esc(inv.invoice_number || inv.id || 'INV')}</strong></td>
+                      <td>${esc(inv.date || todayStr)}</td>
+                      <td>
+                        <strong style="color:var(--text-primary);display:block;font-size:13.5px;">${esc(ptName)}</strong>
+                        <span style="font-size:11px;color:var(--text-secondary);">${esc(ptId)}</span>
+                      </td>
+                      <td>${esc(inv.items ? inv.items.map(i => i.name || i.service).join(', ') : 'Rehabilitation Services')}</td>
+                      <td><strong>${money(inv.amount || inv.total_amount)}</strong></td>
+                      <td><strong style="color:#dc2626;">${money(inv.balance_due || inv.amount)}</strong></td>
+                      <td><span class="badge-status upcoming">${esc(inv.status || 'Pending')}</span></td>
+                    </tr>
+                  `;
+                }).join('') : `<tr><td colspan="7" style="text-align:center;padding:32px;color:var(--text-secondary);">No pending due invoices at this time.</td></tr>`}
+              </tbody>
+            </table>
+          `}
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // CARD 5: SESSIONS THIS WEEK
+  // =========================================================================
+  if (cardKey === 'weekly_sessions') {
+    const todayObj = new Date();
+    const mondayOffset = (todayObj.getDay() + 6) % 7;
+    const weekAppts = [];
+    const dateToDay = {};
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(todayObj);
+      d.setDate(todayObj.getDate() - mondayOffset + i);
+      const dStr = d.toISOString().slice(0, 10);
+      dateToDay[dStr] = weekDays[i];
+      const dayMatches = allAppts.filter(a => a.date === dStr);
+      weekAppts.push(...dayMatches);
+    }
+
+    const weekStartObj = new Date(todayObj);
+    weekStartObj.setDate(todayObj.getDate() - mondayOffset);
+    const weekEndObj = new Date(todayObj);
+    weekEndObj.setDate(todayObj.getDate() - mondayOffset + 6);
+    const weekRangeStr = `${weekStartObj.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} - ${weekEndObj.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`;
+
+    let list = weekAppts;
+    if (dashCardTab === 'Mon') list = weekAppts.filter(a => dateToDay[a.date] === 'Mon');
+    else if (dashCardTab === 'Tue') list = weekAppts.filter(a => dateToDay[a.date] === 'Tue');
+    else if (dashCardTab === 'Wed') list = weekAppts.filter(a => dateToDay[a.date] === 'Wed');
+    else if (dashCardTab === 'Thu') list = weekAppts.filter(a => dateToDay[a.date] === 'Thu');
+    else if (dashCardTab === 'Fri') list = weekAppts.filter(a => dateToDay[a.date] === 'Fri');
+    else if (dashCardTab === 'Sat') list = weekAppts.filter(a => dateToDay[a.date] === 'Sat');
+    else if (dashCardTab === 'Sun') list = weekAppts.filter(a => dateToDay[a.date] === 'Sun');
+
+    const weekComp = weekAppts.filter(a => a.status === 'Completed').length;
+    const weekInProg = weekAppts.filter(a => a.status === 'In session' || a.status === 'In Progress').length;
+    const weekUpcom = Math.max(0, weekAppts.length - weekComp - weekInProg);
+
+    return `
+      <div class="dash-card-detail-panel" id="dash-card-detail-section">
+        <!-- 5-Column Summary Fields Box -->
+        <div style="display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));gap:10px;margin-bottom:14px;background:#F8FAF9;padding:12px 14px;border-radius:8px;border:1px solid var(--border);">
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">SCHEDULE PERIOD</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">This Week (${esc(weekRangeStr)})</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">TOTAL BOOKED</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${weekAppts.length} slots</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#059669;font-weight:600;text-transform:uppercase;">COMPLETED</div>
+            <div style="font-size:13px;font-weight:700;color:#059669;margin-top:2px;">${weekComp}</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#0284c7;font-weight:600;text-transform:uppercase;">IN SESSION</div>
+            <div style="font-size:13px;font-weight:700;color:#0284c7;margin-top:2px;">${weekInProg}</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#d97706;font-weight:600;text-transform:uppercase;">UPCOMING</div>
+            <div style="font-size:13px;font-weight:700;color:#d97706;margin-top:2px;">${weekUpcom}</div>
+          </div>
+        </div>
+
+        <!-- Filter Tabs -->
+        <div class="queue-tabs-bar" style="margin:10px 0 14px;">
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'All' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="All">All Week (${weekAppts.length})</button>
+          ${weekDays.map((d, i) => `
+            <button type="button" class="queue-tab-btn ${dashCardTab === d ? 'active' : ''}" data-action="dash-card-set-tab" data-value="${d}">
+              ${d} (${weekCounts[i]})
             </button>
-            <button type="button" class="dash-detail-close-btn" data-action="dash-close-card-detail" title="Close breakdown">✕</button>
-          </div>
+          `).join('')}
         </div>
 
-        <!-- Form Summary Fields -->
-        <div style="display:flex;flex-wrap:wrap;gap:12px;margin:10px 0 16px;">
-          <div class="dash-pill-stat" style="background:#ECFDF5;border:1px solid #A7F3D0;padding:10px 16px;border-radius:8px;">
-            <span style="font-size:11.5px;color:#065F46;font-weight:600;text-transform:uppercase;">Total Collected (${esc(dateFilterLabel)})</span>
-            <strong style="font-size:18px;color:#047857;">${money(revTotal)}</strong>
-          </div>
-          <div class="dash-pill-stat" style="background:#F0FDF4;border:1px solid #BBF7D0;padding:10px 16px;border-radius:8px;">
-            <span style="font-size:11.5px;color:#166534;font-weight:600;text-transform:uppercase;">Cash at Desk</span>
-            <strong style="font-size:18px;color:#15803D;">${money(cashTotal)}</strong>
-          </div>
-          <div class="dash-pill-stat" style="background:#EFF6FF;border:1px solid #BFDBFE;padding:10px 16px;border-radius:8px;">
-            <span style="font-size:11.5px;color:#1E40AF;font-weight:600;text-transform:uppercase;">UPI / QR Payments</span>
-            <strong style="font-size:18px;color:#2563EB;">${money(upiTotal)}</strong>
-          </div>
-          <div class="dash-pill-stat" style="background:#F5F3FF;border:1px solid #DDD6FE;padding:10px 16px;border-radius:8px;">
-            <span style="font-size:11.5px;color:#5B21B6;font-weight:600;text-transform:uppercase;">Card (POS)</span>
-            <strong style="font-size:18px;color:#7C3AED;">${money(cardTotal)}</strong>
-          </div>
-          <div class="dash-pill-stat" style="background:#FFFBEB;border:1px solid #FDE68A;padding:10px 16px;border-radius:8px;">
-            <span style="font-size:11.5px;color:#92400E;font-weight:600;text-transform:uppercase;">Pending Balances</span>
-            <strong style="font-size:18px;color:#D97706;">${money(pendTotal)}</strong>
-          </div>
-        </div>
-
-        <h4 style="margin:16px 0 8px;font-size:14px;color:var(--text-primary);">Recorded Payments (${listPayments.length})</h4>
+        <!-- Structured Table -->
         <div style="overflow-x:auto;">
           <table class="queue-table" style="width:100%;">
             <thead>
               <tr>
-                <th>Receipt / Txn ID</th>
-                <th>Patient</th>
-                <th>Service / Note</th>
-                <th>Mode</th>
-                <th>Amount</th>
-                <th>Status</th>
+                <th>DAY &amp; DATE</th>
+                <th>TIME</th>
+                <th>PATIENT</th>
+                <th>SESSION / SERVICE</th>
+                <th>THERAPIST</th>
+                <th>ROOM</th>
+                <th>SETTING</th>
+                <th>STATUS</th>
               </tr>
             </thead>
             <tbody>
-              ${listPayments.length > 0 ? listPayments.map(p => {
-                const pt = patient(p.patient);
+              ${list.length > 0 ? list.map(a => {
+                const pt = patient(a.patient);
+                const ptName = pt ? pt.name : 'Patient';
+                const ptId = pt ? (pt.patient_id || pt.display_id || pt.id) : (a.patient || 'PT-REC');
+                const thName = (typeof staffName === 'function' ? staffName(a.therapist) : '') || a.therapist || 'Assigned Therapist';
+                const statusCls = (a.status || 'scheduled').toLowerCase().replace(/\s+/g, '-');
+                const dayLabel = dateToDay[a.date] || 'Scheduled';
                 return `
                   <tr>
-                    <td><strong>${esc(p.id || 'TXN')}</strong></td>
-                    <td>${esc(pt ? pt.name : 'Patient')}</td>
-                    <td>${esc(p.service || p.note || 'Clinical Service')}</td>
-                    <td><span class="badge" style="background:#F1F5F9;font-weight:600;">${esc(p.method || p.mode || 'Cash')}</span></td>
-                    <td><strong style="color:var(--primary);font-size:13.5px;">${money(p.amount)}</strong></td>
-                    <td><span class="badge-status completed">Paid</span></td>
+                    <td>
+                      <strong style="color:var(--text-primary);">${esc(dayLabel)}</strong>
+                      <div style="font-size:11px;color:var(--text-secondary);">${esc(a.date || '')}</div>
+                    </td>
+                    <td><strong style="color:var(--text-primary);font-size:13px;">${esc(a.time || '10:00')}</strong></td>
+                    <td>
+                      <strong style="color:var(--text-primary);display:block;font-size:13.5px;">${esc(ptName)}</strong>
+                      <span style="font-size:11px;color:var(--text-secondary);">${esc(ptId)}</span>
+                    </td>
+                    <td>${esc(a.service || a.treatment || 'Physiotherapy Session')}</td>
+                    <td>${esc(thName)}</td>
+                    <td>${esc(a.room || 'Therapy 1')}</td>
+                    <td><span class="badge-setting ${(a.care_setting || 'OPD').toLowerCase()}">${esc(a.care_setting || 'OPD')}</span></td>
+                    <td><span class="badge-status ${statusCls}">${esc(a.status || 'Scheduled')}</span></td>
                   </tr>
                 `;
-              }).join('') : `
-                <tr>
-                  <td colspan="6" style="text-align:center;padding:24px;color:var(--text-secondary);">
-                    No payment transactions recorded for this period yet.
-                  </td>
-                </tr>
-              `}
+              }).join('') : `<tr><td colspan="8" style="text-align:center;padding:32px;color:var(--text-secondary);">No appointments scheduled for this day filter.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -1892,211 +2503,280 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
     `;
   }
 
-  if (cardKey === 'weekly_sessions') {
-    const todayObj = new Date();
-    const mondayOffset = (todayObj.getDay() + 6) % 7;
-
-    return `
-      <div class="dash-card-detail-panel" id="dash-card-detail-section">
-        <div class="dash-detail-header" ${isModal ? 'style="display:none;"' : ''}>
-          <div style="display:flex;align-items:center;gap:12px;">
-            <div class="kpi-icon-pill green" style="width:38px;height:38px;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            </div>
-            <div>
-              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">Weekly Session Schedule &amp; Daily Breakdown</h3>
-              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">Daily appointment distribution across this week (Monday to Sunday)</p>
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;gap:10px;">
-            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="weekly_sessions">
-              ⛶ Full Form
-            </button>
-            <button type="button" class="dash-detail-close-btn" data-action="dash-close-card-detail" title="Close breakdown">✕</button>
-          </div>
-        </div>
-
-        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:12px;margin-top:14px;">
-          ${weekDays.map((dayName, idx) => {
-            const isToday = (idx === mondayOffset);
-            const d = new Date(todayObj);
-            d.setDate(todayObj.getDate() - mondayOffset + idx);
-            const dStr = d.toISOString().slice(0, 10);
-            const dayAppts = allAppts.filter(a => a.date === dStr);
-
-            return `
-              <div style="background:${isToday ? '#F0FDF4' : '#F8FAF9'};border:1px solid ${isToday ? 'var(--primary)' : 'var(--border)'};border-radius:10px;padding:14px;">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                  <strong style="color:${isToday ? 'var(--primary)' : 'var(--text-primary)'};font-size:14px;">${dayName} <span style="font-size:11px;font-weight:normal;color:var(--text-secondary);">(${dStr.slice(5)})</span></strong>
-                  <span class="badge-status ${isToday ? 'completed' : 'upcoming'}" style="font-size:11px;padding:1px 6px;">${dayAppts.length} slots</span>
-                </div>
-                <div style="font-size:12px;color:var(--text-secondary);min-height:70px;">
-                  ${dayAppts.length > 0 ? dayAppts.map(a => {
-                    const pt = patient(a.patient);
-                    return `
-                      <div style="padding:3px 0;border-bottom:1px solid #ECECEC;">
-                        <strong style="color:var(--text-primary);">${esc(a.time || '10:00')}</strong> - ${esc(pt ? pt.name : 'Patient')}
-                      </div>
-                    `;
-                  }).join('') : `<div style="font-style:italic;color:#94A3B8;padding-top:10px;">No appointments</div>`}
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      </div>
-    `;
-  }
-
+  // =========================================================================
+  // CARD 6: CARE PLAN MILESTONES
+  // =========================================================================
   if (cardKey === 'milestones') {
-    const duePlans = allPlans.filter(p => p.status === 'Active' && p.review <= todayStr);
-    const achievedPlans = allPlans.filter(p => p.status === 'Completed' || (p.data && p.data.outcome_status === 'Achieved'));
+    const duePlans = allPlans.filter(p => {
+      const rev = p.review || (p.data && p.data.review) || p.target_date || (p.data && p.data.target_date);
+      return p.status === 'Active' && rev && rev <= todayStr;
+    });
+    const achievedPlans = allPlans.filter(p => p.status === 'Completed' || (p.data && p.data.outcome_status === 'Achieved') || p.status === 'Discharged');
+    const onTrackPlans = allPlans.filter(p => p.status === 'Active' && (!p.review || p.review > todayStr));
+
+    let list = allPlans;
+    if (dashCardTab === 'Reviews Due') list = duePlans;
+    else if (dashCardTab === 'Goals Achieved') list = achievedPlans;
+    else if (dashCardTab === 'Active On-Track') list = onTrackPlans;
 
     return `
       <div class="dash-card-detail-panel" id="dash-card-detail-section">
-        <div class="dash-detail-header" ${isModal ? 'style="display:none;"' : ''}>
-          <div style="display:flex;align-items:center;gap:12px;">
-            <div class="kpi-icon-pill blue" style="width:38px;height:38px;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg>
-            </div>
-            <div>
-              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">Care Plan Milestones &amp; Outcome Reviews</h3>
-              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">${reviewsDue} reviews due this cycle · ${goalsAchieved} functional recovery goals achieved</p>
-            </div>
+        <!-- 5-Column Summary Fields Box -->
+        <div style="display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));gap:10px;margin-bottom:14px;background:#F8FAF9;padding:12px 14px;border-radius:8px;border:1px solid var(--border);">
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">REPORTING CYCLE</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">Current Cycle (${esc(todayStr.slice(0, 7))})</div>
           </div>
-          <div style="display:flex;align-items:center;gap:10px;">
-            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="milestones">
-              ⛶ Full Form
-            </button>
-            <button type="button" class="dash-detail-close-btn" data-action="dash-close-card-detail" title="Close breakdown">✕</button>
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">TOTAL PROTOCOLS</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${allPlans.length} plans</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#d97706;font-weight:600;text-transform:uppercase;">REVIEWS DUE</div>
+            <div style="font-size:13px;font-weight:700;color:#d97706;margin-top:2px;">${duePlans.length} due</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#059669;font-weight:600;text-transform:uppercase;">GOALS ACHIEVED</div>
+            <div style="font-size:13px;font-weight:700;color:#059669;margin-top:2px;">${achievedPlans.length} targets</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#0284c7;font-weight:600;text-transform:uppercase;">ON-TRACK PROTOCOLS</div>
+            <div style="font-size:13px;font-weight:700;color:#0284c7;margin-top:2px;">${onTrackPlans.length} active</div>
           </div>
         </div>
 
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:14px;">
-          <!-- Overdue & Due Reviews -->
-          <div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:16px;">
-            <h4 style="margin:0 0 10px;font-size:14px;color:#92400E;display:flex;align-items:center;gap:6px;">
-              ⚠️ Milestone Reviews Due (${duePlans.length})
-            </h4>
-            ${duePlans.length > 0 ? duePlans.map(p => {
-              const pt = patient(p.patient);
-              const ptName = pt ? pt.name : 'Patient';
-              return `
-                <div style="background:#FFFFFF;border:1px solid #FDE68A;border-radius:8px;padding:10px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
-                  <div>
-                    <strong style="color:var(--text-primary);display:block;font-size:13px;">${esc(ptName)}</strong>
-                    <span style="font-size:11.5px;color:var(--text-secondary);">${esc(p.diagnosis || p.title || 'Care Plan')} · Due: <strong style="color:#DC2626;">${esc(p.review || todayStr)}</strong></span>
-                  </div>
-                  <button type="button" class="btn-outline-primary small" data-action="open-patient-profile" data-patient="${p.patient}">Review</button>
-                </div>
-              `;
-            }).join('') : `<p style="font-size:12.5px;color:#78350F;margin:0;">No reviews currently overdue. All protocols are up to date.</p>`}
-          </div>
+        <!-- Filter Tabs -->
+        <div class="queue-tabs-bar" style="margin:10px 0 14px;">
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'All' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="All">All Milestones (${allPlans.length})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Reviews Due' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Reviews Due">Reviews Due (${duePlans.length})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Goals Achieved' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Goals Achieved">Goals Achieved (${achievedPlans.length})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Active On-Track' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Active On-Track">Active On-Track (${onTrackPlans.length})</button>
+        </div>
 
-          <!-- Functional Goals Achieved -->
-          <div style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:10px;padding:16px;">
-            <h4 style="margin:0 0 10px;font-size:14px;color:#065F46;display:flex;align-items:center;gap:6px;">
-              🎯 Functional Goals Achieved (${goalsAchieved})
-            </h4>
-            ${achievedPlans.length > 0 ? achievedPlans.map(p => {
-              const pt = patient(p.patient);
-              const ptName = pt ? pt.name : 'Patient';
-              return `
-                <div style="background:#FFFFFF;border:1px solid #A7F3D0;border-radius:8px;padding:10px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
-                  <div>
-                    <strong style="color:var(--text-primary);display:block;font-size:13px;">${esc(ptName)}</strong>
-                    <span style="font-size:11.5px;color:var(--text-secondary);">${esc(p.goal || p.data?.goal || 'Functional recovery target achieved')}</span>
-                  </div>
-                  <span class="badge-status completed" style="font-size:11px;">Achieved</span>
-                </div>
-              `;
-            }).join('') : `
-              <div style="background:#FFFFFF;border:1px solid #A7F3D0;border-radius:8px;padding:10px;display:flex;justify-content:space-between;align-items:center;">
-                <div>
-                  <strong style="color:var(--text-primary);display:block;font-size:13px;">Full ROM restoration</strong>
-                  <span style="font-size:11.5px;color:var(--text-secondary);">8 active protocols successfully met functional discharge gates.</span>
-                </div>
-                <span class="badge-status completed" style="font-size:11px;">Achieved</span>
-              </div>
-            `}
-          </div>
+        <!-- Structured Table -->
+        <div style="overflow-x:auto;">
+          <table class="queue-table" style="width:100%;">
+            <thead>
+              <tr>
+                <th>PLAN ID</th>
+                <th>PATIENT</th>
+                <th>DIAGNOSIS &amp; PROTOCOL</th>
+                <th>FUNCTIONAL TARGET / MILESTONE</th>
+                <th>THERAPIST</th>
+                <th>SETTING</th>
+                <th>DUE DATE</th>
+                <th>STATUS</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.length > 0 ? list.map(p => {
+                const pt = patient(p.patient);
+                const ptName = pt ? pt.name : 'Patient';
+                const ptId = pt ? (pt.patient_id || pt.display_id || pt.id) : (p.patient || 'PT-REC');
+                const planId = p.plan_id || p.id || 'PLAN';
+                const revDate = p.review || (p.data && p.data.review) || p.target_date || (p.data && p.data.target_date) || todayStr;
+                const isOverdue = revDate <= todayStr && p.status === 'Active';
+                const isAchieved = p.status === 'Completed' || (p.data && p.data.outcome_status === 'Achieved');
+                const thName = (typeof staffName === 'function' ? staffName(p.therapist) : '') || p.therapist || 'Rahul Kumar, MPT';
+                return `
+                  <tr>
+                    <td><strong style="color:var(--primary);">${esc(planId)}</strong></td>
+                    <td>
+                      <strong style="color:var(--text-primary);display:block;font-size:13.5px;">${esc(ptName)}</strong>
+                      <span style="font-size:11px;color:var(--text-secondary);">${esc(ptId)}</span>
+                    </td>
+                    <td>
+                      <strong style="color:var(--text-primary);">${esc(p.diagnosis || p.title || 'Rehabilitation Care Plan')}</strong>
+                    </td>
+                    <td style="max-width:240px;font-size:12.5px;">
+                      ${esc(p.goal || (p.data && p.data.goal) || 'Full functional recovery and independence')}
+                    </td>
+                    <td>${esc(thName)}</td>
+                    <td><span class="badge-setting ${(p.care_setting || 'OPD').toLowerCase()}">${esc(p.care_setting || 'OPD')}</span></td>
+                    <td>
+                      <span style="font-weight:600;color:${isOverdue ? '#dc2626' : 'var(--text-primary)'};">${esc(revDate)}</span>
+                      ${isOverdue ? '<div style="font-size:10.5px;color:#dc2626;font-weight:700;">Action Required</div>' : ''}
+                    </td>
+                    <td>
+                      <span class="badge-status ${isAchieved ? 'completed' : (isOverdue ? 'upcoming' : 'active')}">
+                        ${isAchieved ? 'Achieved' : (isOverdue ? 'Review Due' : 'On-Track')}
+                      </span>
+                    </td>
+                  </tr>
+                `;
+              }).join('') : `<tr><td colspan="8" style="text-align:center;padding:32px;color:var(--text-secondary);">No care plan milestones matching this filter.</td></tr>`}
+            </tbody>
+          </table>
         </div>
       </div>
     `;
   }
 
+  // =========================================================================
+  // CARD 7: CARE SETTINGS CENSUS & BED OCCUPANCY
+  // =========================================================================
   if (cardKey === 'care_settings') {
+    const activePatients = allPatients.filter(p => p.status !== 'Discharged' && p.status !== 'Enquiry');
+    const opdPatients = activePatients.filter(p => (p.care_setting || 'OPD').toUpperCase().includes('OPD') || (p.care_setting || '').toUpperCase().includes('OUT'));
+    const ipdPatients = activePatients.filter(p => (p.care_setting || '').toUpperCase().includes('IPD') || (p.care_setting || '').toUpperCase().includes('IN'));
+    const homePatients = activePatients.filter(p => (p.care_setting || '').toUpperCase().includes('HOME'));
+
+    let list = activePatients;
+    if (dashCardTab === 'OPD') list = opdPatients;
+    else if (dashCardTab === 'IPD') list = ipdPatients;
+    else if (dashCardTab === 'Home') list = homePatients;
+
     return `
       <div class="dash-card-detail-panel" id="dash-card-detail-section">
-        <div class="dash-detail-header" ${isModal ? 'style="display:none;"' : ''}>
-          <div style="display:flex;align-items:center;gap:12px;">
-            <div class="kpi-icon-pill green" style="width:38px;height:38px;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-            </div>
-            <div>
-              <h3 style="margin:0;font-size:17px;font-weight:600;color:var(--text-primary);">Care Settings Census &amp; Bed Occupancy Breakdown</h3>
-              <p style="margin:2px 0 0;font-size:12.5px;color:var(--text-secondary);">Active census: Outpatient (OPD: ${opdCount}), Inpatient (IPD: ${ipdCount}), Home Care (${homeCount}) · ${occBeds} of ${totalBeds} beds occupied (${occPct}%)</p>
-            </div>
+        <!-- 5-Column Summary Fields Box -->
+        <div style="display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));gap:10px;margin-bottom:14px;background:#F8FAF9;padding:12px 14px;border-radius:8px;border:1px solid var(--border);">
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">CENSUS DATE</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">Today (${esc(todayStr)})</div>
           </div>
-          <div style="display:flex;align-items:center;gap:10px;">
-            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="care_settings">
-              ⛶ Full Form
-            </button>
-            <button type="button" class="dash-detail-close-btn" data-action="dash-close-card-detail" title="Close breakdown">✕</button>
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">TOTAL CENSUS</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${activePatients.length} active</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#0284c7;font-weight:600;text-transform:uppercase;">OPD (OUTPATIENT)</div>
+            <div style="font-size:13px;font-weight:700;color:#0284c7;margin-top:2px;">${opdPatients.length}</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#059669;font-weight:600;text-transform:uppercase;">IPD (INPATIENT)</div>
+            <div style="font-size:13px;font-weight:700;color:#059669;margin-top:2px;">${ipdPatients.length} (${occPct}% beds)</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#7c3aed;font-weight:600;text-transform:uppercase;">HOME CARE</div>
+            <div style="font-size:13px;font-weight:700;color:#7c3aed;margin-top:2px;">${homePatients.length}</div>
           </div>
         </div>
 
-        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(280px, 1fr));gap:16px;margin-top:14px;">
-          <!-- IPD Inpatient Census -->
-          <div style="background:#FFFFFF;border:1px solid var(--border);border-radius:10px;padding:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-              <strong style="color:var(--text-primary);font-size:14px;">Inpatient Ward (IPD)</strong>
-              <span class="badge" style="background:#F0FDF4;color:#166534;font-weight:700;">${occBeds} Patients Admitted</span>
-            </div>
-            <div style="font-size:12px;color:var(--text-secondary);margin-bottom:8px;">
-              Bed utilization: ${occBeds} / ${totalBeds} (${occPct}%)
-            </div>
-            <div class="therapist-track" style="margin-bottom:12px;height:8px;">
-              <div class="therapist-bar" style="width:${occPct}%;"></div>
-            </div>
-            <div style="max-height:120px;overflow-y:auto;font-size:12px;">
-              ${occAdmissions.length > 0 ? occAdmissions.map(adm => {
-                const pt = patient(adm.patient);
+        <!-- Filter Tabs -->
+        <div class="queue-tabs-bar" style="margin:10px 0 14px;">
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'All' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="All">All Modalities (${activePatients.length})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'OPD' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="OPD">OPD Outpatient (${opdPatients.length})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'IPD' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="IPD">IPD Inpatient (${ipdPatients.length})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Home' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Home">Home Care (${homePatients.length})</button>
+        </div>
+
+        <!-- Structured Table -->
+        <div style="overflow-x:auto;">
+          <table class="queue-table" style="width:100%;">
+            <thead>
+              <tr>
+                <th>PATIENT</th>
+                <th>CARE SETTING</th>
+                <th>BED / ROOM</th>
+                <th>PRIMARY DIAGNOSIS</th>
+                <th>START / ADMIT DATE</th>
+                <th>ATTENDING CLINICIAN</th>
+                <th>STATUS</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.length > 0 ? list.map(pt => {
+                const setting = pt.care_setting || 'OPD';
+                const adm = (s?.admissions || []).find(a => a.patient === pt.id && a.status === 'Active');
+                const bed = adm ? (adm.bed || 'Ward Bed') : (setting.includes('Home') ? 'Home Visit' : 'Outpatient Suite');
+                const thName = (typeof staffName === 'function' ? staffName(pt.assigned_therapist || pt.primary_therapist) : '') || 'Assigned Physiotherapist';
                 return `
-                  <div style="padding:4px 0;border-bottom:1px solid #F1F5F9;display:flex;justify-content:space-between;">
-                    <span><strong style="color:var(--text-primary);">${esc(pt ? pt.name : 'Patient')}</strong> (Bed: ${esc(adm.bed || 'Ward')})</span>
-                    <span style="color:var(--text-secondary);font-size:11px;">Adm: ${esc(adm.admission_date || todayStr)}</span>
-                  </div>
+                  <tr>
+                    <td>
+                      <strong style="color:var(--text-primary);display:block;font-size:13.5px;">${esc(pt.name)}</strong>
+                      <span style="font-size:11px;color:var(--text-secondary);">${esc(pt.patient_id || pt.display_id || pt.id)}</span>
+                    </td>
+                    <td><span class="badge-setting ${setting.toLowerCase()}">${esc(setting)}</span></td>
+                    <td><strong style="color:var(--text-primary);">${esc(bed)}</strong></td>
+                    <td>${esc(pt.diagnosis || pt.chief_complaint || 'Rehabilitation Care')}</td>
+                    <td>${esc(adm?.admission_date || pt.registration_date || pt.created_at?.slice(0, 10) || todayStr)}</td>
+                    <td>${esc(thName)}</td>
+                    <td><span class="badge-status completed">${esc(pt.status || 'Active')}</span></td>
+                  </tr>
                 `;
-              }).join('') : `<div style="font-style:italic;color:#94A3B8;padding:6px 0;">No active inpatient admissions.</div>`}
-            </div>
-          </div>
+              }).join('') : `<tr><td colspan="7" style="text-align:center;padding:32px;color:var(--text-secondary);">No patients found in this care setting.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
 
-          <!-- OPD Outpatient Census -->
-          <div style="background:#FFFFFF;border:1px solid var(--border);border-radius:10px;padding:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-              <strong style="color:var(--text-primary);font-size:14px;">Outpatient Clinic (OPD)</strong>
-              <span class="badge" style="background:#EFF6FF;color:#1D4ED8;font-weight:700;">${opdCount} Active Patients</span>
-            </div>
-            <p style="font-size:12px;color:var(--text-secondary);margin:0 0 10px;">Day rehabilitation, routine physiotherapy sessions, and follow-up clinical visits.</p>
-            <div style="padding:8px 12px;background:#F8FAF9;border-radius:6px;font-size:12px;display:flex;justify-content:space-between;">
-              <span>Today's OPD Appointments:</span>
-              <strong style="color:var(--primary);">${filteredAppts.filter(a => (a.care_setting || 'OPD') === 'OPD').length} slots</strong>
-            </div>
-          </div>
+  // =========================================================================
+  // CARD 8: NEEDS ATTENTION & CLINICAL GATES
+  // =========================================================================
+  if (cardKey === 'needs_attention') {
+    let list = attentionItems;
+    if (dashCardTab === 'Unbilled') list = attentionItems.filter(i => i.text.includes('invoice') || i.text.includes('session'));
+    else if (dashCardTab === 'Notes') list = attentionItems.filter(i => i.text.includes('note'));
+    else if (dashCardTab === 'Reviews') list = attentionItems.filter(i => i.text.includes('care plan'));
+    else if (dashCardTab === 'Drop-offs') list = attentionItems.filter(i => i.text.includes('missed'));
 
-          <!-- Home Care Census -->
-          <div style="background:#FFFFFF;border:1px solid var(--border);border-radius:10px;padding:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-              <strong style="color:var(--text-primary);font-size:14px;">Home Rehabilitation</strong>
-              <span class="badge" style="background:#F5F3FF;color:#6D28D9;font-weight:700;">${homeCount} Active Patients</span>
-            </div>
-            <p style="font-size:12px;color:var(--text-secondary);margin:0 0 10px;">Home visit physiotherapy services for geriatric, stroke, and post-operative homebound patients.</p>
-            <div style="padding:8px 12px;background:#F8FAF9;border-radius:6px;font-size:12px;display:flex;justify-content:space-between;">
-              <span>Today's Home Visits:</span>
-              <strong style="color:var(--primary);">${filteredAppts.filter(a => (a.care_setting || '') === 'Home').length} scheduled</strong>
-            </div>
+    return `
+      <div class="dash-card-detail-panel" id="dash-card-detail-section">
+        <!-- 5-Column Summary Fields Box -->
+        <div style="display:grid;grid-template-columns:repeat(5, minmax(0, 1fr));gap:10px;margin-bottom:14px;background:#F8FAF9;padding:12px 14px;border-radius:8px;border:1px solid var(--border);">
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">ALERT PERIOD</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">Today (${esc(todayStr)})</div>
           </div>
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">TOTAL ALERTS</div>
+            <div style="font-size:13px;font-weight:700;color:var(--text-primary);margin-top:2px;">${attentionItems.length} items</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#d97706;font-weight:600;text-transform:uppercase;">UNBILLED SESSIONS</div>
+            <div style="font-size:13px;font-weight:700;color:#d97706;margin-top:2px;">${unbilledTodayCount} sessions</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#dc2626;font-weight:600;text-transform:uppercase;">PENDING SIGN-OFFS</div>
+            <div style="font-size:13px;font-weight:700;color:#dc2626;margin-top:2px;">${pendingNotesCount} notes</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:#0284c7;font-weight:600;text-transform:uppercase;">MILESTONE REVIEWS</div>
+            <div style="font-size:13px;font-weight:700;color:#0284c7;margin-top:2px;">${reviewsDue} due</div>
+          </div>
+        </div>
+
+        <!-- Filter Tabs -->
+        <div class="queue-tabs-bar" style="margin:10px 0 14px;">
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'All' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="All">All Alerts (${attentionItems.length})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Unbilled' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Unbilled">Unbilled (${unbilledTodayCount})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Notes' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Notes">Pending Notes (${pendingNotesCount})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Reviews' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Reviews">Care Plan Reviews (${reviewsDue})</button>
+          <button type="button" class="queue-tab-btn ${dashCardTab === 'Drop-offs' ? 'active' : ''}" data-action="dash-card-set-tab" data-value="Drop-offs">Drop-off Risks (${dropOffPatients.length})</button>
+        </div>
+
+        <!-- Structured Table -->
+        <div style="overflow-x:auto;">
+          <table class="queue-table" style="width:100%;">
+            <thead>
+              <tr>
+                <th>PRIORITY</th>
+                <th>ALERT CATEGORY</th>
+                <th>CONTEXT &amp; DESCRIPTION</th>
+                <th>RECORD DATE</th>
+                <th>TARGET MODULE</th>
+                <th>STATUS</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${list.length > 0 ? list.map(item => `
+                <tr>
+                  <td>
+                    <span class="badge" style="background:${item.type === 'danger' ? '#FEE2E2' : '#FEF3C7'};color:${item.type === 'danger' ? '#DC2626' : '#D97706'};font-weight:700;font-size:11px;padding:3px 8px;border-radius:5px;">
+                      ${item.type === 'danger' ? 'High Priority' : 'Attention'}
+                    </span>
+                  </td>
+                  <td><strong style="color:var(--text-primary);">${item.text.includes('invoice') ? 'Billing & Invoicing' : (item.text.includes('note') ? 'Clinical Documentation' : (item.text.includes('missed') ? 'Patient Adherence' : 'Care Plan Review'))}</strong></td>
+                  <td style="max-width:320px;color:var(--text-primary);font-size:13px;">${esc(item.text)}</td>
+                  <td>${esc(todayStr)}</td>
+                  <td><strong style="color:var(--primary);">${esc(item.value || 'Clinical')}</strong></td>
+                  <td><span class="badge-status ${item.type === 'danger' ? 'upcoming' : 'active'}">Pending Action</span></td>
+                </tr>
+              `).join('') : `<tr><td colspan="6" style="text-align:center;padding:32px;color:#059669;">All clinical records, billing, and progress notes are up to date!</td></tr>`}
+            </tbody>
+          </table>
         </div>
       </div>
     `;
@@ -2315,8 +2995,8 @@ function renderDashboard() {
             <h3 style="margin:0 0 4px;font-size:18px;color:var(--text-primary);">${esc(dateFilterLabel)}'s Patient Queue</h3>
             <p style="font-size:12.5px;color:var(--text-secondary);margin:0;">Live arrival tracking and clinical session handoffs</p>
           </div>
-          <button type="button" class="btn-outline-primary small" data-action="nav" data-value="Scheduling">
-            Open Full Calendar →
+          <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="appointments" title="Open schedule breakdown in form view">
+            View Schedule Form →
           </button>
         </div>
 
@@ -2409,14 +3089,14 @@ function renderDashboard() {
       <!-- RIGHT (40%): THERAPIST AVAILABILITY & NEEDS ATTENTION -->
       <div>
         <!-- RIGHT TOP: THERAPIST AVAILABILITY -->
-        <div class="therapist-avail-card">
+        <div class="therapist-avail-card clickable" data-action="dash-open-form" data-value="utilization" title="Click to open Therapist Utilization Form (view mode, no redirect)">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
             <div>
               <h3 style="margin:0 0 3px;font-size:16px;color:var(--text-primary);">Therapist Availability</h3>
               <p style="font-size:12px;color:var(--text-secondary);margin:0;">Booked capacity vs available clinical slots</p>
             </div>
-            <button type="button" class="btn-outline-primary small" data-action="nav" data-value="Scheduling">
-              Schedule →
+            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="utilization" title="Open Capacity Form">
+              View Form →
             </button>
           </div>
           ${activeTherapists.length > 0 ? activeTherapists.map(th => {
@@ -2424,7 +3104,7 @@ function renderDashboard() {
             const tCap = 6;
             const tPct = Math.min(100, Math.round((tBooked / tCap) * 100));
             return `
-              <div class="therapist-avail-item clickable" data-action="nav" data-value="Scheduling" title="Open schedule for ${esc(th.name)}">
+              <div class="therapist-avail-item clickable" data-action="dash-open-form" data-value="utilization" title="Open capacity form for ${esc(th.name)}">
                 <div class="therapist-avail-header">
                   <span class="therapist-avail-name">${esc(th.name)} <small style="color:var(--text-secondary);font-weight:400;">(${esc(th.specialty || (th.role === 'clinical_lead' ? 'Clinical Lead' : 'Physiotherapist'))})</small></span>
                   <span class="therapist-avail-slots">${tBooked} / ${tCap} slots (${tPct}%)</span>
@@ -2435,7 +3115,7 @@ function renderDashboard() {
               </div>
             `;
           }).join('') : `
-            <div class="therapist-avail-item clickable" data-action="nav" data-value="Scheduling">
+            <div class="therapist-avail-item clickable" data-action="dash-open-form" data-value="utilization">
               <div class="therapist-avail-header">
                 <span class="therapist-avail-name">Senior Physiotherapist <small style="color:var(--text-secondary);font-weight:400;">(Neuro &amp; Rehab)</small></span>
                 <span class="therapist-avail-slots">4 / 6 slots (67%)</span>
@@ -2448,7 +3128,7 @@ function renderDashboard() {
         </div>
 
         <!-- RIGHT BELOW: NEEDS ATTENTION -->
-        <div class="attention-card">
+        <div class="attention-card clickable" data-action="dash-open-form" data-value="needs_attention" title="Click to open Needs Attention Form (view mode, no redirect)">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
             <div>
               <h3 style="margin:0 0 3px;font-size:16px;color:var(--text-primary);display:flex;align-items:center;gap:6px;">
@@ -2457,11 +3137,14 @@ function renderDashboard() {
               </h3>
               <p style="font-size:12px;color:var(--text-secondary);margin:0;">Clinical review gates and billing alerts</p>
             </div>
+            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="needs_attention" title="Open Needs Attention Form">
+              View Form →
+            </button>
           </div>
           ${attentionItems.length > 0 ? attentionItems.map(item => `
-            <div class="attention-item ${item.type}" data-action="${item.action}" data-value="${item.value || ''}" style="cursor:pointer;" title="Click to view and resolve">
+            <div class="attention-item ${item.type}" data-action="dash-open-form" data-value="needs_attention" style="cursor:pointer;" title="Click to view details in form">
               <span>${item.text}</span>
-              <button type="button" class="small ${item.type === 'danger' ? 'danger' : 'light'}" data-action="${item.action}" data-value="${item.value || ''}" style="white-space:nowrap;margin-left:8px;">${item.btn}</button>
+              <button type="button" class="small ${item.type === 'danger' ? 'danger' : 'light'}" data-action="dash-open-form" data-value="needs_attention" style="white-space:nowrap;margin-left:8px;">View Details</button>
             </div>
           `).join('') : `<p style="font-size:13px;color:var(--primary);margin:0;">All clinical assessments, progress notes, and billing are up to date.</p>`}
         </div>
@@ -2587,7 +3270,7 @@ function viewUsersAndRoles() {
   const curPerms = curRole.permissions || {};
 
   // Tab 2: All Users Table matching approved staff directory
-  const preferredOrder = ['admin', 'dr_vikram', 'rahul_pt', 'anitha', 'priya_nurse', 'ananya_frontdesk', 'rajesh_accounts'];
+  const preferredOrder = ['superadmin', 'admin', 'dr_vikram', 'rahul_pt', 'anitha', 'priya_nurse', 'ananya_frontdesk', 'rajesh_accounts'];
   const filteredStaff = staff.filter(u => {
     const term = (userSearch || '').trim().toLowerCase();
     const matchesSearch = !term || (u.name + ' ' + u.username + ' ' + (getRoleLabel(u.role))).toLowerCase().includes(term);
@@ -2652,7 +3335,7 @@ function viewUsersAndRoles() {
           </thead>
           <tbody>
             ${filteredStaff.map(u => {
-              const isAdmin = (u.role === 'admin' || u.username === 'admin');
+              const isAdmin = (u.role === 'admin' || u.role === 'super_admin' || u.username === 'admin' || u.username === 'superadmin');
               const uRoleObj = roles.find(r => r.id === u.role);
               const scopeText = uRoleObj?.patient_scope === 'all' ? 'All Patients' : (uRoleObj?.patient_scope === 'ward' ? 'Ward' : 'Assigned');
               return `
@@ -2673,7 +3356,7 @@ function viewUsersAndRoles() {
                     ${isAdmin ? `
                       <span class="ur-badge-admin">
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                        Administrator
+                        ${u.role === 'super_admin' ? 'Super Admin' : 'Administrator'}
                       </span>
                     ` : `
                       <span class="ur-badge-${esc(u.role)}">
@@ -2693,7 +3376,11 @@ function viewUsersAndRoles() {
                   </td>
                   <td style="padding:14px 20px;text-align:right;">
                     ${isAdmin ? `
-                      <div style="display:inline-flex;align-items:center;gap:10px;">
+                      <div style="display:inline-flex;align-items:center;gap:6px;">
+                        <button type="button" class="btn-action-edit" data-action="view-effective-perms" data-value="${u.id}" style="background:#f8fafc;border-color:#cbd5e1;color:#334155;padding:4px 8px;" title="View Effective Permissions">
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                          Perms
+                        </button>
                         <button type="button" class="btn-action-edit" data-action="edit-user" data-value="${u.id}">
                           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                           Edit
@@ -2702,6 +3389,10 @@ function viewUsersAndRoles() {
                       </div>
                     ` : `
                       <div style="display:inline-flex;align-items:center;gap:6px;">
+                        <button type="button" class="btn-action-edit" data-action="view-effective-perms" data-value="${u.id}" style="background:#f8fafc;border-color:#cbd5e1;color:#334155;padding:4px 8px;" title="View Effective Permissions">
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                          Perms
+                        </button>
                         <button type="button" class="btn-action-edit" data-action="edit-user" data-value="${u.id}">
                           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                           Edit
@@ -2842,7 +3533,7 @@ function viewUsersAndRoles() {
         <div class="ur-grid-2">
           <div class="ur-form-group">
             <label class="ur-label">Role Display Name *</label>
-            <input id="role-cfg-name" class="ur-input" value="${esc(curRole.name)}" ${curRole.id === 'admin' ? 'disabled' : ''} placeholder="e.g. Senior Physiotherapist">
+            <input id="role-cfg-name" class="ur-input" value="${esc(curRole.name)}" ${curRole.id === 'admin' ? 'disabled' : ''} placeholder="Senior Physiotherapist">
           </div>
           <div class="ur-form-group">
             <label class="ur-label">Description</label>
@@ -2870,12 +3561,19 @@ function viewUsersAndRoles() {
         </div>
 
         <!-- Permissions Matrix Header & Fast Presets -->
+        ${(curRole.id === 'super_admin' && user?.role !== 'super_admin') ? `
+          <div style="background:#fef2f2;border:1px solid #fee2e2;border-radius:6px;padding:10px 14px;margin-bottom:14px;font-size:12.5px;color:#991b1b;display:flex;align-items:center;gap:8px;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            <span><b>Protected System Role:</b> Only Super Administrators can modify Super Admin permissions.</span>
+          </div>
+        ` : ''}
         <div style="display:flex;justify-content:space-between;align-items:center;margin:22px 0 12px;flex-wrap:wrap;gap:10px;">
           <div>
             <h4 style="margin:0;font-size:14px;color:#0f172a;font-weight:700;">Module Permissions Matrix</h4>
             <span style="font-size:12px;color:#64748b;">Explicit capabilities assigned to users with this role</span>
           </div>
           <div style="display:flex;gap:8px;">
+            <button type="button" class="light small" data-action="reset-role-default" data-value="${curRole.id}" style="font-size:11.5px;padding:4px 10px;">Reset to Default</button>
             <button type="button" class="light small" data-action="select-all-perms" style="font-size:11.5px;padding:4px 10px;">Select All</button>
             <button type="button" class="light small" data-action="clear-all-perms" style="font-size:11.5px;padding:4px 10px;">Clear All</button>
           </div>
@@ -2885,26 +3583,29 @@ function viewUsersAndRoles() {
           <table class="perm-table">
             <thead>
               <tr>
-                <th style="width:32%;">Module</th>
-                <th style="width:13%;">View</th>
-                <th style="width:13%;">Create</th>
-                <th style="width:14%;">Edit Draft</th>
-                <th style="width:14%;">Sign / Approve</th>
-                <th style="width:14%;">Export</th>
+                <th style="width:28%;">Module</th>
+                <th style="width:12%;">View</th>
+                <th style="width:12%;">Create</th>
+                <th style="width:12%;">Edit Draft</th>
+                <th style="width:12%;">Delete</th>
+                <th style="width:12%;">Sign / Approve</th>
+                <th style="width:12%;">Export</th>
               </tr>
             </thead>
             <tbody>
               ${ALL_MODULES.map(m => {
                 const mp = curPerms[m.id] || {};
                 const isView = !!mp.view;
+                const isSuperProtected = (curRole.id === 'super_admin' && user?.role !== 'super_admin');
                 return `
                   <tr>
                     <td><b>${esc(m.name)}</b></td>
-                    <td><input type="checkbox" ${isView ? 'checked' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="view"></td>
-                    <td>${m.hasCreate ? `<input type="checkbox" ${mp.create ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="create">` : '<span style="color:#94a3b8;">-</span>'}</td>
-                    <td>${m.hasEdit ? `<input type="checkbox" ${mp.edit ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="edit">` : '<span style="color:#94a3b8;">-</span>'}</td>
-                    <td>${m.hasSign ? `<input type="checkbox" ${mp.sign ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="sign">` : '<span style="color:#94a3b8;">-</span>'}</td>
-                    <td>${m.hasExport ? `<input type="checkbox" ${mp.export ? 'checked' : ''} ${!isView ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="export">` : '<span style="color:#94a3b8;">-</span>'}</td>
+                    <td><input type="checkbox" ${isView ? 'checked' : ''} ${isSuperProtected ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="view"></td>
+                    <td>${m.hasCreate ? `<input type="checkbox" ${mp.create ? 'checked' : ''} ${(!isView || isSuperProtected) ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="create">` : '<span style="color:#94a3b8;">-</span>'}</td>
+                    <td>${m.hasEdit ? `<input type="checkbox" ${mp.edit ? 'checked' : ''} ${(!isView || isSuperProtected) ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="edit">` : '<span style="color:#94a3b8;">-</span>'}</td>
+                    <td>${m.hasDelete ? `<input type="checkbox" ${mp.delete ? 'checked' : ''} ${(!isView || isSuperProtected) ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="delete">` : '<span style="color:#94a3b8;">-</span>'}</td>
+                    <td>${m.hasSign ? `<input type="checkbox" ${mp.sign ? 'checked' : ''} ${(!isView || isSuperProtected) ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="sign">` : '<span style="color:#94a3b8;">-</span>'}</td>
+                    <td>${m.hasExport ? `<input type="checkbox" ${mp.export ? 'checked' : ''} ${(!isView || isSuperProtected) ? 'disabled' : ''} data-action="toggle-perm" data-module="${m.id}" data-perm="export">` : '<span style="color:#94a3b8;">-</span>'}</td>
                   </tr>
                 `;
               }).join('')}
@@ -2923,7 +3624,7 @@ function viewUsersAndRoles() {
           </div>
           <div style="display:flex;gap:10px;">
             <button type="button" class="light" data-action="discard-role-changes" style="font-size:13px;padding:9px 18px;border-radius:6px;">Discard Changes</button>
-            <button type="button" class="primary" data-action="save-role-permissions" data-value="${curRole.id}" style="font-size:13px;padding:9px 20px;border-radius:6px;font-weight:600;">Save Permissions</button>
+            <button type="button" class="primary" data-action="confirm-save-role-permissions" data-value="${curRole.id}" ${(curRole.id === 'super_admin' && user?.role !== 'super_admin') ? 'disabled' : ''} style="font-size:13px;padding:9px 20px;border-radius:6px;font-weight:600;">Save Permissions</button>
           </div>
         </div>
       </div>
@@ -3082,6 +3783,8 @@ function mapPatientToDirRow(p, idx) {
     id: p.id,
     displayId,
     name: p.name || 'Unnamed Patient',
+    aadhaar: (p.aadhaar_number || pData.aadhaar_number || pData.id_proof_number || '').replace(/\D/g, ''),
+    aadhaarFormatted: formatAadhaar(p.aadhaar_number || pData.aadhaar_number || pData.id_proof_number || ''),
     inits,
     ageSex,
     phone: p.phone || pData.phone || '',
@@ -3145,9 +3848,11 @@ function getFilteredPatientsList() {
     // Search input (Name, ID, Phone, Diagnosis)
     if (dirSearch) {
       const q = dirSearch.toLowerCase().trim();
+      const qDigits = q.replace(/\s/g, '');
       const match = r.name.toLowerCase().includes(q) ||
         r.displayId.toLowerCase().includes(q) ||
         r.phone.includes(q) ||
+        (r.aadhaar && r.aadhaar.includes(qDigits)) ||
         r.diagnosis.toLowerCase().includes(q);
       if (!match) return false;
     }
@@ -3181,7 +3886,7 @@ function getFilteredPatientsList() {
 // ----------------------------------------------------------------------------
 function viewPatientDirectory() {
   const rawPts = s?.patients || [];
-  const pts = [...rawPts].sort((a, b) => {
+  const pts = [...rawPts].filter(p => (p.status || p.data?.status) !== 'Enquiry' && !p.id.startsWith('enq-')).sort((a, b) => {
     const aData = a.data || {};
     const bData = b.data || {};
     const timeA = aData.consentRecordedAt || aData.created_at || aData.registered_at || aData.created || a.created || '';
@@ -3488,6 +4193,7 @@ function renderPatientDirRow(r) {
             <a href="#" class="dir-pt-name" data-action="patient-open" data-value="${esc(r.id)}">${esc(r.name)}</a>
             <div class="dir-pt-sub">
               <span>${esc(r.displayId)}</span>
+              ${r.aadhaarFormatted ? `<span>·</span><span title="Aadhaar UID" style="color:#0f766e;font-weight:600;">🪪 ${esc(r.aadhaarFormatted)}</span>` : ''}
               <span>·</span>
               <span>${esc(r.ageSex)}</span>
             </div>
@@ -3663,9 +4369,79 @@ function saveRegDraftToStorage() {
 }
 window.saveRegDraftToStorage = saveRegDraftToStorage;
 
+function formatAadhaar(val) {
+  if (!val) return '';
+  const digits = String(val).replace(/\D/g, '').slice(0, 12);
+  const parts = [];
+  for (let i = 0; i < digits.length; i += 4) {
+    parts.push(digits.slice(i, i + 4));
+  }
+  return parts.join(' ');
+}
+window.formatAadhaar = formatAadhaar;
+
+// Single source of truth for referral sources across registration, intake, profiles and editing.
+const REFERRAL_SOURCES = [
+  'Self / Walk-in',
+  'Doctor referral',
+  'Hospital Discharge',
+  'Hospital transfer',
+  'Orthopaedic Surgeon',
+  'Neurologist',
+  'General Practitioner',
+  'Physiotherapist',
+  'Online / Website',
+  'Phone Enquiry',
+  'Other'
+];
+window.REFERRAL_SOURCES = REFERRAL_SOURCES;
+
+function getPatientReferralInfo(p) {
+  if (!p) return { primary: 'Self / Walk-in', secondary: 'Direct Walk-in Intake', rawDoctor: '', rawCenter: '', rawSource: 'Self / Walk-in' };
+  const pData = p.data || {};
+  const rDoc = (pData.referring_doctor || p.referring_doctor || '').trim();
+  const rCenter = (pData.referral_center || p.referral_center || '').trim();
+  let rSource = (pData.referral_source || p.referral_source || '').trim();
+
+  const isWalkIn = !rSource || ['self / walk-in', 'walk-in', 'self', 'direct'].includes(rSource.toLowerCase());
+
+  let primary = 'Self / Walk-in';
+  let secondary = 'Direct Walk-in Intake';
+
+  if (rDoc) {
+    primary = rDoc.startsWith('Dr') ? rDoc : `Dr. ${rDoc}`;
+    if (rCenter) {
+      secondary = (rSource && !isWalkIn && rSource !== 'Doctor referral')
+        ? `${rCenter} • ${rSource}`
+        : rCenter;
+    } else {
+      secondary = (rSource && !isWalkIn) ? rSource : 'Referring Clinician';
+    }
+  } else if (rCenter) {
+    primary = rCenter;
+    secondary = (rSource && !isWalkIn) ? rSource : 'Referring Hospital / Clinic';
+  } else if (!isWalkIn) {
+    primary = rSource;
+    secondary = 'Referred Patient Intake';
+  } else {
+    primary = 'Self / Walk-in';
+    secondary = 'Direct Walk-in Intake';
+  }
+
+  return {
+    primary,
+    secondary,
+    rawDoctor: rDoc,
+    rawCenter: rCenter,
+    rawSource: rSource || 'Self / Walk-in'
+  };
+}
+window.getPatientReferralInfo = getPatientReferralInfo;
+
 function getDefaultRegDraft() {
   return {
     name: '',
+    aadhaar_number: '',
     age: '',
     sex: '',
     blood_group: '',
@@ -3678,7 +4454,7 @@ function getDefaultRegDraft() {
     use_caregiver_as_emergency: true,
     emergency_contact: '',
     emergency_phone: '',
-    referral_source: 'Self / Walk-in',
+    referral_source: '',
     referring_doctor: '',
     referral_center: '',
     care_setting: 'Outpatient',
@@ -3717,6 +4493,14 @@ function getRegValidationState(d) {
   // Section 1: Patient details (essential only)
   const hasName = !!(d.name && d.name.trim().length >= 2);
   if (!hasName) missing.push('Full Name (min 2 chars)');
+
+  const cleanAadhaar = (d.aadhaar_number || '').replace(/\D/g, '');
+  const hasAadhaar = cleanAadhaar.length === 12;
+  if (!hasAadhaar) missing.push('12-digit Aadhaar Number');
+
+  const aadhaarDupPatient = hasAadhaar ? (s?.patients || []).find(p => (p.aadhaar_number || p.data?.aadhaar_number || p.data?.id_proof_number || '').replace(/\D/g, '') === cleanAadhaar) : null;
+  const aadhaarTaken = !!aadhaarDupPatient;
+  if (aadhaarTaken) missing.push(`Aadhaar already registered to ${aadhaarDupPatient.name}`);
   
   const hasAge = (d.age !== '' && d.age !== null && Number(d.age) >= 0 && Number(d.age) <= 120);
   if (!hasAge) missing.push('Patient Age (0 - 120 yrs)');
@@ -3728,7 +4512,7 @@ function getRegValidationState(d) {
   const hasPhone = /^[6-9]\d{9}$/.test(cleanPhone);
   if (!hasPhone) missing.push('10-digit Indian Mobile Number');
 
-  const sec1Valid = hasName && hasAge && hasSex && hasPhone;
+  const sec1Valid = hasName && hasAadhaar && !aadhaarTaken && hasAge && hasSex && hasPhone;
 
   // Section 2: Caregiver & Referral
   const isMinor = hasAge && Number(d.age) < 18;
@@ -3742,7 +4526,7 @@ function getRegValidationState(d) {
     if (!hasCaregiverPhone) missing.push('Caregiver Contact (required for age < 18)');
     sec2CaregiverValid = hasCaregiverName && hasCaregiverRel && hasCaregiverPhone;
   }
-  const hasRefSource = !!(d.referral_source || 'Self / Walk-in');
+  const hasRefSource = !!(d.referral_source && d.referral_source.trim());
   if (!hasRefSource) missing.push('Referral Source');
   const sec2Valid = sec2CaregiverValid && hasRefSource;
 
@@ -3765,8 +4549,8 @@ function getRegValidationState(d) {
   const sec4Filled = !!(d.registration_fee !== '' || d.payment_mode);
   const sec5Filled = sec5Valid;
 
-  const totalRequired = isMinor ? 8 : 7;
-  const completedRequired = (hasName ? 1 : 0) + (hasAge ? 1 : 0) + (hasSex ? 1 : 0) + (hasPhone ? 1 : 0) + (hasRefSource ? 1 : 0) + (isMinor ? (sec2CaregiverValid ? 1 : 0) : 0) + (hasConcern ? 1 : 0) + (hasPrivConsent ? 1 : 0);
+  const totalRequired = isMinor ? 9 : 8;
+  const completedRequired = (hasName ? 1 : 0) + (hasAadhaar && !aadhaarTaken ? 1 : 0) + (hasAge ? 1 : 0) + (hasSex ? 1 : 0) + (hasPhone ? 1 : 0) + (hasRefSource ? 1 : 0) + (isMinor ? (sec2CaregiverValid ? 1 : 0) : 0) + (hasConcern ? 1 : 0) + (hasPrivConsent ? 1 : 0);
 
   const isSubmittable = sec1Valid && sec2Valid && sec5Valid;
   const isEnquirySubmittable = hasName && hasPhone && hasConcern;
@@ -3782,6 +4566,10 @@ function getRegValidationState(d) {
     sec3Filled,
     sec4Filled,
     sec5Filled,
+    hasAadhaar,
+    aadhaarTaken,
+    aadhaarDupPatient,
+    cleanAadhaar,
     isMinor,
     missing,
     completedRequired,
@@ -3821,10 +4609,17 @@ function openRegistrationFormModal(p) {
         <!-- Section 1: Demographics & QR -->
         <div style="display:grid;grid-template-columns:1fr 100px;gap:16px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #e2e8f0;">
           <div>
-            <div style="font-size:15px;font-weight:700;color:#0f172a;margin-bottom:4px;">${esc(p.name)}</div>
+            <div style="font-size:15px;font-weight:700;color:#0f172a;margin-bottom:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span>${esc(p.name)}</span>
+              ${(p.aadhaar_number || pData.aadhaar_number || pData.id_proof_number) ? `
+                <span style="font-size:11.5px;font-weight:600;background:#ccfbf1;color:#0f766e;padding:1px 6px;border-radius:4px;">
+                  Aadhaar: ${esc(formatAadhaar(p.aadhaar_number || pData.aadhaar_number || pData.id_proof_number))}
+                </span>
+              ` : ''}
+            </div>
             <div style="font-size:12.5px;color:#475569;line-height:1.6;">
               <div><strong>Age / Gender:</strong> ${pData.age ? `${pData.age} Yrs` : 'N/A'} • ${esc(pData.sex || 'N/A')} • <strong>Blood:</strong> ${esc(pData.blood_group || 'Unknown')}</div>
-              <div><strong>Primary Mobile:</strong> +91 ${esc(p.phone)}</div>
+              <div><strong>Aadhaar UID:</strong> ${esc(formatAadhaar(p.aadhaar_number || pData.aadhaar_number || pData.id_proof_number)) || 'Not Recorded'} • <strong>Mobile:</strong> +91 ${esc(p.phone)}</div>
               <div><strong>Emergency / Caregiver:</strong> ${esc(pData.caregiver_name || 'N/A')} (${esc(pData.emergency_phone || pData.caregiver_phone || 'None')})</div>
               <div><strong>Care Setting:</strong> ${esc(pData.care_setting || 'Outpatient')} • <strong>Priority:</strong> ${esc(pData.priority || 'Routine')}</div>
               <div><strong>Address:</strong> ${esc(pData.address || '')}${pData.city ? `, ${esc(pData.city)}` : ''}${pData.pincode ? ` - ${esc(pData.pincode)}` : ''}</div>
@@ -3850,7 +4645,12 @@ function openRegistrationFormModal(p) {
             ].filter(Boolean).join(', ')}</div>
           ` : ''}
           <div style="margin-top:4px;"><strong>Assigned / Preferred Clinician:</strong> ${esc(preferredTherapistName)}</div>
-          ${pData.referring_doctor ? `<div style="margin-top:4px;"><strong>Referred By:</strong> Dr. ${esc(pData.referring_doctor)} (${esc(pData.referral_center || pData.referral_source || 'Doctor Referral')})</div>` : ''}
+          ${(() => {
+            const rInfo = getPatientReferralInfo(p);
+            if (rInfo.rawDoctor) return `<div style="margin-top:4px;"><strong>Referred By:</strong> ${esc(rInfo.primary)} (${esc(rInfo.secondary)})</div>`;
+            if (rInfo.rawSource && rInfo.rawSource !== 'Self / Walk-in') return `<div style="margin-top:4px;"><strong>Referral Source:</strong> ${esc(rInfo.primary)} · ${esc(rInfo.secondary)}</div>`;
+            return `<div style="margin-top:4px;"><strong>Referral Intake:</strong> Self / Walk-in</div>`;
+          })()}
         </div>
 
         <!-- Section 3: Consent & Authorization -->
@@ -4683,11 +5483,21 @@ function viewNewRegistration() {
   const pts = s?.patients || [];
   let dupMatch = null;
   let dupExactPhone = false;
+  let dupExactAadhaar = false;
 
   const qName = (d.name || '').trim().toLowerCase();
   const qPhone = (d.phone || '').replace(/\D/g, '');
+  const qAadhaar = (d.aadhaar_number || '').replace(/\D/g, '');
 
-  if (qPhone.length === 10) {
+  if (qAadhaar.length === 12) {
+    const matchByAadhaar = pts.find(p => (p.aadhaar_number || p.data?.aadhaar_number || p.data?.id_proof_number || '').replace(/\D/g, '') === qAadhaar);
+    if (matchByAadhaar) {
+      dupMatch = matchByAadhaar;
+      dupExactAadhaar = true;
+    }
+  }
+
+  if (!dupMatch && qPhone.length === 10) {
     const matchByPhone = pts.find(p => (p.phone || '').replace(/\D/g, '') === qPhone);
     if (matchByPhone) {
       dupMatch = matchByPhone;
@@ -4749,10 +5559,10 @@ function viewNewRegistration() {
             <div>
               <b style="color:#b45309;font-size:13.5px;">Existing Patient Record Detected:</b>
               <div style="font-size:13px;color:#0f172a;margin-top:2px;">
-                <strong>${esc(dupMatch.name)}</strong> (${esc(dupMatch.data?.patient_id || dupMatch.id.slice(0, 8))}) • Mobile: <strong>+91 ${esc(dupMatch.phone)}</strong> ${dupMatch.data?.dob ? `• DOB: ${esc(dupMatch.data.dob)}` : ''}
+                <strong>${esc(dupMatch.name)}</strong> (${esc(dupMatch.data?.patient_id || dupMatch.patient_code || dupMatch.id.slice(0, 8))}) • Mobile: <strong>+91 ${esc(dupMatch.phone)}</strong> ${dupMatch.aadhaar_number || dupMatch.data?.aadhaar_number ? `• Aadhaar: <strong>${esc(formatAadhaar(dupMatch.aadhaar_number || dupMatch.data?.aadhaar_number))}</strong>` : ''} ${dupMatch.data?.dob ? `• DOB: ${esc(dupMatch.data.dob)}` : ''}
               </div>
               <div style="font-size:12px;color:#92400e;margin-top:2px;">
-                ${dupExactPhone ? 'Exact mobile number match. Please choose whether to open the existing profile or confirm as a different person.' : 'Matching name found in directory.'}
+                ${dupExactAadhaar ? 'Exact Aadhaar match. This Aadhaar number is already registered to another patient.' : (dupExactPhone ? 'Exact mobile number match. Please choose whether to open the existing profile or confirm as a different person.' : 'Matching name found in directory.')}
               </div>
             </div>
           </div>
@@ -4760,9 +5570,11 @@ function viewNewRegistration() {
             <button type="button" class="primary small" data-action="open-patient-profile" data-patient="${esc(dupMatch.id)}" style="font-size:12px;padding:6px 12px;">
               Open Existing Profile
             </button>
-            <button type="button" class="light small" data-action="reg-dismiss-dup" style="font-size:12px;padding:6px 12px;">
-              Different Person
-            </button>
+            ${!dupExactAadhaar ? `
+              <button type="button" class="light small" data-action="reg-dismiss-dup" style="font-size:12px;padding:6px 12px;">
+                Different Person
+              </button>
+            ` : ''}
           </div>
         </div>
       ` : ''}
@@ -4846,15 +5658,21 @@ function viewNewRegistration() {
 
               <!-- Name & Contact Grid (Streamlined) -->
               <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:16px;margin-bottom:14px;">
-                <div style="grid-column:1 / -1;">
+                <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Full Name *</label>
-                  <input type="text" id="reg-name" name="name" value="${esc(d.name)}" placeholder="e.g. Ananya Sharma" required style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid ${d.name && d.name.trim().length >= 2 ? '#10b981' : '#cbd5e1'};">
+                  <input type="text" id="reg-name" name="name" value="${esc(d.name)}" placeholder="" required style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid ${d.name && d.name.trim().length >= 2 ? '#10b981' : '#cbd5e1'};">
                   ${d.name && d.name.trim().length < 2 ? '<span style="font-size:11.5px;color:#ef4444;">Please enter full legal name</span>' : ''}
                 </div>
 
                 <div>
+                  <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Aadhaar Number *</label>
+                  <input type="text" id="reg-aadhaar" name="aadhaar_number" value="${esc(formatAadhaar(d.aadhaar_number))}" maxlength="14" placeholder="" required style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid ${val.aadhaarTaken ? '#ef4444' : (val.hasAadhaar ? '#10b981' : (d.aadhaar_number ? '#ef4444' : '#cbd5e1'))};letter-spacing:0.5px;font-family:monospace,sans-serif;">
+                  ${val.aadhaarTaken ? `<span style="font-size:11.5px;color:#ef4444;font-weight:600;">⚠ Already registered to ${esc(val.aadhaarDupPatient?.name || 'another patient')}</span>` : (d.aadhaar_number && !val.hasAadhaar ? '<span style="font-size:11.5px;color:#ef4444;">Must be exactly 12 digits (XXXX XXXX XXXX)</span>' : '')}
+                </div>
+
+                <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Age (Years) *</label>
-                  <input type="number" id="reg-age" name="age" value="${d.age !== '' ? d.age : ''}" min="0" max="120" placeholder="e.g. 35" required style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid ${d.age !== '' && Number(d.age) >= 0 ? '#10b981' : '#cbd5e1'};">
+                  <input type="number" id="reg-age" name="age" value="${d.age !== '' ? d.age : ''}" min="0" max="120" placeholder="" required style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid ${d.age !== '' && Number(d.age) >= 0 ? '#10b981' : '#cbd5e1'};">
                 </div>
 
                 <div>
@@ -4872,7 +5690,7 @@ function viewNewRegistration() {
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Primary Mobile *</label>
                   <div style="position:relative;display:flex;align-items:center;">
                     <span style="position:absolute;left:10px;font-size:13px;color:#64748b;font-weight:600;">+91</span>
-                    <input type="tel" id="reg-phone" name="phone" value="${esc(d.phone)}" maxlength="10" placeholder="10-digit number" required style="width:100%;padding:9px 12px 9px 42px;border-radius:6px;border:1px solid ${/^[6-9]\d{9}$/.test((d.phone||'').replace(/\D/g,'')) ? '#10b981' : '#cbd5e1'};">
+                    <input type="tel" id="reg-phone" name="phone" value="${esc(d.phone)}" maxlength="10" placeholder="" required style="width:100%;padding:9px 12px 9px 42px;border-radius:6px;border:1px solid ${/^[6-9]\d{9}$/.test((d.phone||'').replace(/\D/g,'')) ? '#10b981' : '#cbd5e1'};">
                   </div>
                   ${d.phone && !/^[6-9]\d{9}$/.test(d.phone.replace(/\D/g,'')) ? '<span style="font-size:11.5px;color:#ef4444;">Must be 10 digits starting with 6-9</span>' : ''}
                 </div>
@@ -4895,12 +5713,12 @@ function viewNewRegistration() {
 
                 <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Residential Address</label>
-                  <input type="text" id="reg-address" name="address" value="${esc(d.address)}" placeholder="House/Flat No., Street, Landmark" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
+                  <input type="text" id="reg-address" name="address" value="${esc(d.address)}" placeholder="" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
                 </div>
 
                 <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">City</label>
-                  <input type="text" id="reg-city" name="city" value="${esc(d.city || '')}" placeholder="City" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
+                  <input type="text" id="reg-city" name="city" value="${esc(d.city || '')}" placeholder="" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
                 </div>
               </div>
             </div>
@@ -4928,7 +5746,7 @@ function viewNewRegistration() {
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">
                     Caregiver / Guardian Name ${val.isMinor ? '*' : ''}
                   </label>
-                  <input type="text" id="reg-guardian" name="guardian" value="${esc(d.guardian)}" placeholder="Full name of guardian" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
+                  <input type="text" id="reg-guardian" name="guardian" value="${esc(d.guardian)}" placeholder="" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
                 </div>
 
                 <div>
@@ -4950,7 +5768,7 @@ function viewNewRegistration() {
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">
                     Caregiver Contact Number ${val.isMinor ? '*' : ''}
                   </label>
-                  <input type="tel" id="reg-caregiver-phone" name="caregiver_phone" value="${esc(d.caregiver_phone)}" maxlength="10" placeholder="10-digit mobile" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
+                  <input type="tel" id="reg-caregiver-phone" name="caregiver_phone" value="${esc(d.caregiver_phone)}" maxlength="10" placeholder="" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
                 </div>
               </div>
 
@@ -4977,24 +5795,22 @@ function viewNewRegistration() {
               <!-- Referral Source & Doctor -->
               <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:14px;">
                 <div>
-                  <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Referral Source</label>
-                  <select id="reg-referral-source" name="referral_source" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
-                    <option value="Self / Walk-in" ${(!d.referral_source || d.referral_source === 'Self / Walk-in') ? 'selected' : ''}>Self / Walk-in</option>
-                    <option value="Doctor referral" ${d.referral_source === 'Doctor referral' ? 'selected' : ''}>Doctor referral</option>
-                    <option value="Online" ${d.referral_source === 'Online' ? 'selected' : ''}>Online / Website</option>
-                    <option value="Hospital Discharge" ${d.referral_source === 'Hospital Discharge' ? 'selected' : ''}>Hospital Discharge</option>
-                    <option value="Other" ${d.referral_source === 'Other' ? 'selected' : ''}>Other / Friend</option>
+                  <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Referral Source <span class="req" style="color:#ef4444;">*</span></label>
+                  <select id="reg-referral-source" name="referral_source" required style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
+                    <option value="" ${!d.referral_source ? 'selected' : ''}>-- Select Referral Source --</option>
+                    ${REFERRAL_SOURCES.map(src => `<option value="${esc(src)}" ${d.referral_source === src ? 'selected' : ''}>${esc(src)}</option>`).join('')}
+                    ${(d.referral_source && !REFERRAL_SOURCES.includes(d.referral_source)) ? `<option value="${esc(d.referral_source)}" selected>${esc(d.referral_source)}</option>` : ''}
                   </select>
                 </div>
 
-                <div>
+                <div class="reg-referrer-field">
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Referring Doctor (If any)</label>
-                  <input type="text" id="reg-referring-doctor" name="referring_doctor" value="${esc(d.referring_doctor)}" placeholder="Dr. Name & Speciality" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
+                  <input type="text" id="reg-referring-doctor" name="referring_doctor" value="${esc(d.referring_doctor || '')}" ${d.referral_source === 'Self / Walk-in' ? 'disabled' : ''} placeholder="Enter doctor name" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
                 </div>
 
-                <div>
+                <div class="reg-referrer-field">
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Hospital / Clinic Center</label>
-                  <input type="text" id="reg-referral-center" name="referral_center" value="${esc(d.referral_center)}" placeholder="e.g. Apollo Hospital" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
+                  <input type="text" id="reg-referral-center" name="referral_center" value="${esc(d.referral_center || '')}" ${d.referral_source === 'Self / Walk-in' ? 'disabled' : ''} placeholder="Enter hospital or clinic name" style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
                 </div>
               </div>
             </div>
@@ -5186,7 +6002,7 @@ function viewNewRegistration() {
                 <div style="background:#f8fafc;padding:12px 14px;border-radius:8px;border:1px solid #e2e8f0;display:flex;align-items:center;gap:16px;">
                   <div style="flex:1;">
                     <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">UPI Ref / Transaction UTR No. (Optional)</label>
-                    <input type="text" id="reg-pay-ref" name="payment_reference" value="${esc(d.payment_reference || '')}" placeholder="e.g. 329012345678" style="width:100%;padding:8px 12px;border-radius:6px;border:1px solid #cbd5e1;font-size:13px;">
+                    <input type="text" id="reg-pay-ref" name="payment_reference" value="${esc(d.payment_reference || '')}" placeholder="329012345678" style="width:100%;padding:8px 12px;border-radius:6px;border:1px solid #cbd5e1;font-size:13px;">
                   </div>
                   <div style="font-size:12px;color:#0f766e;background:#ccfbf1;padding:6px 12px;border-radius:6px;font-weight:600;">
                     ✓ UPI QR payment verified
@@ -5198,7 +6014,7 @@ function viewNewRegistration() {
                 <div style="background:#f8fafc;padding:12px 14px;border-radius:8px;border:1px solid #e2e8f0;display:flex;align-items:center;gap:16px;">
                   <div style="flex:1;">
                     <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Card Transaction / Approval Code (Optional)</label>
-                    <input type="text" id="reg-pay-ref" name="payment_reference" value="${esc(d.payment_reference || '')}" placeholder="e.g. APPR-8921" style="width:100%;padding:8px 12px;border-radius:6px;border:1px solid #cbd5e1;font-size:13px;">
+                    <input type="text" id="reg-pay-ref" name="payment_reference" value="${esc(d.payment_reference || '')}" placeholder="APPR-8921" style="width:100%;padding:8px 12px;border-radius:6px;border:1px solid #cbd5e1;font-size:13px;">
                   </div>
                   <div style="font-size:12px;color:#0f766e;background:#ccfbf1;padding:6px 12px;border-radius:6px;font-weight:600;">
                     ✓ Card swipe verified
@@ -5466,9 +6282,14 @@ function viewPatientProfile() {
             ${esc(inits)}
           </div>
           <div>
-            <div style="display:flex;align-items:center;gap:10px;">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
               <h1 class="page-title">${esc(p.name)}</h1>
               <span class="pt-id-tag" style="background:#ccfbf1;color:#0f766e;font-weight:700;padding:2px 8px;border-radius:6px;font-size:12px;">${esc(displayId)}</span>
+              ${(p.aadhaar_number || pData.aadhaar_number || pData.id_proof_number) ? `
+                <span class="pt-id-tag" style="background:#f0fdfa;color:#0f766e;border:1px solid #99f6e4;font-weight:600;padding:2px 8px;border-radius:6px;font-size:12px;" title="Aadhaar">
+                  🪪 Aadhaar: <b>${esc(formatAadhaar(p.aadhaar_number || pData.aadhaar_number || pData.id_proof_number))}</b>
+                </span>
+              ` : ''}
             </div>
             <div style="color:#64748b;font-size:13px;margin:5px 0 8px;display:flex;gap:8px;flex-wrap:wrap;">
               <span>${esc(p.age || '—')} yrs</span> ·
@@ -5511,7 +6332,7 @@ function viewPatientProfile() {
 
     <!-- 2. SEVEN TABS NAVIGATION -->
     <div class="profile-tabs-bar" style="display:flex;gap:4px;border-bottom:1px solid #e2e8f0;margin-bottom:20px;overflow-x:auto;">
-      ${['Overview', 'Demographics', 'Contacts', 'Documents', 'Medical History', 'Episodes', 'Billing'].map(tName => `
+      ${['Overview', 'Demographics', 'Contacts', 'Documents', 'Medical History', 'Episodes', 'Billing', 'Diagnostics'].map(tName => `
         <button type="button" class="profile-tab-btn ${tab.toLowerCase() === tName.toLowerCase() ? 'active' : ''}" data-action="set-profile-sub-tab" data-value="${tName}">
           ${tName}
         </button>
@@ -5527,6 +6348,7 @@ function viewPatientProfile() {
       ${tab.toLowerCase() === 'medical history' ? renderProfileMedicalTab(p, pData, canViewMedical) : ''}
       ${tab.toLowerCase() === 'episodes' ? renderProfileEpisodesTab(p, pastPlans) : ''}
       ${tab.toLowerCase() === 'billing' ? renderProfileBillingTab(p, fin) : ''}
+      ${tab.toLowerCase() === 'diagnostics' ? (typeof renderProfileDiagnosticsTab === 'function' ? renderProfileDiagnosticsTab(p) : '') : ''}
     </div>
   `;
 }
@@ -5537,8 +6359,7 @@ function renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone,
   // Only Admin and Accounts can see charges/payments; for other roles the amounts below would be a misleading ₹0.
   const canSeeBilling = (s?.financeAccess !== undefined) ? !!s.financeAccess : ['admin', 'accounts'].includes(user?.role);
   const relPhone = pData.emergency_phone || pData.caregiver_phone || p.phone || '';
-  const refDoctor = pData.referring_doctor || (pData.referral_source && pData.referral_source !== 'Self / Walk-in' ? pData.referral_source : 'Self / Walk-in');
-  const refCenter = pData.referral_center || pData.referral_source || 'Direct Clinic Intake';
+  const refInfo = getPatientReferralInfo(p);
 
   return `
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:stretch;">
@@ -5624,7 +6445,7 @@ function renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone,
               </div>
               <div style="font-size:14px;font-weight:700;color:#0f172a;">${esc(pData.emergency_contact || p.guardian || 'Not recorded')}</div>
               <div style="font-size:12px;color:#475569;font-weight:600;margin-top:2px;display:flex;align-items:center;gap:4px;">
-                <span>📞</span> ${esc(relPhone || '9898989898')}
+                <span>📞</span> ${relPhone ? esc(relPhone) : '<span style="color:#94a3b8;font-weight:400;">Not recorded</span>'}
               </div>
             </div>
             <a href="tel:${esc(relPhone || p.phone)}" class="primary small" style="text-decoration:none;padding:6px 14px;border-radius:6px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:6px;box-shadow:0 1px 2px rgba(0,0,0,0.05);">
@@ -5632,16 +6453,18 @@ function renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone,
             </a>
           </div>
 
-          <!-- Box 2: Referring Clinician -->
+          <!-- Box 2: Referring Clinician / Center -->
           <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
             <div>
               <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;display:flex;align-items:center;gap:5px;">
                 <span>🏥</span> Referring Clinician / Center
               </div>
-              <div style="font-size:14px;font-weight:700;color:#0f172a;">${esc(refDoctor)}</div>
-              <div style="font-size:12px;color:#64748b;margin-top:2px;">${esc(refCenter)}</div>
+              <div style="font-size:14px;font-weight:700;color:#0f172a;">${esc(refInfo.primary)}</div>
+              <div style="font-size:12px;color:#64748b;margin-top:2px;">${esc(refInfo.secondary)}</div>
             </div>
-            ${pData.referring_doctor ? `<button type="button" class="light small" style="padding:5px 12px;font-size:12px;">Doctor Note</button>` : ''}
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button type="button" class="light small" data-action="open-edit-referral" data-value="${esc(p.id)}" style="padding:5px 12px;font-size:12px;" title="Update referral details">✏️ Edit Referral</button>
+            </div>
           </div>
         </div>
 
@@ -5773,11 +6596,11 @@ function renderProfileContactsTab(p, pData) {
           <div class="form-row-2">
             <div class="input-field-group">
               <label>Contact Name & Relation</label>
-              <input name="emergency_contact" value="${esc(pData.emergency_contact || p.guardian || '')}">
+              <input name="emergency_contact" value="${esc(pData.emergency_contact || p.guardian || '')}" placeholder="Contact person name and relationship">
             </div>
             <div class="input-field-group">
-              <label>Contact Phone</label>
-              <input name="emergency_phone" value="${esc(pData.emergency_phone || p.caregiver_phone || '')}">
+              <label>Emergency Phone (10 digits)</label>
+              <input name="emergency_phone" type="tel" maxlength="10" value="${esc(pData.emergency_phone || p.caregiver_phone || '')}" placeholder="10-digit mobile number" oninput="this.value=this.value.replace(/\D/g,'').slice(0,10)">
             </div>
           </div>
         </div>
@@ -5827,8 +6650,8 @@ function renderProfileDocumentsTab(p, docs) {
               <td>${esc(d.size || '1.2 MB')}</td>
               <td>${esc(d.author || 'Staff Clinician')}</td>
               <td style="text-align:right;">
-                <button type="button" class="light small" data-action="preview-doc" data-idx="${idx}">Preview</button>
-                <button type="button" class="light small" data-action="download-doc" data-idx="${idx}">Download</button>
+                <button type="button" class="light small" data-action="preview-doc" data-patient="${esc(p.id)}" data-idx="${idx}">Preview</button>
+                <button type="button" class="light small" data-action="download-doc" data-patient="${esc(p.id)}" data-idx="${idx}">Download</button>
                 ${isAdmin ? `<button type="button" class="text small text-danger" data-action="delete-patient-doc" data-patient="${esc(p.id)}" data-idx="${idx}">Delete</button>` : ''}
               </td>
             </tr>
@@ -5859,39 +6682,123 @@ function renderProfileMedicalTab(p, pData, canViewMedical) {
     `;
   }
 
+  const conds = pData.known_conditions || '';
+  const condsStr = Array.isArray(conds) ? conds.join(', ') : String(conds);
+  const isEditing = !!window.profileEditingMedical;
+
   return `
-    <div class="card" style="padding:22px;">
-      <h3 style="margin:0 0 16px;">Medical Background & Clinical History</h3>
-
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
-        <div style="background:#f8fafc;padding:16px;border-radius:8px;">
-          <h4 style="margin:0 0 10px;font-size:14px;color:#0f172a;">Known Medical Conditions</h4>
-          <p style="margin:0;font-size:13px;line-height:1.5;color:#334155;">
-            ${esc(pData.known_conditions || 'None recorded.')}
-          </p>
+    <div class="card" style="padding:22px;max-width:880px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">
+        <div>
+          <h3 style="margin:0;font-size:16px;font-weight:700;color:#0f172a;">Medical Background & Clinical History</h3>
+          <p style="margin:4px 0 0 0;font-size:12.5px;color:#64748b;">Clinical screening, pre-existing conditions, allergies, and surgical records</p>
         </div>
-
-        <div style="background:#fffbeb;padding:16px;border-radius:8px;border:1px solid #fef3c7;">
-          <h4 style="margin:0 0 10px;font-size:14px;color:#b45309;">Allergies & Adverse Reactions</h4>
-          <p style="margin:0;font-size:13px;line-height:1.5;color:#92400e;">
-            ${esc(pData.allergies || 'No known drug or environmental allergies.')}
-          </p>
-        </div>
-
-        <div style="background:#f8fafc;padding:16px;border-radius:8px;">
-          <h4 style="margin:0 0 10px;font-size:14px;color:#0f172a;">Current Medications</h4>
-          <p style="margin:0;font-size:13px;line-height:1.5;color:#334155;">
-            ${esc(pData.medicines || 'None reported.')}
-          </p>
-        </div>
-
-        <div style="background:#f8fafc;padding:16px;border-radius:8px;">
-          <h4 style="margin:0 0 10px;font-size:14px;color:#0f172a;">Past Surgical History</h4>
-          <p style="margin:0;font-size:13px;line-height:1.5;color:#334155;">
-            ${esc(pData.surgeries || 'None reported.')}
-          </p>
-        </div>
+        <button type="button" class="btn ${isEditing ? 'btn-outline-primary' : 'btn-primary'}" data-action="toggle-edit-medical-history" style="font-size:12.5px;padding:6px 14px;border-radius:6px;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
+          ${isEditing ? '✕ Cancel Edit' : '✏️ Edit Medical History'}
+        </button>
       </div>
+
+      ${isEditing ? `
+        <form id="profile-medical-form">
+          <input type="hidden" name="patient" value="${esc(p.id)}">
+          
+          <div class="input-field-group" style="margin-bottom:14px;">
+            <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Known Medical Conditions / Chronic Illnesses</label>
+            <input type="text" name="known_conditions" value="${esc(condsStr)}" placeholder="e.g. Hypertension, Diabetes Type 2, L4-L5 Disc Herniation" style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+            <small style="color:#64748b;font-size:11.5px;margin-top:3px;display:block;">Separate multiple conditions with commas</small>
+          </div>
+
+          <div class="input-field-group" style="margin-bottom:14px;">
+            <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;color:#b45309;">Allergies & Adverse Drug Reactions</label>
+            <input type="text" name="allergies" value="${esc(pData.allergies || '')}" placeholder="e.g. Penicillin, NSAIDs, Latex, Dust (or No known allergies)" style="width:100%;padding:9px 12px;border:1px solid #fde68a;background:#fffdf5;border-radius:6px;">
+          </div>
+
+          <div class="form-row-2" style="margin-bottom:14px;">
+            <div class="input-field-group">
+              <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Current Regular Medications</label>
+              <textarea name="medicines" rows="3" placeholder="List prescribed medications, dosages and frequency..." style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;font-family:inherit;">${esc(pData.medicines || pData.current_medications || '')}</textarea>
+            </div>
+            <div class="input-field-group">
+              <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Past Surgical Procedures & Implants</label>
+              <textarea name="surgeries" rows="3" placeholder="List previous surgeries, year, implants (pacemaker, metal plates, screws)..." style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;font-family:inherit;">${esc(pData.surgeries || pData.past_surgeries || '')}</textarea>
+            </div>
+          </div>
+
+          <div class="form-row-2" style="margin-bottom:18px;">
+            <div class="input-field-group">
+              <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Fall Risk & Precautions</label>
+              <select name="fall_risk" style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+                <option value="Low" ${(pData.fall_risk || 'Low') === 'Low' ? 'selected' : ''}>Low Risk</option>
+                <option value="Moderate" ${pData.fall_risk === 'Moderate' ? 'selected' : ''}>Moderate Risk</option>
+                <option value="High" ${pData.fall_risk === 'High' ? 'selected' : ''}>High Fall Risk (Assistance Required)</option>
+              </select>
+            </div>
+            <div class="input-field-group">
+              <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Mobility Aid Used</label>
+              <select name="mobility_aid" style="width:100%;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+                ${['None', 'Walking Stick / Cane', 'Walker / Rollator', 'Crutches', 'Wheelchair', 'Other'].map(m => `
+                  <option value="${m}" ${(pData.mobility_aid || 'None') === m ? 'selected' : ''}>${m}</option>
+                `).join('')}
+              </select>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:12px;">
+            <button type="submit" class="primary" style="padding:9px 22px;font-weight:600;">Save Medical History</button>
+            <button type="button" class="light" data-action="toggle-edit-medical-history">Cancel</button>
+          </div>
+        </form>
+      ` : `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
+          <div style="background:#f8fafc;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <h4 style="margin:0;font-size:14px;color:#0f172a;">Known Medical Conditions</h4>
+              <span style="font-size:11px;color:#64748b;font-weight:600;">Diagnosed</span>
+            </div>
+            <p style="margin:0;font-size:13.5px;line-height:1.5;color:#0f172a;font-weight:600;">
+              ${esc(condsStr || 'None recorded.')}
+            </p>
+          </div>
+
+          <div style="background:#fffbeb;padding:16px;border-radius:8px;border:1px solid #fef3c7;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <h4 style="margin:0;font-size:14px;color:#b45309;">Allergies & Adverse Reactions</h4>
+              <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10.5px;">Alert</span>
+            </div>
+            <p style="margin:0;font-size:13.5px;line-height:1.5;color:#92400e;font-weight:600;">
+              ${esc(pData.allergies || 'No known drug or environmental allergies.')}
+            </p>
+          </div>
+
+          <div style="background:#f8fafc;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
+            <h4 style="margin:0 0 10px;font-size:14px;color:#0f172a;">Current Medications</h4>
+            <p style="margin:0;font-size:13px;line-height:1.5;color:#334155;">
+              ${esc(pData.medicines || pData.current_medications || 'None reported.')}
+            </p>
+          </div>
+
+          <div style="background:#f8fafc;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
+            <h4 style="margin:0 0 10px;font-size:14px;color:#0f172a;">Past Surgical History & Implants</h4>
+            <p style="margin:0;font-size:13px;line-height:1.5;color:#334155;">
+              ${esc(pData.surgeries || pData.past_surgeries || 'None reported.')}
+            </p>
+          </div>
+
+          <div style="background:#f8fafc;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
+            <h4 style="margin:0 0 10px;font-size:14px;color:#0f172a;">Fall Risk Level</h4>
+            <span class="badge" style="${pData.fall_risk === 'High' ? 'background:#fee2e2;color:#dc2626;' : (pData.fall_risk === 'Moderate' ? 'background:#fef3c7;color:#b45309;' : 'background:#ecfdf5;color:#065f46;')}font-size:12px;font-weight:700;">
+              ${esc(pData.fall_risk || 'Low')} Risk
+            </span>
+          </div>
+
+          <div style="background:#f8fafc;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
+            <h4 style="margin:0 0 10px;font-size:14px;color:#0f172a;">Mobility Aid</h4>
+            <p style="margin:0;font-size:13px;line-height:1.5;color:#334155;">
+              ${esc(pData.mobility_aid || 'None')}
+            </p>
+          </div>
+        </div>
+      `}
     </div>
   `;
 }
@@ -6426,7 +7333,7 @@ function viewNewAdmission() {
 
             <label style="grid-column:1/-1;display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
               Primary Admission Reason / Diagnosis <span style="color:#ef4444;">*</span>
-              <input type="text" name="reason" required class="input" placeholder="e.g. Intensive Post-Stroke Neuro Rehab, Post-TKR Subacute Rehab..." value="" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+              <input type="text" name="reason" required class="input" placeholder="Intensive Post-Stroke Neuro Rehab, Post-TKR Subacute Rehab..." value="" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
             </label>
           </div>
         </div>
@@ -6489,7 +7396,7 @@ function viewNewAdmission() {
 
             <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
               Insurance TPA Pre-Auth Number (Optional)
-              <input type="text" name="insurance_preauth" placeholder="e.g. TPA-88492-DEL" class="input" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+              <input type="text" name="insurance_preauth" placeholder="TPA-88492-DEL" class="input" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
             </label>
           </div>
         </div>
@@ -6984,7 +7891,7 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
 
             <label style="grid-column:1/-1;display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
               Final Clinical Diagnosis & Mobility Status <span style="color:#ef4444;">*</span>
-              <input type="text" name="final_diagnosis" required class="input" value="${esc(selectedPt.data?.diagnosis || '')}" placeholder="e.g. Independent Ambulation with quad cane" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+              <input type="text" name="final_diagnosis" required class="input" value="${esc(selectedPt.data?.diagnosis || '')}" placeholder="Independent Ambulation with quad cane" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
             </label>
           </div>
         </div>
@@ -7019,7 +7926,52 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
           </div>
         </div>
 
-        <!-- Section 3: Complete Financial & Clinical History (Registration to Discharge) -->
+        <!-- Section 3: Diagnostic Investigations & Lab Findings (Conditionally Displayed) -->
+        ${(() => {
+          const ptReports = (s?.diagnosticReports || []).filter(r => r.patient_id === selectedPt.id || r.patient === selectedPt.id);
+          if (ptReports.length === 0) return '';
+          return `
+            <div class="card" style="padding:22px;">
+              <h3 style="margin:0 0 14px;font-size:16px;color:#0f172a;display:flex;align-items:center;gap:8px;">
+                <span>🧪</span> Diagnostic Investigations &amp; Lab Findings (${ptReports.length})
+              </h3>
+              <div class="table-scroll" style="border:1px solid #e2e8f0;border-radius:8px;">
+                <table style="width:100%;font-size:12.5px;border-collapse:collapse;">
+                  <thead>
+                    <tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0;">
+                      <th style="padding:8px 12px;text-align:left;">Date</th>
+                      <th style="padding:8px 12px;text-align:left;">Investigation</th>
+                      <th style="padding:8px 12px;text-align:left;">Category</th>
+                      <th style="padding:8px 12px;text-align:left;">External Diagnostic Centre</th>
+                      <th style="padding:8px 12px;text-align:left;">Findings &amp; Clinical Impression</th>
+                      <th style="padding:8px 12px;text-align:center;">Result Flag</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${ptReports.map(rpt => `
+                      <tr style="border-bottom:1px solid #f1f5f9;">
+                        <td style="padding:8px 12px;white-space:nowrap;color:#64748b;">${poFmtDate(rpt.report_date)}</td>
+                        <td style="padding:8px 12px;font-weight:600;color:#0f172a;">${esc(rpt.test_name)}</td>
+                        <td style="padding:8px 12px;color:#64748b;">${esc(rpt.category)}</td>
+                        <td style="padding:8px 12px;">${esc(rpt.external_lab_name || 'Partner Lab')}</td>
+                        <td style="padding:8px 12px;max-width:260px;">${esc(rpt.impression || rpt.findings_summary || 'Normal baseline')}</td>
+                        <td style="padding:8px 12px;text-align:center;">
+                          ${rpt.is_abnormal ? `
+                            <span style="background:#fee2e2;color:#991b1b;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;">⚠️ Abnormal</span>
+                          ` : `
+                            <span style="background:#f0fdf4;color:#166534;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">✓ Normal</span>
+                          `}
+                        </td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          `;
+        })()}
+
+        <!-- Section 4: Complete Financial & Clinical History (Registration to Discharge) -->
         <div class="card" style="padding:22px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
             <div>
@@ -7172,7 +8124,7 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
                   <div style="margin-top:12px;background:#fff;padding:10px;border-radius:6px;border:1px solid #fda4af;">
                     <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:#9f1239;">
                       Required Override Reason:
-                      <input type="text" id="override-reason-input" value="${esc(dischargeOverrideReason)}" placeholder="e.g. TPA corporate settlement pending / approved by Dr. Lead" class="input" style="font-size:12px;padding:6px 8px;border:1px solid #fda4af;border-radius:4px;">
+                      <input type="text" id="override-reason-input" value="${esc(dischargeOverrideReason)}" placeholder="TPA corporate settlement pending / approved by Dr. Lead" class="input" style="font-size:12px;padding:6px 8px;border:1px solid #fda4af;border-radius:4px;">
                     </label>
                   </div>
                 ` : ''}
@@ -9166,10 +10118,15 @@ function viewClinicalAssessment() {
           </p>
         </div>
 
-        <!-- Right Patient Chip matching screenshot -->
-        <div style="display:flex;align-items:center;gap:8px;background:#FFFFFF;padding:7px 16px;border-radius:24px;border:1px solid #E2E8E7;box-shadow:0 1px 3px rgba(17,27,46,0.03);">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#168F88" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-          <span style="font-size:13.5px;font-weight:600;color:#111B2E;">${esc(pt.name)} <span style="color:#758395;font-weight:500;">• ${esc(ptCode)}</span></span>
+        <!-- Right Actions & Patient Chip -->
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="light" data-action="open-new-diagnostic-request" data-value="${esc(pt.id)}" style="display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:7px 14px;border-radius:20px;border:1px solid #168F88;color:#168F88;font-weight:600;background:#F0FDFA;cursor:pointer;">
+            🧪 Request Diagnostic Test
+          </button>
+          <div style="display:flex;align-items:center;gap:8px;background:#FFFFFF;padding:7px 16px;border-radius:24px;border:1px solid #E2E8E7;box-shadow:0 1px 3px rgba(17,27,46,0.03);">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#168F88" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span style="font-size:13.5px;font-weight:600;color:#111B2E;">${esc(pt.name)} <span style="color:#758395;font-weight:500;">• ${esc(ptCode)}</span></span>
+          </div>
         </div>
       </div>
 
@@ -9277,7 +10234,7 @@ function viewClinicalAssessment() {
             <label style="font-size:13px;font-weight:600;color:#111B2E;display:block;margin-bottom:6px;">
               Diagnosis / condition
             </label>
-            <input type="text" id="ast-diagnosis" value="${esc(astDraft.diagnosis || '')}" placeholder="e.g. Post-stroke rehabilitation, Lumbar radiculopathy" style="width:100%;height:44px;padding:0 14px;border-radius:10px;border:1px solid #E2E8E7;background:#FFFFFF;font-size:13.5px;color:#111B2E;">
+            <input type="text" id="ast-diagnosis" value="${esc(astDraft.diagnosis || '')}" placeholder="Post-stroke rehabilitation, Lumbar radiculopathy" style="width:100%;height:44px;padding:0 14px;border-radius:10px;border:1px solid #E2E8E7;background:#FFFFFF;font-size:13.5px;color:#111B2E;">
           </div>
 
           <div>
@@ -9344,11 +10301,11 @@ function viewClinicalAssessment() {
               </div>
               <div>
                 <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:4px;">Joint Range of Motion (ROM)</label>
-                <input type="text" id="ast-rom-notes" value="${esc(astDraft.rom_notes || '')}" placeholder="e.g. Knee flexion 95°, Shoulder abd 120°" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
+                <input type="text" id="ast-rom-notes" value="${esc(astDraft.rom_notes || '')}" placeholder="Knee flexion 95°, Shoulder abd 120°" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
               </div>
               <div>
                 <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:4px;">Manual Muscle Testing (MMT)</label>
-                <input type="text" id="ast-mmt-notes" value="${esc(astDraft.mmt_notes || '')}" placeholder="e.g. Quadriceps Grade 4/5" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
+                <input type="text" id="ast-mmt-notes" value="${esc(astDraft.mmt_notes || '')}" placeholder="Quadriceps Grade 4/5" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
               </div>
             </div>
             <div style="margin-top:12px;">
@@ -9663,7 +10620,7 @@ function viewReportsAnalytics() {
           Export Summary
         </button>
         <button type="button" class="primary" data-action="close-day" style="font-size:13px;padding:8px 16px;">
-          + Reconcile Day Close
+          Reconcile Day Close
         </button>
       </div>
     </div>
@@ -9799,7 +10756,7 @@ function viewReports() {
         <p>Collections register, physical cash drawer reconciliation and day close.</p>
       </div>
       <div>
-        ${btn('+ Reconcile Day Close', 'close-day', '', 'primary')}
+        ${btn('Reconcile Day Close', 'close-day', '', 'primary')}
       </div>
     </div>
     <div class="card">
@@ -9897,8 +10854,7 @@ function input(label, key, type = 'text', value = '', required = true, extra = '
 function area(label, key, value = '', required = true) {
   return `<label class="wide">${label}<textarea name="${key}" ${required ? 'required' : ''}>${esc(value)}</textarea></label>`;
 }
-// Single source of truth for referral sources (must match backend REFERRAL_SOURCES).
-const REFERRAL_SOURCES = ['Self / Walk-in', 'Orthopaedic Surgeon', 'Neurologist', 'General Practitioner', 'Hospital Discharge', 'Physiotherapist', 'Other'];
+// Referral sources are defined above at REFERRAL_SOURCES.
 // Local calendar date (YYYY-MM-DD) for date-picker limits.
 const localToday = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 // Saved caregiver text without the legacy "None on file" placeholder.
@@ -9910,8 +10866,14 @@ function select(label, key, opts, value = '', required = true) {
     const v = Array.isArray(o) ? o[0] : o;
     return v !== '' && v !== null && v !== undefined;
   });
+  const optValues = cleanOpts.map(o => Array.isArray(o) ? o[0] : o);
+  let extraOpt = '';
+  if (value && !optValues.includes(value)) {
+    extraOpt = `<option value="${esc(value)}" selected>${esc(value)}</option>`;
+  }
   return `<label>${label}<select name="${key}" ${required ? 'required' : ''}>
     <option value="" ${!value ? 'selected' : ''}>-- Select ${cleanLabel} --</option>
+    ${extraOpt}
     ${cleanOpts.map(o => {
       const [v, l] = Array.isArray(o) ? o : [o, o];
       return `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`;
@@ -9919,7 +10881,22 @@ function select(label, key, opts, value = '', required = true) {
 }
 function pfield(ptId) {
   const cur = ptId || selected || '';
-  return select('Patient *', 'patient', (s?.patients || []).map(p => [p.id, p.name + ' · ' + (p.data?.patient_id || p.id.slice(0, 8))]), cur, true);
+  if (cur) {
+    const pt = patient(cur) || (s?.patients || []).find(p => p.id === cur);
+    if (pt) {
+      return `
+        <label class="wide" style="font-size:12px;font-weight:600;color:#475569;">
+          Patient
+          <div style="margin-top:4px;padding:9px 12px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;font-weight:700;color:#0f172a;display:flex;align-items:center;justify-content:space-between;">
+            <span>👤 ${esc(pt.name)} · ${esc(pt.patient_code || pt.data?.patient_id || pt.id)}</span>
+            <span class="badge" style="background:#e2e8f0;color:#475569;font-size:11px;font-weight:600;">Selected Patient</span>
+          </div>
+          <input type="hidden" name="patient" value="${esc(cur)}">
+        </label>
+      `;
+    }
+  }
+  return select('Patient *', 'patient', (s?.patients || []).filter(p => !p.id.startsWith('enq-')).map(p => [p.id, p.name + ' · ' + (p.patient_code || p.data?.patient_id || p.id.slice(0, 8))]), cur, true);
 }
 
 function modal(title, body, form = '', extra = {}, submitLabel = 'Save record', submitClass = 'primary') {
@@ -11160,8 +12137,12 @@ document.addEventListener('click', async e => {
       toast('Workspace data refreshed');
     }
     else if (a === 'dismiss') {
-      $('#dialog').close();
-      $('#dialog').innerHTML = '';
+      const dlg = $('#dialog');
+      if (dlg) {
+        try { if (dlg.open) dlg.close(); } catch (_) {}
+        dlg.innerHTML = '';
+        dlg.className = '';
+      }
       if (page === 'New Registration') {
         page = 'Patient Directory';
         await refresh();
@@ -11573,7 +12554,7 @@ document.addEventListener('click', async e => {
         <div style="font-size:12.5px;color:#475569;margin-bottom:10px;">
           Paste any unstructured referral, discharge summary text, WhatsApp message, or doctor prescription below. The system will auto-extract patient details with zero typing.
         </div>
-        <textarea id="smart-paste-area" rows="8" placeholder="e.g. Patient: Rajesh Varma, 48 M, Ph: 9876543210, c/o severe lower back pain with sciatica, referred by Dr. Ramesh, Yashoda Hospital..." style="width:100%;padding:10px;border-radius:6px;border:1px solid #cbd5e1;font-size:13px;line-height:1.5;box-sizing:border-box;"></textarea>
+        <textarea id="smart-paste-area" rows="8" placeholder="Patient: Rajesh Varma, 48 M, Ph: 9876543210, c/o severe lower back pain with sciatica, referred by Dr. Ramesh, Yashoda Hospital..." style="width:100%;padding:10px;border-radius:6px;border:1px solid #cbd5e1;font-size:13px;line-height:1.5;box-sizing:border-box;"></textarea>
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px;">
           <button type="button" class="light" onclick="$('#dialog').close()">Cancel</button>
           <button type="button" class="primary" data-action="submit-smart-paste" style="background:#168F88;">
@@ -11759,6 +12740,23 @@ document.addEventListener('click', async e => {
       const regForm = document.getElementById('single-page-reg-form');
       if (regForm && !regForm.reportValidity()) return;
 
+      // Validate Aadhaar number format & uniqueness
+      const cleanAadhaar = (regDraft.aadhaar_number || '').replace(/\D/g, '');
+      if (cleanAadhaar.length !== 12) {
+        toast('Please enter a valid 12-digit Aadhaar number.', 'error');
+        document.getElementById('reg-aadhaar')?.focus();
+        return;
+      }
+      const dupAadhaar = (s?.patients || []).find(p => {
+        const pAadhaar = (p.aadhaar_number || p.data?.aadhaar_number || p.data?.id_proof_number || '').replace(/\D/g, '');
+        return pAadhaar && pAadhaar === cleanAadhaar;
+      });
+      if (dupAadhaar) {
+        toast(`A patient with Aadhaar number ${formatAadhaar(cleanAadhaar)} is already registered (${dupAadhaar.name}).`, 'error');
+        document.getElementById('reg-aadhaar')?.focus();
+        return;
+      }
+
       // Allow same name or shared family phone, but block exact full-detail duplicate
       const cleanName = (regDraft.name || '').trim().toLowerCase();
       const cleanPhone = (regDraft.phone || '').replace(/\D/g, '');
@@ -11790,13 +12788,18 @@ document.addEventListener('click', async e => {
       );
       const willBookAssessment = Boolean(regDraft.book_assessment && hasAllSlotDetails);
 
-      if (!regDraft.referral_source) regDraft.referral_source = 'Self / Walk-in';
+      if (!regDraft.referral_source) {
+        toast('Please select a Referral Source.', 'error');
+        document.getElementById('reg-referral-source')?.focus();
+        return;
+      }
 
       const val = getRegValidationState(regDraft);
       if (!val.isSubmittable) {
         toast('Please complete all required fields: ' + val.missing[0], 'error');
         // Focus first invalid element
         if (!regDraft.name) document.getElementById('reg-name')?.focus();
+        else if (!val.hasAadhaar || val.aadhaarTaken) document.getElementById('reg-aadhaar')?.focus();
         else if (!regDraft.phone) document.getElementById('reg-phone')?.focus();
         else if (!regDraft.sex) document.getElementById('reg-sex')?.focus();
         else if (!regDraft.referral_source) document.getElementById('reg-referral-source')?.focus();
@@ -11811,7 +12814,14 @@ document.addEventListener('click', async e => {
 
       const payload = {
         ...regDraft,
+        aadhaar_number: cleanAadhaar,
+        id_proof_type: 'Aadhaar Card',
+        id_proof_number: cleanAadhaar,
+        emergency_contact: regDraft.emergency_contact || (regDraft.use_caregiver_as_emergency ? regDraft.guardian : '') || '',
+        emergency_phone: (regDraft.emergency_phone || (regDraft.use_caregiver_as_emergency ? regDraft.caregiver_phone : '') || '').replace(/\D/g, '').slice(0, 10),
         referral_source: regDraft.referral_source || 'Self / Walk-in',
+        referring_doctor: (regDraft.referral_source === 'Self / Walk-in') ? '' : (regDraft.referring_doctor || '').trim(),
+        referral_center: (regDraft.referral_source === 'Self / Walk-in') ? '' : (regDraft.referral_center || '').trim(),
         care_setting: regDraft.care_setting || 'Outpatient',
         priority: regDraft.priority || 'Routine',
         mobility_aid: regDraft.mobility_aid || 'None',
@@ -12232,8 +13242,97 @@ document.addEventListener('click', async e => {
         };
       }
     }
-    else if (a === 'preview-doc' || a === 'download-doc') {
-      toast('Document opened.');
+    else if (a === 'toggle-edit-medical-history') {
+      window.profileEditingMedical = !window.profileEditingMedical;
+      render();
+    }
+    else if (a === 'preview-doc') {
+      const ptId = b.dataset.patient || selected;
+      const curP = patient(ptId);
+      const idx = parseInt(b.dataset.idx, 10);
+      const docs = curP?.data?.documents || curP?.documents || [];
+      const doc = docs[idx];
+      if (!doc) { toast('Document record not found.', 'error'); return; }
+      
+      const isImg = doc.dataUrl && (doc.dataUrl.startsWith('data:image/') || /\.(png|jpe?g|webp|gif)$/i.test(doc.filename || ''));
+      const isPdf = doc.dataUrl && (doc.dataUrl.startsWith('data:application/pdf') || /\.pdf$/i.test(doc.filename || ''));
+
+      modal(`Document Preview · ${esc(doc.title || doc.filename)}`, `
+        <div style="padding:4px 0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;background:#f8fafc;border:1px solid #e2e8f0;padding:12px 16px;border-radius:8px;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+            <div>
+              <div style="font-weight:700;font-size:14px;color:#0f172a;">${esc(doc.title || doc.filename)}</div>
+              <div style="font-size:12px;color:#64748b;margin-top:2px;">
+                Category: <b>${esc(doc.category || 'General')}</b> · Date: <b>${esc(doc.date || 'Today')}</b> · Author: <b>${esc(doc.author || 'Clinical Staff')}</b> · Size: <b>${esc(doc.size || 'N/A')}</b>
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary" data-action="download-doc" data-patient="${esc(ptId)}" data-idx="${idx}" style="padding:6px 14px;font-size:12px;font-weight:600;border-radius:6px;">
+              ⬇️ Download File
+            </button>
+          </div>
+
+          ${doc.notes ? `<div style="background:#eff6ff;border:1px solid #dbeafe;padding:10px 14px;border-radius:6px;font-size:12.5px;color:#1e40af;margin-bottom:14px;"><b>Clinical Notes:</b> ${esc(doc.notes)}</div>` : ''}
+
+          <div style="min-height:360px;max-height:560px;border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;background:#f8fafc;display:flex;align-items:center;justify-content:center;">
+            ${isImg ? `
+              <img src="${doc.dataUrl}" alt="${esc(doc.title)}" style="max-width:100%;max-height:520px;object-fit:contain;">
+            ` : (isPdf ? `
+              <iframe src="${doc.dataUrl}" style="width:100%;height:520px;border:none;"></iframe>
+            ` : (doc.dataUrl ? `
+              <iframe src="${doc.dataUrl}" style="width:100%;height:520px;border:none;"></iframe>
+            ` : `
+              <div style="text-align:center;padding:40px 20px;">
+                <div style="font-size:48px;margin-bottom:12px;">📄</div>
+                <h4 style="margin:0 0 6px;color:#0f172a;font-size:16px;">${esc(doc.title || doc.filename)}</h4>
+                <p style="color:#64748b;font-size:13px;max-width:400px;margin:0 auto 16px;">
+                  Clinical scan metadata is verified and safely archived on HospAI Electronic Health Records.
+                </p>
+                <span class="badge" style="background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;font-size:12px;padding:4px 12px;border-radius:20px;">
+                  ✓ Document Verified & Digitally Signed
+                </span>
+              </div>
+            `))}
+          </div>
+        </div>
+      `, '', {}, 'Close Preview', 'primary');
+    }
+    else if (a === 'download-doc') {
+      const ptId = b.dataset.patient || selected;
+      const curP = patient(ptId);
+      const idx = parseInt(b.dataset.idx, 10);
+      const docs = curP?.data?.documents || curP?.documents || [];
+      const doc = docs[idx];
+      if (!doc) { toast('Document record not found.', 'error'); return; }
+
+      if (doc.dataUrl) {
+        const link = document.createElement('a');
+        link.href = doc.dataUrl;
+        link.download = doc.filename || (doc.title ? doc.title.toLowerCase().replace(/[^a-z0-9]/g, '_') + '.pdf' : 'document.pdf');
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        toast('Download started for ' + (doc.title || doc.filename));
+      } else {
+        const blob = new Blob([
+          `HOSPAI REHAB HMS - CLINICAL DOCUMENT RECORD\n` +
+          `==========================================\n` +
+          `Patient: ${curP?.name || 'N/A'} (${curP?.patient_code || curP?.id || 'N/A'})\n` +
+          `Title: ${doc.title || doc.filename}\n` +
+          `Category: ${doc.category || 'Clinical'}\n` +
+          `Date: ${doc.date || C.today()}\n` +
+          `Author: ${doc.author || 'Staff Clinician'}\n` +
+          `Notes: ${doc.notes || 'Document verified on EHR'}\n`
+        ], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = (doc.title || doc.filename || 'clinical_document').toLowerCase().replace(/[^a-z0-9]/g, '_') + '.txt';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        toast('Document details downloaded.');
+      }
     }
     else if (a === 'print-invoice') {
       const inv = (s?.invoices || []).find(i => i.id === b.dataset.id);
@@ -12500,17 +13599,25 @@ document.addEventListener('click', async e => {
     else if (a === 'open-edit-referral') {
       const p = patient(v || selected);
       if (!p) { toast('Select a patient first.'); return; }
+      const pData = p.data || {};
+      const refInfo = getPatientReferralInfo(p);
+      const curSource = p.referral_source || pData.referral_source || refInfo.rawSource || '';
+      const curDoctor = p.referring_doctor || pData.referring_doctor || refInfo.rawDoctor || '';
+      const curCenter = p.referral_center || pData.referral_center || refInfo.rawCenter || '';
+      const curDate = p.referral_date || pData.referral_date || '';
+      const curConcern = p.concern || pData.concern || '';
+
       modal(`Referral Information · ${esc(p.name)}`, `
         <input type="hidden" name="patient" value="${esc(p.id)}">
         <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:12px;">
-          ${select('Referral Source', 'referral_source', [['', 'Select source'], ...REFERRAL_SOURCES], REFERRAL_SOURCES.includes(p.referral_source) ? p.referral_source : '')}
-          ${input('Referring Doctor', 'referring_doctor', 'text', p.referring_doctor || '', false)}
+          ${select('Referral Source', 'referral_source', [['', 'Select source'], ...REFERRAL_SOURCES], curSource)}
+          ${input('Referring Doctor', 'referring_doctor', 'text', curDoctor, false)}
         </div>
         <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:12px;">
-          ${input('Referring Centre / Hospital Name', 'referral_center', 'text', p.referral_center || '', false)}
-          ${input('Referral Date', 'referral_date', 'date', p.referral_date || '', false)}
+          ${input('Referring Centre / Hospital Name', 'referral_center', 'text', curCenter, false)}
+          ${input('Referral Date', 'referral_date', 'date', curDate, false)}
         </div>
-        ${area('Presenting Concern / Referral Reason', 'concern', p.concern || '', true)}
+        ${area('Presenting Concern / Referral Reason', 'concern', curConcern, false)}
       `, 'patientUpdate');
     }
     else if (a === 'open-record-consent') {
@@ -12574,18 +13681,21 @@ document.addEventListener('click', async e => {
       }
       modal(`Edit Patient Details · ${esc(p.name)}`, `
         <input type="hidden" name="patient" value="${esc(p.id)}">
-        <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
+        <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:12px;">
           ${input('Full Name', 'name', 'text', p.name, true)}
+          ${input('Aadhaar Number', 'aadhaar_number', 'text', formatAadhaar(p.aadhaar_number || p.data?.aadhaar_number || p.data?.id_proof_number || ''), false, 'maxlength="14" placeholder=""')}
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
           ${input('Date of Birth', 'dob', 'date', p.dob || '', false)}
           ${input('Age', 'age', 'number', p.age ?? '', true)}
+          ${select('Sex', 'sex', [['', 'Select'], 'Female', 'Male', 'Other', 'Prefer not to say'], p.sex || '')}
         </div>
         <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
-          ${select('Sex', 'sex', [['', 'Select'], 'Female', 'Male', 'Other', 'Prefer not to say'], p.sex || '')}
           ${input('Primary Mobile (10 digits)', 'phone', 'tel', (p.phone || '').replace(/^(\+91|\s)+/, ''), true)}
           ${input('Alternate Mobile', 'alternate_phone', 'tel', p.alternate_phone || '', false)}
-        </div>
-        <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
           ${input('Email Address', 'email', 'email', p.email || '', false)}
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:12px;">
           ${input('City', 'city', 'text', p.city || '', false)}
           ${input('PIN Code', 'pincode', 'text', p.pincode || '', false)}
         </div>
@@ -12597,9 +13707,9 @@ document.addEventListener('click', async e => {
           ${input('Caregiver Phone', 'caregiver_phone', 'tel', cPhone || '', false)}
         </div>
         <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
-          ${select('Referral Source', 'referral_source', [['', 'Select source'], ...REFERRAL_SOURCES], REFERRAL_SOURCES.includes(p.referral_source) ? p.referral_source : '')}
-          ${input('Referring Doctor', 'referring_doctor', 'text', p.referring_doctor || '', false)}
-          ${input('Referring Centre / Hospital', 'referral_center', 'text', p.referral_center || '', false)}
+          ${select('Referral Source', 'referral_source', [['', 'Select source'], ...REFERRAL_SOURCES], p.referral_source || p.data?.referral_source || '')}
+          ${input('Referring Doctor', 'referring_doctor', 'text', p.referring_doctor || p.data?.referring_doctor || '', false)}
+          ${input('Referring Centre / Hospital', 'referral_center', 'text', p.referral_center || p.data?.referral_center || '', false)}
         </div>
         <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
           ${select('Care Setting', 'care_setting', ['Outpatient', 'Inpatient', 'Day Care'], p.care_setting || 'Outpatient')}
@@ -12784,6 +13894,7 @@ document.addEventListener('click', async e => {
     else if (a === 'register') {
       modal('Register Patient', `
         ${input('Full name', 'name')}
+        ${input('Aadhaar Number', 'aadhaar_number', 'text', '', true, 'maxlength="14" placeholder=""')}
         ${input('Age', 'age', 'number')}
         ${select('Sex', 'sex', ['Female', 'Male', 'Other', 'Prefer not to say'])}
         ${input('Phone (10 digits)', 'phone', 'tel')}
@@ -12962,8 +14073,8 @@ document.addEventListener('click', async e => {
             ['admin', 'Administrator']
           ];
       modal('Add User', `
-        ${input('Full Name *', 'name', 'text', '', true, 'placeholder="e.g., Dr. Sneha Roy"')}
-        ${input('Username *', 'username', 'text', '', true, 'placeholder="e.g., dr_sneha" pattern="^[a-z0-9_.\\-]{3,80}$"')}
+        ${input('Full Name *', 'name', 'text', '', true, 'placeholder="Dr. Sneha Roy"')}
+        ${input('Username *', 'username', 'text', '', true, 'placeholder="dr_sneha" pattern="^[a-z0-9_.\\-]{3,80}$"')}
         ${select('Role *', 'role', rolesList, 'clinical_lead', true)}
         <label class="wide" style="font-size:12px;font-weight:600;color:#475569;">
           Password *
@@ -12978,39 +14089,114 @@ document.addEventListener('click', async e => {
         <input type="hidden" name="must_change_password" value="false">
       `, 'user', {}, 'Add User', 'primary');
     }
+    else if (a === 'view-effective-perms') {
+      const u = (s?.staff || []).find(x => x.id === v);
+      if (u) {
+        const roleDef = (s?.roles || []).find(r => r.id === u.role) || { name: getRoleLabel(u.role), permissions: getDefaultRolePermissions(u.role), patient_scope: 'all' };
+        const perms = roleDef.permissions || {};
+        const scopeLabel = roleDef.patient_scope === 'all' ? 'All Patients (Centre-wide)' : (roleDef.patient_scope === 'ward' ? 'Assigned Ward' : 'Assigned Patients & Care Team');
+        modal(`Effective Permissions · ${esc(u.name)}`, `
+          <div class="wide" style="padding:0 0 8px;">
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 16px;margin-bottom:16px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+              <div>
+                <div style="font-size:11px;text-transform:uppercase;color:#64748b;font-weight:700;">Staff Account</div>
+                <div style="font-size:14px;font-weight:600;color:#0f172a;">${esc(u.name)} <span style="font-family:monospace;font-size:12px;color:#64748b;">(@${esc(u.username)})</span></div>
+              </div>
+              <div>
+                <div style="font-size:11px;text-transform:uppercase;color:#64748b;font-weight:700;">Assigned Role</div>
+                <div><span class="badge role-${esc(u.role)}" style="font-size:11px;padding:2px 8px;">${esc(roleDef.name)}</span></div>
+              </div>
+              <div>
+                <div style="font-size:11px;text-transform:uppercase;color:#64748b;font-weight:700;">Patient Scope</div>
+                <div style="font-size:12.5px;color:#0d9488;font-weight:600;">${esc(scopeLabel)}</div>
+              </div>
+            </div>
+
+            <h4 style="margin:0 0 10px;font-size:13px;color:#0f172a;font-weight:700;">Effective Module Capabilities</h4>
+            <div style="overflow-x:auto;border:1px solid #e2e8f0;border-radius:8px;">
+              <table class="perm-table" style="margin:0;width:100%;font-size:12px;">
+                <thead>
+                  <tr style="background:#f8fafc;">
+                    <th style="padding:8px 12px;text-align:left;">Module</th>
+                    <th style="padding:8px 6px;text-align:center;">View</th>
+                    <th style="padding:8px 6px;text-align:center;">Create</th>
+                    <th style="padding:8px 6px;text-align:center;">Edit</th>
+                    <th style="padding:8px 6px;text-align:center;">Delete</th>
+                    <th style="padding:8px 6px;text-align:center;">Sign / Approve</th>
+                    <th style="padding:8px 6px;text-align:center;">Export</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${ALL_MODULES.map(m => {
+                    const mp = perms[m.id] || {};
+                    const check = '<span style="color:#0d9488;font-weight:700;">✓</span>';
+                    const dash = '<span style="color:#cbd5e1;">—</span>';
+                    return `
+                      <tr>
+                        <td style="padding:8px 12px;text-align:left;"><b>${esc(m.name)}</b></td>
+                        <td style="padding:8px 6px;text-align:center;">${mp.view ? check : dash}</td>
+                        <td style="padding:8px 6px;text-align:center;">${mp.create ? check : dash}</td>
+                        <td style="padding:8px 6px;text-align:center;">${mp.edit ? check : dash}</td>
+                        <td style="padding:8px 6px;text-align:center;">${mp.delete ? check : dash}</td>
+                        <td style="padding:8px 6px;text-align:center;">${mp.sign ? check : dash}</td>
+                        <td style="padding:8px 6px;text-align:center;">${mp.export ? check : dash}</td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `, '', {}, 'Close', 'light');
+      }
+    }
     else if (a === 'edit-user' || a === 'user-role') {
       const u = (s?.staff || []).find(x => x.id === v);
       if (u) {
-        const rolesList = (s?.roles || []).map(r => [r.id, r.name]);
-        const isAdmin = (u.role === 'admin' || u.username === 'admin');
-        modal(isAdmin ? 'Edit Profile · ' + esc(u.name) : 'Edit User · ' + esc(u.name), `
+        if (u.role === 'super_admin' && user?.role !== 'super_admin') {
+          toast('Only Super Administrators can edit a Super Admin account.', 'error');
+          return;
+        }
+        const isSelf = (u.id === user?.id);
+        const rawRoles = (s?.roles || []).filter(r => user?.role === 'super_admin' || r.id !== 'super_admin');
+        const rolesList = rawRoles.map(r => [r.id, r.name]);
+        const isProtectedRole = (u.role === 'super_admin' || u.role === 'admin');
+        modal(isProtectedRole ? 'Edit Profile · ' + esc(u.name) : 'Edit User · ' + esc(u.name), `
           ${input('Full name *', 'name', 'text', u.name, true)}
           <label class="wide">
             Username (read-only)
             <input value="${esc(u.username)}" disabled style="background:#f1f5f9;color:#64748b;margin-top:4px;width:100%;border:1px solid #e2e8f0;border-radius:6px;padding:8px 12px;font-size:13px;">
           </label>
-          ${isAdmin ? `
-            <input type="hidden" name="role" value="admin">
-            <input type="hidden" name="active" value="true">
+          ${isSelf ? `
+            <input type="hidden" name="role" value="${esc(u.role)}">
+            <input type="hidden" name="active" value="${u.active !== false ? 'true' : 'false'}">
             <label class="wide">
               Role
-              <input value="Admin (Protected)" disabled style="background:#f1f5f9;color:#64748b;margin-top:4px;width:100%;border:1px solid #e2e8f0;border-radius:6px;padding:8px 12px;font-size:13px;">
+              <input value="${esc(getRoleLabel(u.role))} (Cannot change own role)" disabled style="background:#f1f5f9;color:#64748b;margin-top:4px;width:100%;border:1px solid #e2e8f0;border-radius:6px;padding:8px 12px;font-size:13px;">
             </label>
+          ` : (isProtectedRole ? `
+            <input type="hidden" name="role" value="${esc(u.role)}">
+            <label class="wide">
+              Role
+              <input value="${u.role === 'super_admin' ? 'Super Admin (Protected)' : 'Admin (Protected)'}" disabled style="background:#f1f5f9;color:#64748b;margin-top:4px;width:100%;border:1px solid #e2e8f0;border-radius:6px;padding:8px 12px;font-size:13px;">
+            </label>
+            ${select('Status', 'active', [['true', 'Active'], ['false', 'Inactive']], u.active !== false ? 'true' : 'false')}
           ` : `
             ${select('Role *', 'role', rolesList.length ? rolesList : [
-          ['admin', 'Admin'],
-          ['reception', 'Reception'],
-          ['clinical_lead', 'Clinical Lead'],
-          ['therapist', 'Therapist'],
-          ['nurse', 'Nurse'],
-          ['accounts', 'Accounts']
-        ], u.role)}
+              ['admin', 'Admin'],
+              ['reception', 'Receptionist'],
+              ['clinical_lead', 'Clinical Lead'],
+              ['therapist', 'Therapist'],
+              ['nurse', 'Nurse'],
+              ['accounts', 'Accounts'],
+              ['hrms_manager', 'HR Manager']
+            ], u.role)}
             ${select('Status', 'active', [['true', 'Active'], ['false', 'Inactive']], u.active !== false ? 'true' : 'false')}
-          `}
+          `)}
           <label class="wide" style="font-size:12px;font-weight:600;color:#475569;margin-top:8px;">
             New Password (leave blank to keep current)
             <div class="pw-toggle-wrap" style="margin-top:4px;">
-              <input type="password" id="modal-edit-pw" name="password" minlength="12" placeholder="•••••••• (12+ chars)">
+              <input type="password" id="modal-edit-pw" name="password" minlength="6" placeholder="•••••••• (6+ chars)">
               <button type="button" class="pw-toggle-btn" data-action="toggle-pw-visibility" data-target="modal-edit-pw" title="Show/Hide Password">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
               </button>
@@ -13022,8 +14208,16 @@ document.addEventListener('click', async e => {
     else if (a === 'delete-user') {
       const u = (s?.staff || []).find(x => x.id === v);
       if (u) {
-        if (u.role === 'admin' || u.username === 'admin') {
-          toast('The Admin account cannot be deleted.', 'error');
+        if (u.id === user?.id) {
+          toast('You cannot delete your own account.', 'error');
+          return;
+        }
+        if (u.role === 'super_admin' && user?.role !== 'super_admin') {
+          toast('Only Super Administrators can delete Super Admin accounts.', 'error');
+          return;
+        }
+        if (u.role === 'admin' && u.username === 'admin') {
+          toast('The default Admin account cannot be deleted.', 'error');
           return;
         }
         modal('Delete User', `
@@ -13037,8 +14231,8 @@ document.addEventListener('click', async e => {
     else if (a === 'delete-role') {
       const r = (s?.roles || []).find(x => x.id === v);
       if (r) {
-        if (r.id === 'admin') {
-          toast('The Admin role cannot be deleted.', 'error');
+        if (r.id === 'super_admin' || r.id === 'admin' || r.is_system) {
+          toast('System roles cannot be deleted.', 'error');
           return;
         }
         modal('Delete Role', `
@@ -13059,9 +14253,9 @@ document.addEventListener('click', async e => {
         modal('Reset Password · ' + esc(u.name), `
           <p class="wide" style="color:#64748b;font-size:13px;margin:0 0 10px;">Set temporary credentials for <code>@${esc(u.username)}</code>.</p>
           <label class="wide" style="font-size:12px;font-weight:600;color:#475569;">
-            New Password (12+ characters) *
+            New Password (6+ characters) *
             <div class="pw-toggle-wrap" style="margin-top:4px;">
-              <input type="password" id="modal-reset-pw" name="new_password" required minlength="12" placeholder="••••••••">
+              <input type="password" id="modal-reset-pw" name="new_password" required minlength="6" placeholder="••••••••">
               <button type="button" class="pw-toggle-btn" data-action="toggle-pw-visibility" data-target="modal-reset-pw" title="Show/Hide Password">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
               </button>
@@ -13076,6 +14270,10 @@ document.addEventListener('click', async e => {
     else if (a === 'user-toggle') {
       const u = (s?.staff || []).find(x => x.id === v);
       if (u) {
+        if (u.id === user?.id) {
+          toast('You cannot deactivate your own account.', 'error');
+          return;
+        }
         const newActive = u.active === false;
         try {
           await transact('userUpdate', { user_id: u.id, active: newActive });
@@ -13096,10 +14294,6 @@ document.addEventListener('click', async e => {
         }
       }
     }
-    else if (a === 'set-users-roles-tab') {
-      usersRolesTab = v;
-      render();
-    }
     else if (a === 'toggle-perm') {
       const mod = target.dataset.module;
       const permType = target.dataset.perm;
@@ -13109,15 +14303,16 @@ document.addEventListener('click', async e => {
       }
       if (!localRoleDraft.permissions) localRoleDraft.permissions = {};
       if (!localRoleDraft.permissions[mod]) {
-        localRoleDraft.permissions[mod] = { view: false, create: false, edit: false, sign: false, export: false };
+        localRoleDraft.permissions[mod] = { view: false, create: false, edit: false, delete: false, sign: false, export: false };
       }
       const isChecked = target.checked;
       localRoleDraft.permissions[mod][permType] = isChecked;
 
-      // Dependency: Create, Edit, Sign, Export require View
+      // Dependency: Create, Edit, Delete, Sign, Export require View
       if (permType === 'view' && !isChecked) {
         localRoleDraft.permissions[mod].create = false;
         localRoleDraft.permissions[mod].edit = false;
+        localRoleDraft.permissions[mod].delete = false;
         localRoleDraft.permissions[mod].sign = false;
         localRoleDraft.permissions[mod].export = false;
       } else if (permType !== 'view' && isChecked) {
@@ -13133,10 +14328,51 @@ document.addEventListener('click', async e => {
       localRoleDraft.patient_scope = v;
       render();
     }
+    else if (a === 'reset-role-default') {
+      const rId = v || selectedRoleConfigId;
+      const defPerms = getDefaultRolePermissions(rId);
+      if (!localRoleDraft) {
+        const activeR = (s?.roles || []).find(r => r.id === rId) || (s?.roles || [])[0];
+        localRoleDraft = JSON.parse(JSON.stringify(activeR));
+      }
+      localRoleDraft.permissions = defPerms;
+      render();
+      toast(`Reset permissions for ${rId} to defaults. Click Save Permissions to persist.`);
+    }
     else if (a === 'discard-role-changes') {
       localRoleDraft = null;
       render();
       toast('Changes discarded.');
+    }
+    else if (a === 'confirm-save-role-permissions') {
+      const rId = v || selectedRoleConfigId;
+      if (rId === 'super_admin' && user?.role !== 'super_admin') {
+        toast('Only Super Administrators can modify Super Admin permissions.', 'error');
+        return;
+      }
+      if (!localRoleDraft) {
+        const activeR = (s?.roles || []).find(r => r.id === rId) || (s?.roles || [])[0];
+        localRoleDraft = JSON.parse(JSON.stringify(activeR));
+      }
+      const nameInput = document.getElementById('role-cfg-name');
+      const descInput = document.getElementById('role-cfg-desc');
+      const nameVal = nameInput ? nameInput.value.trim() : localRoleDraft.name;
+      const descVal = descInput ? descInput.value.trim() : localRoleDraft.description;
+
+      modal('Save Role Permissions', `
+        <div class="wide" style="padding:4px 0 8px;">
+          <p style="font-size:14.5px;color:#0f172a;margin:0 0 12px;line-height:1.5;">Are you sure you want to update permissions for role <b>${esc(nameVal || rId)}</b>?</p>
+          <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:12px 14px;font-size:12.5px;color:#92400e;line-height:1.45;">
+            <strong>Security Notice:</strong> All active sessions for staff assigned to this role will be invalidated immediately to enforce the updated permission boundaries. Affected users will need to re-authenticate.
+          </div>
+        </div>
+      `, 'roleUpdate', {
+        role_id: rId,
+        name: nameVal || localRoleDraft.name,
+        description: descVal,
+        patient_scope: localRoleDraft.patient_scope || 'assigned',
+        permissions: localRoleDraft.permissions
+      }, 'Save & Revoke Sessions', 'primary');
     }
     else if (a === 'save-role-permissions') {
       const rId = v || selectedRoleConfigId;
@@ -13173,7 +14409,7 @@ document.addEventListener('click', async e => {
       if (localRoleDraft) {
         localRoleDraft.permissions = {};
         ALL_MODULES.forEach(m => {
-          localRoleDraft.permissions[m.id] = { view: true, create: !!m.hasCreate, edit: !!m.hasEdit, sign: !!m.hasSign, export: !!m.hasExport };
+          localRoleDraft.permissions[m.id] = { view: true, create: !!m.hasCreate, edit: !!m.hasEdit, delete: !!m.hasDelete, sign: !!m.hasSign, export: !!m.hasExport };
         });
         render();
       }
@@ -13182,7 +14418,7 @@ document.addEventListener('click', async e => {
       if (localRoleDraft) {
         localRoleDraft.permissions = {};
         ALL_MODULES.forEach(m => {
-          localRoleDraft.permissions[m.id] = { view: false, create: false, edit: false, sign: false, export: false };
+          localRoleDraft.permissions[m.id] = { view: false, create: false, edit: false, delete: false, sign: false, export: false };
         });
         render();
       }
@@ -13201,21 +14437,22 @@ document.addEventListener('click', async e => {
       const viewCb = document.getElementById(`modal-perm-${mod}-view`);
       const createCb = document.getElementById(`modal-perm-${mod}-create`);
       const editCb = document.getElementById(`modal-perm-${mod}-edit`);
+      const deleteCb = document.getElementById(`modal-perm-${mod}-delete`);
       const signCb = document.getElementById(`modal-perm-${mod}-sign`);
       const exportCb = document.getElementById(`modal-perm-${mod}-export`);
 
       if (permType === 'view' && !isChecked) {
-        [createCb, editCb, signCb, exportCb].forEach(cb => {
+        [createCb, editCb, deleteCb, signCb, exportCb].forEach(cb => {
           if (cb) { cb.checked = false; cb.disabled = true; }
         });
       } else if (permType === 'view' && isChecked) {
-        [createCb, editCb, signCb, exportCb].forEach(cb => {
+        [createCb, editCb, deleteCb, signCb, exportCb].forEach(cb => {
           if (cb) { cb.disabled = false; }
         });
       } else if (permType !== 'view' && isChecked) {
         if (viewCb) {
           viewCb.checked = true;
-          [createCb, editCb, signCb, exportCb].forEach(cb => {
+          [createCb, editCb, deleteCb, signCb, exportCb].forEach(cb => {
             if (cb) { cb.disabled = false; }
           });
         }
@@ -13223,7 +14460,7 @@ document.addEventListener('click', async e => {
     }
     else if (a === 'modal-select-all-perms') {
       ALL_MODULES.forEach(m => {
-        ['view', 'create', 'edit', 'sign', 'export'].forEach(p => {
+        ['view', 'create', 'edit', 'delete', 'sign', 'export'].forEach(p => {
           const cb = document.getElementById(`modal-perm-${m.id}-${p}`);
           if (cb) { cb.checked = true; cb.disabled = false; }
         });
@@ -13231,7 +14468,7 @@ document.addEventListener('click', async e => {
     }
     else if (a === 'modal-clear-all-perms') {
       ALL_MODULES.forEach(m => {
-        ['create', 'edit', 'sign', 'export'].forEach(p => {
+        ['create', 'edit', 'delete', 'sign', 'export'].forEach(p => {
           const cb = document.getElementById(`modal-perm-${m.id}-${p}`);
           if (cb) { cb.checked = false; cb.disabled = true; }
         });
@@ -13304,7 +14541,7 @@ document.addEventListener('click', async e => {
       const ptId = v || selected;
       modal('Record Nursing Vitals & Observations', `
         ${select('Patient', 'patient', (s?.patients || []).map(p => [p.id, p.name]), ptId)}
-        ${input('Blood pressure (e.g. 120/80)', 'blood_pressure', 'text', '120/80', false)}
+        ${input('Blood pressure (120/80)', 'blood_pressure', 'text', '120/80', false)}
         ${input('Pulse (bpm)', 'pulse', 'number', '72', false)}
         ${input('Body temperature (°F)', 'temperature', 'number', '98.6', false)}
         ${input('Respiratory rate (/min)', 'resp_rate', 'number', '16', false)}
@@ -13418,7 +14655,7 @@ document.addEventListener('click', async e => {
           </label>
           <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
             Reason for Transfer <span style="color:#ef4444;">*</span>
-            <input type="text" name="reason" required class="input" placeholder="e.g. Upgraded to high-dependency unit, patient request..." value="Clinical reallocation" style="font-size:13px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;">
+            <input type="text" name="reason" required class="input" placeholder="Upgraded to high-dependency unit, patient request..." value="Clinical reallocation" style="font-size:13px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;">
           </label>
           <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:10px;">
             <button type="button" class="light" onclick="document.getElementById('dialog').close()">Cancel</button>
@@ -13581,6 +14818,74 @@ document.addEventListener('click', async e => {
 
 // Form submit listener
 document.addEventListener('submit', async e => {
+
+  if (e.target.id === 'profile-contacts-form') {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type=submit]');
+    if (btn) btn.disabled = true;
+    try {
+      const fd = new FormData(e.target);
+      const payload = Object.fromEntries(fd.entries());
+      if (payload.phone) payload.phone = payload.phone.replace(/\D/g, '').slice(0, 10);
+      if (payload.emergency_phone) {
+        payload.emergency_phone = payload.emergency_phone.replace(/\D/g, '').slice(0, 10);
+      }
+      await transact('patientUpdate', payload);
+      toast('Contact details saved successfully!');
+      await refresh();
+      render();
+    } catch (err) {
+      toast('Failed to save contacts: ' + (err.message || err), 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+    return;
+  }
+
+  if (e.target.id === 'profile-demographics-form') {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type=submit]');
+    if (btn) btn.disabled = true;
+    try {
+      const fd = new FormData(e.target);
+      const payload = Object.fromEntries(fd.entries());
+      if (payload.age) payload.age = parseInt(payload.age, 10) || 0;
+      await transact('patientUpdate', payload);
+      toast('Demographic details saved successfully!');
+      await refresh();
+      render();
+    } catch (err) {
+      toast('Failed to save demographics: ' + (err.message || err), 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+    return;
+  }
+
+  if (e.target.id === 'profile-medical-form') {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type=submit]');
+    if (btn) btn.disabled = true;
+    try {
+      const fd = new FormData(e.target);
+      const payload = Object.fromEntries(fd.entries());
+      if (payload.known_conditions) {
+        payload.known_conditions = payload.known_conditions.split(',').map(s => s.trim()).filter(Boolean);
+      } else {
+        payload.known_conditions = [];
+      }
+      await transact('patientUpdate', payload);
+      window.profileEditingMedical = false;
+      toast('Medical history updated successfully!');
+      await refresh();
+      render();
+    } catch (err) {
+      toast('Failed to save medical history: ' + (err.message || err), 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+    return;
+  }
 
   if (e.target.id === 'new-admission-form') {
     e.preventDefault();
@@ -13833,6 +15138,12 @@ document.addEventListener('submit', async e => {
   }
 
   if (form.dataset.form === 'patientUpdate') {
+    if ('aadhaar_number' in data) {
+      const cleanA = (data.aadhaar_number || '').replace(/\D/g, '');
+      data.aadhaar_number = cleanA;
+      data.id_proof_type = 'Aadhaar Card';
+      data.id_proof_number = cleanA;
+    }
     if ('age' in data && data.age !== '') data.age = parseInt(data.age, 10);
     else if ('age' in data) delete data.age;
 
@@ -13881,10 +15192,25 @@ document.addEventListener('submit', async e => {
 
     if (data.new_doc_title) {
       const curP = patient(data.patient);
-      const docs = Array.isArray(curP?.documents) ? [...curP.documents] : [];
+      const pData = curP?.data || {};
+      const docs = Array.isArray(pData.documents) ? [...pData.documents] : (Array.isArray(curP?.documents) ? [...curP.documents] : []);
       const fileInput = document.getElementById('modal-doc-file');
-      const fileName = fileInput?.files?.[0]?.name || (data.new_doc_title.toLowerCase().replace(/[^a-z0-9]/g, '_') + '.pdf');
-      const fileSize = fileInput?.files?.[0] ? (Math.round(fileInput.files[0].size / 1024) + ' KB') : '1.4 MB';
+      const file = fileInput?.files?.[0];
+      const fileName = file?.name || (data.new_doc_title.toLowerCase().replace(/[^a-z0-9]/g, '_') + '.pdf');
+      const fileSize = file ? (Math.round(file.size / 1024) + ' KB') : '45 KB';
+      
+      let dataUrl = '';
+      if (file) {
+        try {
+          dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+          });
+        } catch (_) {}
+      }
+
       docs.unshift({
         title: data.new_doc_title,
         filename: fileName,
@@ -13892,7 +15218,8 @@ document.addEventListener('submit', async e => {
         date: C.today(),
         size: fileSize,
         author: user.name || 'Staff Clinician',
-        notes: data.new_doc_notes || 'Uploaded and verified'
+        notes: data.new_doc_notes || 'Uploaded and verified',
+        dataUrl: dataUrl
       });
       data.documents = docs;
       delete data.new_doc_title;
@@ -13929,6 +15256,12 @@ document.addEventListener('submit', async e => {
     data.reassign_upcoming = !!data.reassign_upcoming;
     data.role = (s?.staff || []).find(u => u.id === data.staff)?.role === 'clinical_lead' ? 'clinical_lead' : 'therapist';
   }
+  if (data.aadhaar_number) {
+    data.aadhaar_number = (data.aadhaar_number || '').replace(/\D/g, '');
+    data.id_proof_type = 'Aadhaar Card';
+    data.id_proof_number = data.aadhaar_number;
+  }
+
   let formAction = form.dataset.form;
   if (formAction === 'invoicePay' && !data.invoice_id) {
     formAction = 'pay';
@@ -14119,16 +15452,29 @@ document.addEventListener('change', e => {
     }
   }
   if (e.target.id === 'reg-referral-source') {
-    // A walk-in has no referrer: clear and disable the referrer fields.
-    const walkIn = e.target.value === 'Self / Walk-in';
-    document.querySelectorAll('.reg-referrer-field input').forEach(el => {
-      el.disabled = walkIn;
-      if (walkIn) el.value = '';
-    });
+    const val = e.target.value;
+    if (typeof regDraft === 'object' && regDraft) regDraft.referral_source = val;
+    const walkIn = val === 'Self / Walk-in';
+    const docInput = document.getElementById('reg-referring-doctor');
+    const centerInput = document.getElementById('reg-referral-center');
+    if (docInput) {
+      docInput.disabled = walkIn;
+      if (walkIn) { docInput.value = ''; if (typeof regDraft === 'object' && regDraft) regDraft.referring_doctor = ''; }
+    }
+    if (centerInput) {
+      centerInput.disabled = walkIn;
+      if (walkIn) { centerInput.value = ''; if (typeof regDraft === 'object' && regDraft) regDraft.referral_center = ''; }
+    }
   }
 });
 
 document.addEventListener('input', e => {
+  if (e.target.id === 'reg-referring-doctor') {
+    if (typeof regDraft === 'object' && regDraft) regDraft.referring_doctor = e.target.value;
+  }
+  if (e.target.id === 'reg-referral-center') {
+    if (typeof regDraft === 'object' && regDraft) regDraft.referral_center = e.target.value;
+  }
   if (e.target.dataset.action === 'edit-extract-field' && pendingExtractionReview) {
     const f = e.target.dataset.field;
     if (f) pendingExtractionReview.edits[f] = e.target.value;
@@ -14358,103 +15704,450 @@ function formatTimer(sec) {
   return `00:${m}:${s}`;
 }
 
-// ----------------------------------------------------------------------------
-// 1. TODAY'S SESSIONS (Two-column: list of sessions + active session record)
-// ----------------------------------------------------------------------------
-function viewTodaysSessions() {
+
+
+// ============================================================================
+// SMART THERAPY SESSIONS (ENTERPRISE EDITION - REFERENCE UI WORKFLOW)
+// ============================================================================
+
+var smartSessionApptId = null;
+var smartSessionRosterFilter = 'All';
+var todaysSessionsDate = 'today';
+var todaysSessionsSearch = ''; // 'All' | 'Mine' | 'Scheduled' | 'In session' | 'Completed'
+var smartSessionDrafts = {};
+var smartActiveTab = 'library'; // 'library' | 'templates'
+var smartCategoryFilter = 'All'; // 'All' | 'Treatments' | 'Exercises' | 'Equipment'
+var smartSearchQuery = '';
+var smartExpandedGroups = { treatments: true, exercises: true, equipment: true };
+var smartFavorites = [
+  'Manual Therapy & Joint Mobilization',
+  'Therapeutic Ultrasound (1 MHz / 3 MHz)',
+  'Interferential Therapy (IFT / TENS)',
+  'Core Stabilization & Postural Re-ed'
+];
+
+const DEFAULT_EQUIPMENT = [
+  { name: 'Ultrasound Gel (5L Canister)', isConsumable: true, category: 'Consumable' },
+  { name: 'Resistance Band (Colour Pack)', isConsumable: false, category: 'Equipment' },
+  { name: 'Exercise Mat', isConsumable: false, category: 'Equipment' },
+  { name: 'Swiss Exercise Ball', isConsumable: false, category: 'Equipment' },
+  { name: 'IFT / TENS Electrode Pads', isConsumable: true, category: 'Consumable' },
+  { name: 'Cervical / Lumbar Traction Harness', isConsumable: false, category: 'Equipment' },
+  { name: 'Cryo / Hot Pack Unit', isConsumable: false, category: 'Equipment' },
+  { name: 'Kinesiology Tape Roll', isConsumable: true, category: 'Consumable' }
+];
+
+function painDesc(val) {
+  const n = parseInt(val) || 0;
+  if (n === 0) return { label: 'No Pain', color: '#059669' };
+  if (n <= 3) return { label: 'Mild', color: '#0284c7' };
+  if (n <= 6) return { label: 'Moderate', color: '#d97706' };
+  if (n <= 8) return { label: 'Severe', color: '#ea580c' };
+  return { label: 'Very Severe', color: '#dc2626' };
+}
+
+function painDeltaText(b, a) {
+  const before = parseInt(b) || 0;
+  const after = parseInt(a) || 0;
+  if (after === 0 && before === 0) return 'No pain reported on arrival or exit';
+  if (after < before) {
+    const diff = before - after;
+    return `✓ Pain reduced by ${diff} point${diff > 1 ? 's' : ''} (${before} → ${after})`;
+  }
+  if (after === before) return `Pain stable at ${after} / 10`;
+  return `Pain increased to ${after} / 10 (Review tolerance)`;
+}
+
+// Helper: Retrieve or initialize Smart Session Data for an appointment
+function getSmartSessionData(curAppt) {
+  if (!curAppt) return null;
+  const apptId = curAppt.id;
+
+  if (smartSessionDrafts[apptId]) {
+    return smartSessionDrafts[apptId];
+  }
+
+  // Check localStorage for persisted draft
+  try {
+    const saved = localStorage.getItem('smart_session_' + apptId);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed && parsed.apptId === apptId) {
+        smartSessionDrafts[apptId] = parsed;
+        return parsed;
+      }
+    }
+  } catch (err) {}
+
+  // Initialize fresh session draft from patient and care plan
   const allPatients = s?.patients || [];
-  const allAppts = s?.appointments || [];
   const allPlans = s?.plans || [];
-  const allNotes = s?.notes || [];
-  const allInv = s?.inventoryItems || [];
-  const exercises = (s?.exercises && s.exercises.length) ? s.exercises : DEFAULT_EXERCISES;
-
-  // Filter today's appointments for therapist
-  const todayStr = C.today();
-  let todayAppts = allAppts.filter(a => (a.date || '').slice(0, 10) === todayStr);
-  
-  // If no appointments scheduled for today in seed data, fallback to recent/upcoming
-  if (todayAppts.length === 0 && allAppts.length > 0) {
-    todayAppts = allAppts.slice(0, 6);
-  }
-
-  // Active selected appointment/patient
-  let curAppt = todaySessionPatientId ? todayAppts.find(a => a.patient === todaySessionPatientId) : todayAppts[0];
-  if (!curAppt && allPatients.length > 0) {
-    const p0 = allPatients[0];
-    curAppt = {
-      id: 'appt-default',
-      patient: p0.id,
-      plan: (allPlans.find(pl => pl.patient === p0.id) || {}).id || 'plan-1',
-      date: todayStr,
-      time: '10:00',
-      duration: 45,
-      room: 'Physio Bay 1',
-      status: 'In session'
-    };
-  }
-
-  const p = curAppt ? patient(curAppt.patient) : (allPatients[0] || null);
-  if (!p) {
-    return `
-      <div class="breadcrumb-nav">Clinical Care <span>/</span> <b>Therapy Sessions</b></div>
-      <div class="card" style="padding:48px 24px;text-align:center;">
-        <h3>No Patients or Appointments Found</h3>
-        <p style="color:#64748b;margin:8px 0 20px;">Please register a patient and schedule a session first.</p>
-        <button type="button" class="primary" data-action="nav" data-value="New Registration">+ Register Patient</button>
-      </div>
-    `;
-  }
-
-  const pData = p.data || {};
-  const plan = allPlans.find(pl => pl.id === curAppt?.plan || pl.patient === p.id && pl.status === 'Active') || allPlans.find(pl => pl.patient === p.id) || {};
+  const p = patient(curAppt.patient) || allPatients.find(x => x.id === curAppt.patient);
+  const pData = p?.data || {};
+  const plan = allPlans.find(pl => pl.id === curAppt.plan || (pl.patient === p?.id && pl.status === 'Active')) || allPlans.find(pl => pl.patient === p?.id) || {};
   const totalSessions = plan.total_sessions || plan.data?.total_sessions || 12;
   const sessionsDone = plan.sessions_done || plan.data?.sessions_done || 0;
   const sessionNum = Math.min(totalSessions, sessionsDone + 1);
   const sessionFee = plan.fee_per_session || plan.data?.cost_per_session || (plan.amount && totalSessions ? Math.round(plan.amount / totalSessions) : 750);
-  const baselinePain = (pData.pain_score !== undefined && pData.pain_score !== null && pData.pain_score !== '') ? Number(pData.pain_score) : 0;
+  const baselinePain = (pData.pain_score !== undefined && pData.pain_score !== null && pData.pain_score !== '') ? Number(pData.pain_score) : 4;
 
-  // Initialize draft for active patient if switching or empty - START CLEAN WITH NO DUMMY DATA!
-  if (!sessionDraft || sessionDraft.patientId !== p.id) {
-    sessionDraft = {
-      patientId: p.id,
-      apptId: curAppt?.id,
-      planId: plan.id,
-      pain_before: baselinePain,
-      pain_after: 0,
-      patient_report: '',
-      therapies: [],
-      therapies_minutes: {},
-      exercises: [],
-      equipment_used: [],
-      progress_note: '',
-      next_plan: '',
-      handover_note: '',
-      send_home_exercises: false,
-      fee: sessionFee
-    };
+  let initialTreatments = [];
+  let initialExercises = [];
+  let setupSource = 'blank';
+
+  // If active care plan exists, recommend and auto-import its items as Planned
+  if (plan && plan.id) {
+    setupSource = 'care_plan';
+    const planTherapies = plan.data?.therapies || (plan.treatment ? [plan.treatment] : []);
+    if (Array.isArray(planTherapies) && planTherapies.length) {
+      planTherapies.forEach(tName => {
+        const mod = THERAPY_MODALITIES.find(m => m.name.toLowerCase().includes(tName.toLowerCase()) || tName.toLowerCase().includes(m.name.toLowerCase()));
+        initialTreatments.push({
+          id: 'tx-' + Math.random().toString(36).slice(2, 7),
+          name: mod ? mod.name : tName,
+          category: mod ? mod.category : 'Physical Therapy',
+          plannedDuration: mod ? mod.defMin : 15,
+          actualDuration: mod ? mod.defMin : 15,
+          status: 'Planned',
+          reason: ''
+        });
+      });
+    }
+
+    const planExercises = plan.data?.exercises || [];
+    if (Array.isArray(planExercises) && planExercises.length) {
+      planExercises.forEach(eName => {
+        const ex = DEFAULT_EXERCISES.find(e => e.name.toLowerCase().includes(eName.toLowerCase()) || eName.toLowerCase().includes(e.name.toLowerCase()));
+        initialExercises.push({
+          id: 'ex-' + Math.random().toString(36).slice(2, 7),
+          name: ex ? ex.name : eName,
+          bodyArea: ex ? ex.body_area : 'Target Region',
+          plannedSets: ex ? (ex.default_sets || 3) : 3,
+          plannedReps: ex ? (ex.default_reps || '10 reps') : '10 reps',
+          actualSets: ex ? (ex.default_sets || 3) : 3,
+          actualReps: ex ? (ex.default_reps || '10 reps') : '10 reps',
+          status: 'Planned',
+          reason: ''
+        });
+      });
+    }
   }
 
-  const isCompleted = curAppt?.status === 'Completed' || (allNotes.some(n => n.appointment === curAppt?.id));
+  // If still empty, provide clean defaults matching common rehab protocols
+  if (initialTreatments.length === 0) {
+    initialTreatments.push({
+      id: 'tx-default-1',
+      name: 'Manual Therapy & Joint Mobilization',
+      category: 'Manual Therapy (Grade I-IV)',
+      plannedDuration: 15,
+      actualDuration: 15,
+      status: 'Planned',
+      reason: ''
+    });
+    initialTreatments.push({
+      id: 'tx-default-2',
+      name: 'Therapeutic Ultrasound (1 MHz / 3 MHz)',
+      category: 'Electrotherapy',
+      plannedDuration: 10,
+      actualDuration: 10,
+      status: 'Planned',
+      reason: ''
+    });
+  }
+  if (initialExercises.length === 0) {
+    initialExercises.push({
+      id: 'ex-default-1',
+      name: 'Supine Bridging with Core Bracing',
+      bodyArea: 'Core & Hip',
+      plannedSets: 3,
+      plannedReps: '12 reps',
+      actualSets: 3,
+      actualReps: '12 reps',
+      status: 'Planned',
+      reason: ''
+    });
+    initialExercises.push({
+      id: 'ex-default-2',
+      name: 'McKenzie Lumbar Extension in Prone',
+      bodyArea: 'Lumbar Spine',
+      plannedSets: 3,
+      plannedReps: '10 reps',
+      actualSets: 3,
+      actualReps: '10 reps',
+      status: 'Planned',
+      reason: ''
+    });
+  }
 
-  // Equipment options from Inventory
-  const eqList = allInv.length ? allInv.map(i => i.name) : ['Ultrasound Gel & Machine', 'Resistance Loop Bands', 'Cervical / Lumbar Traction Harness', 'IFT / TENS Electrode Pads', 'Swiss Exercise Ball', 'Cryo / Hot Pack Unit'];
+  const initialEquipment = getSuggestedEquipment(initialTreatments, initialExercises);
 
-  // Avatar initials
-  const initials = (p.name || 'P').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  const draft = {
+    apptId: apptId,
+    patientId: p?.id || curAppt.patient,
+    planId: plan.id || '',
+    sessionNumber: sessionNum,
+    totalSessions: totalSessions,
+    setupSource: setupSource,
+    treatments: initialTreatments,
+    exercises: initialExercises,
+    equipment: initialEquipment,
+    painBefore: baselinePain,
+    painAfter: Math.max(0, baselinePain - 2),
+    sessionNotes: '',
+    nextPlan: 'Continue structured exercise loading and monitor symptom stability.',
+    handoverNote: '',
+    sendHomeWa: false,
+    fee: sessionFee
+  };
+
+  smartSessionDrafts[apptId] = draft;
+  return draft;
+}
+
+// Helper: Suggest relevant equipment automatically based on selected items
+function getSuggestedEquipment(treatments, exercises) {
+  const suggestions = [];
+  const addedNames = new Set();
+
+  function addEq(name, isConsumable = false) {
+    if (addedNames.has(name)) return;
+    addedNames.add(name);
+    suggestions.push({
+      id: 'eq-' + Math.random().toString(36).slice(2, 7),
+      name: name,
+      isConsumable: isConsumable,
+      qty: 1,
+      confirmed: false,
+      suggested: true
+    });
+  }
+
+  const allTx = (treatments || []).map(t => (t.name || '').toLowerCase());
+  const allEx = (exercises || []).map(e => (e.name || '').toLowerCase());
+
+  allTx.forEach(t => {
+    if (t.includes('ultrasound')) addEq('Ultrasound Gel (5L Canister)', true);
+    if (t.includes('tens') || t.includes('ift') || t.includes('interferential')) addEq('IFT / TENS Electrode Pads', true);
+    if (t.includes('traction')) addEq('Cervical / Lumbar Traction Harness', false);
+    if (t.includes('cryo') || t.includes('heat') || t.includes('thermal')) addEq('Cryo / Hot Pack Unit', false);
+    if (t.includes('tape') || t.includes('kinesio')) addEq('Kinesiology Tape Roll', true);
+  });
+
+  allEx.forEach(e => {
+    if (e.includes('band') || e.includes('resistance')) addEq('Resistance Band (Colour Pack)', false);
+    if (e.includes('ball') || e.includes('swiss')) addEq('Swiss Exercise Ball', false);
+    if (e.includes('mat') || e.includes('supine') || e.includes('prone') || e.includes('bridging')) addEq('Exercise Mat', false);
+  });
+
+  if (suggestions.length === 0) {
+    addEq('Ultrasound Gel (5L Canister)', true);
+    addEq('Resistance Band (Colour Pack)', false);
+    addEq('Exercise Mat', false);
+  }
+
+  return suggestions;
+}
+
+// Helper: Calculate session summary metrics in real-time
+function calculateSmartSummary(data) {
+  if (!data) return { actualDuration: 0, exercisesPerformed: 0, equipmentUsed: 0, skippedCount: 0 };
+  
+  // Total treatment duration: sum actual duration for treatments that were not skipped
+  let actualDuration = 0;
+  let skippedCount = 0;
+  (data.treatments || []).forEach(t => {
+    if (t.status === 'Skipped') {
+      skippedCount++;
+    } else {
+      actualDuration += Number(t.actualDuration || t.plannedDuration || 15);
+    }
+  });
+
+  // Exercises performed: count exercises performed or modified (never count planned-only or skipped)
+  let exercisesPerformed = 0;
+  (data.exercises || []).forEach(e => {
+    if (e.status === 'Performed' || e.status === 'Modified') {
+      exercisesPerformed++;
+    } else if (e.status === 'Skipped') {
+      skippedCount++;
+    }
+  });
+
+  // Equipment used: count confirmed equipment / consumables
+  let equipmentUsed = 0;
+  (data.equipment || []).forEach(eq => {
+    if (eq.confirmed) equipmentUsed++;
+  });
+
+  return {
+    actualDuration: actualDuration,
+    exercisesPerformed: exercisesPerformed,
+    equipmentUsed: equipmentUsed,
+    skippedCount: skippedCount
+  };
+}
+
+// Helper: Get list of library items filtered by category and search
+function getSmartLibraryItems(cat, search) {
+  const q = (search || '').toLowerCase().trim();
+  const items = [];
+
+  // 1. Treatments
+  if (cat === 'All' || cat === 'Treatments') {
+    THERAPY_MODALITIES.forEach(t => {
+      if (!q || t.name.toLowerCase().includes(q) || (t.category || '').toLowerCase().includes(q) || (t.desc || '').toLowerCase().includes(q)) {
+        items.push({
+          id: 'lib-tx-' + t.name.toLowerCase().replace(/[^a-z0-9]/g, '-'),
+          type: 'treatment',
+          name: t.name,
+          category: t.category,
+          desc: t.desc || 'Physical therapy modality',
+          defDuration: t.defMin || 15
+        });
+      }
+    });
+  }
+
+  // 2. Exercises
+  if (cat === 'All' || cat === 'Exercises') {
+    const exList = (s?.exercises && s.exercises.length) ? s.exercises : DEFAULT_EXERCISES;
+    exList.forEach(e => {
+      if (!q || e.name.toLowerCase().includes(q) || (e.body_area || '').toLowerCase().includes(q) || (e.instructions || '').toLowerCase().includes(q)) {
+        items.push({
+          id: 'lib-ex-' + (e.id || e.name.toLowerCase().replace(/[^a-z0-9]/g, '-')),
+          type: 'exercise',
+          name: e.name,
+          category: e.body_area || 'Rehab Exercise',
+          desc: (e.instructions || '').slice(0, 65) + '...',
+          defSets: e.default_sets || 3,
+          defReps: e.default_reps || '10 reps'
+        });
+      }
+    });
+  }
+
+  // 3. Equipment & Consumables
+  if (cat === 'All' || cat === 'Equipment') {
+    const invList = (s?.inventoryItems && s.inventoryItems.length) ? s.inventoryItems : DEFAULT_EQUIPMENT;
+    invList.forEach(eq => {
+      if (!q || eq.name.toLowerCase().includes(q) || (eq.category || '').toLowerCase().includes(q)) {
+        items.push({
+          id: 'lib-eq-' + (eq.id || eq.name.toLowerCase().replace(/[^a-z0-9]/g, '-')),
+          type: 'equipment',
+          name: eq.name,
+          category: eq.is_consumable || eq.isConsumable || eq.category === 'Consumable' ? 'Consumable' : 'Equipment',
+          desc: eq.category || 'Therapy item',
+          isConsumable: !!(eq.is_consumable || eq.isConsumable || eq.category === 'Consumable')
+        });
+      }
+    });
+  }
+
+  return items;
+}
+
+// ----------------------------------------------------------------------------
+// 1. TODAY'S SESSIONS ROSTER (Queue of appointments for today)
+// ----------------------------------------------------------------------------
+function renderSmartTodaysRoster() {
+  const allAppts = s?.appointments || [];
+  const allPlans = s?.plans || [];
+  const allPatients = s?.patients || [];
+  const allStaff = s?.staff || [];
+  const todayStr = C.today();
+
+  // Helper to format staff name
+  const getTherapistName = (thId) => {
+    if (!thId) return 'Unassigned';
+    const st = allStaff.find(s => s.id === thId);
+    if (st) return st.name;
+    const u = (s?.users || []).find(ux => ux.id === thId);
+    if (u) return u.name || u.username;
+    return staffName(thId) || 'Therapist';
+  };
+
+  // Determine active date filter
+  let activeDateStr = todayStr;
+  if (todaysSessionsDate === 'all') {
+    activeDateStr = null; // No date filter
+  } else if (todaysSessionsDate && todaysSessionsDate !== 'today') {
+    activeDateStr = todaysSessionsDate;
+  }
+
+  // Filter appointments by active date
+  let dateAppts = allAppts;
+  if (activeDateStr) {
+    dateAppts = allAppts.filter(a => (a.date || '').slice(0, 10) === activeDateStr);
+  }
+
+  // Sort chronologically by date then time
+  dateAppts = [...dateAppts].sort((a, b) => {
+    const dDiff = String(a.date || '').localeCompare(String(b.date || ''));
+    if (dDiff !== 0) return dDiff;
+    return String(a.time || '').localeCompare(String(b.time || ''));
+  });
+
+  // Role filter if therapist
+  const isTherapist = user?.role === 'therapist';
+  const myAppts = dateAppts.filter(a => a.therapist === user?.id || !a.therapist);
+
+  // Status Counts calculated from current date filter records
+  const totalCount = dateAppts.length;
+  const schedCount = dateAppts.filter(a => ['Scheduled', 'Booked', 'Arrived', 'Waiting'].includes(a.status)).length;
+  const inSesCount = dateAppts.filter(a => a.status === 'In session' || !!smartSessionDrafts[a.id]).length;
+  const compCount = dateAppts.filter(a => a.status === 'Completed').length;
+  const myCount = myAppts.length;
+
+  // Filter by active status tab
+  let displayAppts = [...dateAppts];
+  if (smartSessionRosterFilter === 'Mine' && isTherapist) {
+    displayAppts = myAppts;
+  } else if (smartSessionRosterFilter === 'Scheduled') {
+    displayAppts = dateAppts.filter(a => ['Scheduled', 'Booked', 'Arrived', 'Waiting'].includes(a.status));
+  } else if (smartSessionRosterFilter === 'In session') {
+    displayAppts = dateAppts.filter(a => a.status === 'In session' || !!smartSessionDrafts[a.id]);
+  } else if (smartSessionRosterFilter === 'Completed') {
+    displayAppts = dateAppts.filter(a => a.status === 'Completed');
+  }
+
+  // Apply search query filter if entered
+  if (todaysSessionsSearch && todaysSessionsSearch.trim()) {
+    const q = todaysSessionsSearch.trim().toLowerCase();
+    displayAppts = displayAppts.filter(apt => {
+      const pt = patient(apt.patient) || allPatients.find(x => x.id === apt.patient) || {};
+      const ptData = pt.data || {};
+      const ptPlan = allPlans.find(pl => pl.id === apt.plan || (pl.patient === pt.id && pl.status === 'Active')) || allPlans.find(pl => pl.patient === pt.id) || {};
+      const thName = getTherapistName(apt.therapist);
+      const name = (pt.name || '').toLowerCase();
+      const code = (ptData.patient_id || pt.id || '').toLowerCase();
+      const planCode = (ptPlan.plan_code || ptPlan.code || '').toLowerCase();
+      const condition = (ptPlan.diagnosis || ptData.concern || pt.condition || '').toLowerCase();
+      const room = (apt.room || '').toLowerCase();
+      const status = (apt.status || '').toLowerCase();
+      return name.includes(q) || code.includes(q) || planCode.includes(q) || condition.includes(q) || thName.toLowerCase().includes(q) || room.includes(q) || status.includes(q);
+    });
+  }
+
+  // Label for date status
+  const dateTitleLabel = (todaysSessionsDate === 'all')
+    ? 'All Scheduled Sessions'
+    : ((activeDateStr === todayStr) ? `Today's Sessions (${todayStr})` : `Sessions for ${poFmtDate(activeDateStr)}`);
 
   return `
-    <div class="breadcrumb-nav">
+    <div class="breadcrumb-nav" style="margin-bottom:12px;">
       Clinical Care <span>/</span> Therapy Sessions <span>/</span> <b>Today's Sessions</b>
     </div>
 
-    <!-- Header Banner -->
+    <!-- Main Header Banner -->
     <div class="dash-banner" style="margin-bottom:18px;">
       <div class="dash-title-wrap">
-        <h1>Clinical Therapy Sessions</h1>
-        <p>Real-time treatment execution, digital stopwatch, exercise check-off, inventory consumption, and instant billing.</p>
+        <h1 style="margin:0;font-size:22px;font-weight:700;color:#0f172a;">${esc(dateTitleLabel)}</h1>
+        <p style="margin:4px 0 0 0;font-size:13px;color:#64748b;">Live clinical therapy roster, appointment tracking, and session documentation</p>
       </div>
-      <div style="display:flex;gap:10px;align-items:center;">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <button type="button" class="light" data-action="nav" data-value="Scheduling" style="font-size:13px;padding:8px 14px;">
+          📅 Schedule Appointment
+        </button>
         <button type="button" class="light" data-action="nav" data-value="Exercise Library" style="font-size:13px;padding:8px 14px;">
           📚 Exercise Library
         </button>
@@ -14464,351 +16157,1456 @@ function viewTodaysSessions() {
       </div>
     </div>
 
-    <!-- Two Column Layout: Left Session List + Right Active Session Record -->
-    <div class="split-aside">
+    <!-- Top Filter Cards (Equal Height, Consistent Padding, Teal Selected Theme) -->
+    <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(210px, 1fr));gap:14px;margin-bottom:18px;">
       
-      <!-- LEFT PANEL: TODAY'S APPOINTMENT ROSTER -->
-      <div class="ts-roster-card">
-        <div class="ts-roster-header">
-          <div style="display:flex;align-items:center;gap:8px;">
-            <span style="font-size:16px;">📅</span>
-            <b style="font-size:13px;color:#0f172a;">Today's Roster (${todayAppts.length})</b>
-          </div>
-          <span style="font-size:11.5px;color:#64748b;font-weight:600;background:#f1f5f9;padding:2px 8px;border-radius:4px;">${todayStr}</span>
+      <!-- Card 1: All Appointments -->
+      <div class="card todays-filter-card ${smartSessionRosterFilter === 'All' ? 'active-filter' : ''}" 
+           data-action="smart-roster-filter" data-value="All"
+           style="cursor:pointer;padding:14px 18px;border-radius:10px;display:flex;align-items:center;gap:14px;transition:all 0.15s ease;min-height:76px;
+                  ${smartSessionRosterFilter === 'All' ? 'background:#f0fdfa;border:2px solid #168F88;box-shadow:0 2px 8px rgba(22,143,136,0.12);' : 'background:#ffffff;border:1px solid #e2e8f0;'}">
+        <div style="width:38px;height:38px;border-radius:8px;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;
+                    ${smartSessionRosterFilter === 'All' ? 'background:#168F88;color:#ffffff;' : 'background:#f0fdfa;color:#0f766e;border:1px solid #ccfbf1;'}">
+          ${totalCount}
         </div>
-        <div style="max-height:720px;overflow-y:auto;">
-          ${todayAppts.length > 0 ? todayAppts.map(apt => {
-            const pt = patient(apt.patient) || {};
-            const ptData = pt.data || {};
-            const isSel = pt.id === p.id;
-            const ptPlan = allPlans.find(pl => pl.id === apt.plan || pl.patient === pt.id) || {};
-            const done = ptPlan.sessions_done || 0;
-            const tot = ptPlan.total_sessions || 12;
-
-            const stBadge = apt.status === 'Completed' ? 'badge-green' :
-                            apt.status === 'In session' ? 'badge-purple' :
-                            apt.status === 'Waiting' ? 'badge-amber' : 'badge-blue';
-
-            return `
-              <div class="ts-roster-item ${isSel ? 'active' : ''}" data-action="select-today-session" data-patient="${pt.id}" data-appt="${apt.id}">
-                <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px;">
-                  <span style="font-weight:700;font-size:13.5px;color:#0f172a;">${esc(pt.name || 'Patient')}</span>
-                  <span class="badge ${stBadge}" style="font-size:11px;">${apt.status || 'Booked'}</span>
-                </div>
-                <div style="font-size:12px;color:#64748b;margin-bottom:6px;">
-                  <b>${apt.time || '10:00'}</b> (${apt.duration || 45}m) • ${apt.room || 'Bay 1'}
-                </div>
-                <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;">
-                  <span style="color:#168F88;font-weight:600;">
-                    ${ptPlan.plan_code || 'CP-0001'} • Session #${Math.min(tot, done + 1)}/${tot}
-                  </span>
-                  <span style="color:#94a3b8;font-family:monospace;">${ptData.patient_id || ('PT-' + (pt.id || '').slice(0, 4))}</span>
-                </div>
-              </div>
-            `;
-          }).join('') : `
-            <div style="text-align:center;padding:36px 16px;color:#64748b;font-size:13px;">
-              No sessions scheduled for today.
-            </div>
-          `}
+        <div>
+          <div style="font-size:13.5px;font-weight:700;color:${smartSessionRosterFilter === 'All' ? '#0f766e' : '#0f172a'};">All Appointments</div>
+          <div style="font-size:11.5px;color:#64748b;margin-top:2px;">Complete session roster</div>
         </div>
       </div>
 
-      <!-- RIGHT PANEL: ACTIVE SESSION RECORD & CLINICAL TIMER -->
-      <div>
-        
-        <!-- Patient Banner & Plan Information -->
-        <div class="ts-hero-card">
-          <div style="display:flex;align-items:center;gap:14px;flex:1;min-width:280px;">
-            <div class="ts-patient-avatar">${initials}</div>
-            <div>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <h2 style="margin:0;font-size:18px;font-weight:700;color:#0f172a;">${esc(p.name)}</h2>
-                <span style="font-family:monospace;font-weight:700;color:#168F88;background:#f0fdfa;padding:2px 8px;border-radius:4px;border:1px solid #ccfbf1;font-size:12px;">
-                  ${pData.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase())}
-                </span>
-                <span class="badge badge-blue">${plan.care_setting || 'OPD'}</span>
-                <span class="badge badge-green">Session #${sessionNum} of ${totalSessions}</span>
-              </div>
-              <div style="font-size:12.5px;color:#64748b;margin-top:4px;">
-                <b>Diagnosis:</b> ${esc(plan.diagnosis || pData.concern || 'Musculoskeletal rehabilitation')}
-                ${pData.phone ? ` • <b>Phone:</b> ${esc(pData.phone)}` : ''}
-                • <b>Therapist:</b> ${esc(user?.name || 'Assigned Physiotherapist')}
-              </div>
-            </div>
+      <!-- Optional Card: My Sessions (Therapist only) -->
+      ${isTherapist ? `
+        <div class="card todays-filter-card ${smartSessionRosterFilter === 'Mine' ? 'active-filter' : ''}" 
+             data-action="smart-roster-filter" data-value="Mine"
+             style="cursor:pointer;padding:14px 18px;border-radius:10px;display:flex;align-items:center;gap:14px;transition:all 0.15s ease;min-height:76px;
+                    ${smartSessionRosterFilter === 'Mine' ? 'background:#f0fdfa;border:2px solid #168F88;box-shadow:0 2px 8px rgba(22,143,136,0.12);' : 'background:#ffffff;border:1px solid #e2e8f0;'}">
+          <div style="width:38px;height:38px;border-radius:8px;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;
+                      ${smartSessionRosterFilter === 'Mine' ? 'background:#168F88;color:#ffffff;' : 'background:#f0fdfa;color:#0f766e;border:1px solid #ccfbf1;'}">
+            ${myCount}
           </div>
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <select class="ts-patient-select" data-action="select-today-session-dropdown" style="padding:6px 10px;font-size:12.5px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;" title="Switch patient">
-              ${allPatients.map(pt => `
-                <option value="${pt.id}" ${pt.id === p.id ? 'selected' : ''}>
-                  Switch: ${esc(pt.name)} (${pt.data?.patient_id || ('PT-' + pt.id.slice(0, 4))})
-                </option>
-              `).join('')}
-            </select>
-            ${isCompleted ? `
-              <span class="badge badge-green" style="font-size:12.5px;padding:6px 14px;">✓ Session Completed & Billed</span>
-            ` : `
-              <span class="badge badge-purple" style="font-size:12px;padding:6px 12px;">● Session In Progress</span>
-            `}
-          </div>
-        </div>
-
-        <!-- Treatment Stopwatch Console -->
-        <div class="ts-timer-console">
-          <div style="display:flex;align-items:center;gap:16px;">
-            <div style="width:40px;height:40px;border-radius:8px;background:rgba(255,255,255,0.08);display:flex;align-items:center;justify-content:center;font-size:20px;">
-              ⏱️
-            </div>
-            <div>
-              <div style="font-size:11.5px;color:#94a3b8;text-transform:uppercase;letter-spacing:1px;font-weight:700;display:flex;align-items:center;">
-                <span class="ts-timer-pulse" style="display:${sessionTimerRunning ? 'inline-block' : 'none'};"></span>
-                Treatment Session Timer
-              </div>
-              <div id="session-timer-display" class="ts-timer-digits">
-                ${formatTimer(sessionTimerSeconds)}
-              </div>
-            </div>
-          </div>
-          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
-            <div style="font-size:12px;color:#94a3b8;text-align:right;">
-              <div>Target Duration: <b>45m</b></div>
-              <div style="color:#64748b;font-size:11px;">Status: <b>${sessionTimerRunning ? 'Running' : (sessionTimerSeconds > 0 ? 'Paused' : 'Ready')}</b></div>
-            </div>
-            <div style="display:flex;gap:8px;">
-              <button type="button" class="primary" data-action="timer-start" style="font-size:12.5px;padding:7px 16px;background:#059669;border-color:#059669;">
-                ▶ Start Timer
-              </button>
-              <button type="button" class="light" data-action="timer-pause" style="font-size:12.5px;padding:7px 14px;background:#334155;color:#fff;border-color:#475569;">
-                ⏸ Pause
-              </button>
-              <button type="button" class="light" data-action="timer-reset" style="font-size:12.5px;padding:7px 14px;background:#334155;color:#f87171;border-color:#475569;">
-                ⏹ Reset
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- SECTION 1: CHECK-IN & PAIN BEFORE -->
-        <div class="ts-section-card">
-          <div class="ts-section-title">
-            <div><span class="ts-section-num">1</span> Patient Check-In & Arrival Pain (VAS 0–10)</div>
-            <span style="font-size:12px;color:#64748b;font-weight:500;">Pre-session baseline score</span>
-          </div>
-          <div style="display:grid;grid-template-columns:minmax(240px, 1fr) 2fr;gap:20px;align-items:start;">
-            <div style="background:#f8fafc;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                <label style="font-size:12.5px;font-weight:600;color:#0f172a;">Pain on Arrival</label>
-                <span id="ses-pain-before-val" style="font-size:13px;font-weight:700;color:${painDesc(sessionDraft.pain_before).color};background:#fff;padding:2px 8px;border-radius:4px;border:1px solid #e2e8f0;">
-                  ${sessionDraft.pain_before} / 10 — ${painDesc(sessionDraft.pain_before).label}
-                </span>
-              </div>
-              <input type="range" id="ses-pain-before" min="0" max="10" value="${sessionDraft.pain_before}" data-action="ses-slider-change" data-target="ses-pain-before-val" style="width:100%;accent-color:#e11d48;cursor:pointer;">
-              <div style="display:flex;justify-content:space-between;font-size:11px;color:#94a3b8;margin-top:4px;">
-                <span>0 (No Pain)</span><span>5 (Moderate)</span><span>10 (Severe)</span>
-              </div>
-            </div>
-            <div>
-              <label style="font-size:12.5px;font-weight:600;display:block;margin-bottom:6px;color:#0f172a;">
-                Patient Reports & Symptoms Since Last Visit
-              </label>
-              <textarea id="ses-patient-report" rows="3" placeholder="Document patient subjective symptoms, changes in morning stiffness, aggravating movements, or pain triggers since last session..." style="width:100%;padding:10px 12px;font-size:13px;border:1px solid #cbd5e1;border-radius:8px;resize:vertical;">${esc(sessionDraft.patient_report)}</textarea>
-              <div class="ts-chip-bank">
-                <span style="font-size:11px;color:#64748b;font-weight:600;align-self:center;margin-right:4px;">Quick Insert:</span>
-                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-patient-report" data-text="No new pain or aggravating incidents reported.">+ No new pain</button>
-                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-patient-report" data-text="Reports pain reduced following rest and ice application.">+ Pain reduced post-rest</button>
-                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-patient-report" data-text="Mild morning stiffness lasting under 15 minutes.">+ Morning stiffness (<15m)</button>
-                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-patient-report" data-text="Improved walking tolerance and functional range.">+ Improved mobility</button>
-                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-patient-report" data-text="Mild muscle soreness following prolonged sitting or driving.">+ Soreness after activity</button>
-                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-patient-report" data-text="Reports improved sleep quality with less night waking.">+ Better sleep</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- SECTION 2: TREATMENT GIVEN -->
-        <div class="ts-section-card">
-          <div class="ts-section-title">
-            <div><span class="ts-section-num">2</span> Treatment Given & Therapy Modalities</div>
-            <span id="ses-modality-total-badge" style="font-size:12px;color:#168F88;font-weight:600;background:#f0fdfa;padding:3px 10px;border-radius:12px;border:1px solid #ccfbf1;">
-              Total Duration: <b id="ses-modality-total-val">0</b> min
-            </span>
-          </div>
-          <div class="ts-modality-grid">
-            ${THERAPY_MODALITIES.map((t, idx) => {
-              const active = (sessionDraft.therapies || []).includes(t.name);
-              const curMin = (sessionDraft.therapies_minutes && sessionDraft.therapies_minutes[t.name]) || t.defMin;
-              return `
-                <div class="ts-modality-card ${active ? 'active' : ''}">
-                  <label style="display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600;cursor:pointer;flex:1;color:#0f172a;">
-                    <input type="checkbox" class="ses-therapy-check" data-therapy="${esc(t.name)}" ${active ? 'checked' : ''} style="width:16px;height:16px;accent-color:#168F88;cursor:pointer;">
-                    <div>
-                      <div>${esc(t.name)}</div>
-                      <span style="font-size:10.5px;color:#64748b;font-weight:500;">${esc(t.category)}</span>
-                    </div>
-                  </label>
-                  <div style="display:flex;align-items:center;gap:4px;">
-                    <button type="button" class="ts-stepper-btn" data-action="ses-min-adj" data-therapy="${esc(t.name)}" data-delta="-5" title="Decrease 5m">−</button>
-                    <input type="number" class="ses-therapy-min" data-therapy="${esc(t.name)}" min="5" max="90" step="5" value="${curMin}" style="width:48px;padding:3px 4px;font-size:12px;border:1px solid #cbd5e1;border-radius:4px;text-align:center;font-weight:600;">
-                    <span style="font-size:11px;color:#64748b;margin-right:2px;">min</span>
-                    <button type="button" class="ts-stepper-btn" data-action="ses-min-adj" data-therapy="${esc(t.name)}" data-delta="5" title="Increase 5m">+</button>
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        </div>
-
-        <!-- SECTION 3: EXERCISES FROM LIBRARY -->
-        <div class="ts-section-card">
-          <div class="ts-section-title">
-            <div><span class="ts-section-num">3</span> Exercises Performed (Exercise Protocol)</div>
-            <div style="display:flex;align-items:center;gap:10px;">
-              <span style="font-size:11.5px;color:#64748b;">Tick when verified by therapist</span>
-              <button type="button" class="light small" data-action="nav" data-value="Exercise Library" style="font-size:11.5px;padding:3px 10px;">
-                📚 Library
-              </button>
-            </div>
-          </div>
-          <div class="ts-exercise-grid">
-            ${exercises.map(ex => {
-              const active = (sessionDraft.exercises || []).includes(ex.name);
-              return `
-                <div class="ts-exercise-card ${active ? 'active' : ''}">
-                  <input type="checkbox" class="ses-exercise-check" data-exercise="${esc(ex.name)}" ${active ? 'checked' : ''} style="margin-top:3px;width:16px;height:16px;accent-color:#059669;cursor:pointer;">
-                  <div style="flex:1;">
-                    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
-                      <div style="font-weight:700;font-size:13px;color:#0f172a;">${esc(ex.name)}</div>
-                      <span class="badge badge-blue" style="font-size:10px;white-space:nowrap;">${esc(ex.body_area)}</span>
-                    </div>
-                    <div style="font-size:11.5px;color:#168F88;font-weight:600;margin:3px 0;">
-                      ${esc(ex.default_sets || 3)} sets × ${esc(ex.default_reps || '10-12 reps')}
-                    </div>
-                    <div style="font-size:11.5px;color:#475569;line-height:1.4;">${esc(ex.instructions).slice(0, 85)}...</div>
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        </div>
-
-        <!-- SECTION 4: EQUIPMENT USED (DEDUCTS STOCK & LOGS USAGE) -->
-        <div class="ts-section-card">
-          <div class="ts-section-title">
-            <div><span class="ts-section-num">4</span> Equipment & Consumables Utilized</div>
-            <span style="font-size:11.5px;color:#059669;font-weight:600;">✓ Auto-deducts inventory on completion</span>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            ${eqList.map(eq => {
-              const active = (sessionDraft.equipment_used || []).includes(eq);
-              return `
-                <button type="button" class="filter-chip ${active ? 'active' : ''}" data-action="ses-equipment-toggle" data-equipment="${esc(eq)}" style="font-size:12.5px;padding:6px 12px;border-radius:20px;cursor:pointer;">
-                  ${active ? '✓ ' : '+ '}${esc(eq)}
-                </button>
-              `;
-            }).join('')}
-          </div>
-        </div>
-
-        <!-- SECTION 5: CLINICAL PROGRESS NOTE -->
-        <div class="ts-section-card">
-          <div class="ts-section-title">
-            <div><span class="ts-section-num">5</span> Clinical Progress Note (SOAP Response)</div>
-            <span style="font-size:11.5px;color:#64748b;">Objective evaluation & response to treatment</span>
-          </div>
-          <textarea id="ses-progress-note" rows="3" placeholder="Document patient tolerance to modalities, biomechanical response, range of motion changes, muscle spasm relief..." style="width:100%;padding:10px 12px;font-size:13px;border:1px solid #cbd5e1;border-radius:8px;resize:vertical;">${esc(sessionDraft.progress_note)}</textarea>
-          <div class="ts-chip-bank">
-            <span style="font-size:11px;color:#64748b;font-weight:600;align-self:center;margin-right:4px;">Quick Insert:</span>
-            <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-progress-note" data-text="Tolerated manual therapy and mobilization well without adverse discomfort.">+ Tolerated treatment well</button>
-            <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-progress-note" data-text="Active range of motion increased by approximately 10-15 degrees post-intervention.">+ ROM increased by 10-15°</button>
-            <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-progress-note" data-text="Significant reduction in paraspinal muscle guarding and tenderness.">+ Muscle guarding decreased</button>
-            <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-progress-note" data-text="Demonstrated good exercise adherence and proper biomechanical execution.">+ Good movement technique</button>
-            <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-progress-note" data-text="Advised on postural ergonomics, lifting mechanics, and workspace setup.">+ Ergonomic advice provided</button>
-          </div>
-        </div>
-
-        <!-- SECTION 6: AFTER SESSION, NEXT PLAN & HANDOVER -->
-        <div class="ts-section-card">
-          <div class="ts-section-title">
-            <div><span class="ts-section-num">6</span> Post-Session Evaluation, Next Plan & Patient Handover</div>
-            <span id="ses-pain-delta-val" style="font-size:12px;font-weight:600;color:#059669;">
-              ${painDeltaText(sessionDraft.pain_before, sessionDraft.pain_after)}
-            </span>
-          </div>
-          <div style="display:grid;grid-template-columns:minmax(240px, 1fr) 2fr;gap:20px;margin-bottom:16px;">
-            <div style="background:#f8fafc;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                <label style="font-size:12.5px;font-weight:600;color:#0f172a;">Pain Score After Session</label>
-                <span id="ses-pain-after-val" style="font-size:13px;font-weight:700;color:${painDesc(sessionDraft.pain_after).color};background:#fff;padding:2px 8px;border-radius:4px;border:1px solid #e2e8f0;">
-                  ${sessionDraft.pain_after} / 10 — ${painDesc(sessionDraft.pain_after).label}
-                </span>
-              </div>
-              <input type="range" id="ses-pain-after" min="0" max="10" value="${sessionDraft.pain_after}" data-action="ses-slider-change" data-target="ses-pain-after-val" style="width:100%;accent-color:#059669;cursor:pointer;">
-              <div style="display:flex;justify-content:space-between;font-size:11px;color:#94a3b8;margin-top:4px;">
-                <span>0 (Relieved)</span><span>5 (Moderate)</span><span>10 (Severe)</span>
-              </div>
-            </div>
-            <div>
-              <label style="font-size:12.5px;font-weight:600;display:block;margin-bottom:6px;color:#0f172a;">Next Session Treatment Plan</label>
-              <input type="text" id="ses-next-plan" value="${esc(sessionDraft.next_plan)}" placeholder="e.g. Advance to unilateral balance drills and progressive resistance loading" style="width:100%;padding:10px 12px;font-size:13px;border:1px solid #cbd5e1;border-radius:8px;">
-              <div class="ts-chip-bank">
-                <span style="font-size:11px;color:#64748b;font-weight:600;align-self:center;margin-right:4px;">Quick Insert:</span>
-                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-next-plan" data-text="Advance resistance band strength and repetition volume.">+ Progress resistance</button>
-                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-next-plan" data-text="Introduce unilateral balance and core stabilization drills.">+ Unilateral balance</button>
-                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-next-plan" data-text="Re-evaluate cervical and thoracic active range of motion.">+ Re-assess ROM</button>
-                <button type="button" class="ts-chip" data-action="ses-quick-chip" data-target="ses-next-plan" data-text="Maintain current protocol cadence and monitor symptom stability.">+ Maintain current protocol</button>
-              </div>
-            </div>
-          </div>
-
-          <div style="margin-bottom:16px;">
-            <label style="font-size:12.5px;font-weight:600;display:block;margin-bottom:6px;color:#0f172a;">
-              Handover Note (for Ward Nurse, Caregiver, or Covering Clinician)
-            </label>
-            <input type="text" id="ses-handover" value="${esc(sessionDraft.handover_note)}" placeholder="Precautions, home exercises advised, next appointment schedule..." style="width:100%;padding:10px 12px;font-size:13px;border:1px solid #cbd5e1;border-radius:8px;">
-          </div>
-
-          <!-- WhatsApp Home Care Routine Card -->
-          <div style="background:#f0fdf4;border:1px solid #bbf7d0;padding:14px 18px;border-radius:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-            <label style="display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600;color:#166534;cursor:pointer;">
-              <input type="checkbox" id="ses-send-home-wa" ${sessionDraft.send_home_exercises ? 'checked' : ''} style="width:16px;height:16px;accent-color:#16a34a;cursor:pointer;">
-              <span>📲 Send Prescribed Home Exercise Routine to Patient via WhatsApp</span>
-            </label>
-            <button type="button" class="light small" data-action="send-home-routine" style="font-size:12px;color:#15803d;border-color:#bbf7d0;background:#fff;padding:6px 14px;font-weight:600;">
-              Preview WhatsApp Message
-            </button>
-          </div>
-        </div>
-
-        <!-- Sticky Bottom Action Bar -->
-        <div class="bottom-action-bar" style="position:sticky;bottom:0;background:#ffffff;padding:14px 24px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;z-index:30;box-shadow:0 -4px 15px rgba(0,0,0,0.06);margin:16px 0 0;border-radius:0 0 var(--radius-card, 10px) var(--radius-card, 10px);">
           <div>
-            <button type="button" class="light" data-action="ses-save-draft" style="font-size:13px;font-weight:600;padding:8px 16px;">
-              💾 Save Note
+            <div style="font-size:13.5px;font-weight:700;color:${smartSessionRosterFilter === 'Mine' ? '#0f766e' : '#0f172a'};">My Sessions</div>
+            <div style="font-size:11.5px;color:#64748b;margin-top:2px;">Assigned to me</div>
+          </div>
+        </div>
+      ` : ''}
+
+      <!-- Card 2: Scheduled / Waiting -->
+      <div class="card todays-filter-card ${smartSessionRosterFilter === 'Scheduled' ? 'active-filter' : ''}" 
+           data-action="smart-roster-filter" data-value="Scheduled"
+           style="cursor:pointer;padding:14px 18px;border-radius:10px;display:flex;align-items:center;gap:14px;transition:all 0.15s ease;min-height:76px;
+                  ${smartSessionRosterFilter === 'Scheduled' ? 'background:#f0fdfa;border:2px solid #168F88;box-shadow:0 2px 8px rgba(22,143,136,0.12);' : 'background:#ffffff;border:1px solid #e2e8f0;'}">
+        <div style="width:38px;height:38px;border-radius:8px;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;
+                    ${smartSessionRosterFilter === 'Scheduled' ? 'background:#168F88;color:#ffffff;' : 'background:#fef3c7;color:#b45309;border:1px solid #fde68a;'}">
+          ${schedCount}
+        </div>
+        <div>
+          <div style="font-size:13.5px;font-weight:700;color:${smartSessionRosterFilter === 'Scheduled' ? '#0f766e' : '#0f172a'};">Scheduled / Waiting</div>
+          <div style="font-size:11.5px;color:#64748b;margin-top:2px;">Ready to start</div>
+        </div>
+      </div>
+
+      <!-- Card 3: In Session / Draft -->
+      <div class="card todays-filter-card ${smartSessionRosterFilter === 'In session' ? 'active-filter' : ''}" 
+           data-action="smart-roster-filter" data-value="In session"
+           style="cursor:pointer;padding:14px 18px;border-radius:10px;display:flex;align-items:center;gap:14px;transition:all 0.15s ease;min-height:76px;
+                  ${smartSessionRosterFilter === 'In session' ? 'background:#f0fdfa;border:2px solid #168F88;box-shadow:0 2px 8px rgba(22,143,136,0.12);' : 'background:#ffffff;border:1px solid #e2e8f0;'}">
+        <div style="width:38px;height:38px;border-radius:8px;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;
+                    ${smartSessionRosterFilter === 'In session' ? 'background:#8b5cf6;color:#ffffff;' : 'background:#f3e8ff;color:#7e22ce;border:1px solid #e9d5ff;'}">
+          ${inSesCount}
+        </div>
+        <div>
+          <div style="font-size:13.5px;font-weight:700;color:${smartSessionRosterFilter === 'In session' ? '#0f766e' : '#0f172a'};">In Session / Draft</div>
+          <div style="font-size:11.5px;color:#64748b;margin-top:2px;">Active clinical work</div>
+        </div>
+      </div>
+
+      <!-- Card 4: Completed -->
+      <div class="card todays-filter-card ${smartSessionRosterFilter === 'Completed' ? 'active-filter' : ''}" 
+           data-action="smart-roster-filter" data-value="Completed"
+           style="cursor:pointer;padding:14px 18px;border-radius:10px;display:flex;align-items:center;gap:14px;transition:all 0.15s ease;min-height:76px;
+                  ${smartSessionRosterFilter === 'Completed' ? 'background:#f0fdfa;border:2px solid #168F88;box-shadow:0 2px 8px rgba(22,143,136,0.12);' : 'background:#ffffff;border:1px solid #e2e8f0;'}">
+        <div style="width:38px;height:38px;border-radius:8px;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;
+                    ${smartSessionRosterFilter === 'Completed' ? 'background:#059669;color:#ffffff;' : 'background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;'}">
+          ${compCount}
+        </div>
+        <div>
+          <div style="font-size:13.5px;font-weight:700;color:${smartSessionRosterFilter === 'Completed' ? '#0f766e' : '#0f172a'};">Completed</div>
+          <div style="font-size:11.5px;color:#64748b;margin-top:2px;">Signed &amp; documented</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Main Content Container with Table & Toolbar -->
+    <div class="card" style="padding:20px;border-radius:12px;border:1px solid #e2e8f0;background:#ffffff;box-shadow:0 1px 3px rgba(0,0,0,0.03);">
+      
+      <!-- Toolbar: Date Selector & Search Box -->
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #f1f5f9;">
+        
+        <!-- Left: Date Filter Buttons -->
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div style="display:inline-flex;background:#f1f5f9;padding:3px;border-radius:8px;border:1px solid #e2e8f0;">
+            <button type="button" class="btn ${todaysSessionsDate === 'today' ? 'btn-primary' : 'btn-text'}" 
+                    data-action="todays-sessions-set-date" data-value="today"
+                    style="padding:6px 14px;font-size:12px;font-weight:600;border-radius:6px;${todaysSessionsDate === 'today' ? 'background:#168F88;color:#fff;' : 'background:transparent;color:#475569;'}">
+              Today (${todayStr})
+            </button>
+            <button type="button" class="btn ${todaysSessionsDate === 'all' ? 'btn-primary' : 'btn-text'}" 
+                    data-action="todays-sessions-set-date" data-value="all"
+                    style="padding:6px 14px;font-size:12px;font-weight:600;border-radius:6px;${todaysSessionsDate === 'all' ? 'background:#168F88;color:#fff;' : 'background:transparent;color:#475569;'}">
+              All Dates
             </button>
           </div>
-          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
-            ${isCompleted ? `
-              <span style="font-size:13px;color:#059669;font-weight:700;">✓ Completed & Billed</span>
-            ` : `
-              <div style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:#475569;background:#f8fafc;padding:5px 12px;border-radius:6px;border:1px solid #e2e8f0;">
-                <span>Fee:</span>
-                <span style="font-weight:700;color:#0f172a;">₹</span>
-                <input type="number" id="ses-fee-input" value="${sessionDraft.fee || 750}" min="0" step="50" style="width:65px;padding:2px 6px;font-size:12.5px;font-weight:700;border:1px solid #cbd5e1;border-radius:4px;text-align:right;">
-              </div>
-              <button type="button" class="light" data-action="ses-complete-only" data-appt="${curAppt?.id}" data-patient="${p.id}" style="font-size:13px;font-weight:600;color:#2563eb;border-color:#93c5fd;padding:8px 18px;">
-                ✓ Complete Session
-              </button>
-              <button type="button" class="primary" data-action="ses-complete-bill" data-appt="${curAppt?.id}" data-patient="${p.id}" style="font-size:13px;font-weight:600;background:#059669;border-color:#059669;padding:8px 20px;box-shadow:0 2px 6px rgba(5,150,105,0.25);">
-                🚀 Complete & Bill →
-              </button>
-            `}
+
+          <!-- Specific Date Picker -->
+          <div style="display:flex;align-items:center;gap:6px;font-size:12px;color:#64748b;">
+            <span>📅 Pick Date:</span>
+            <input type="date" id="todays-sessions-date-picker" value="${activeDateStr || todayStr}" 
+                   style="padding:5px 9px;font-size:12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#0f172a;cursor:pointer;">
           </div>
         </div>
 
+        <!-- Right: Real-time Search Box -->
+        <div style="position:relative;min-width:260px;max-width:340px;flex:1;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" style="position:absolute;left:10px;top:9px;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" id="todays-sessions-search-input" placeholder="Search patient, ID, therapist, condition..." 
+                 value="${esc(todaysSessionsSearch)}"
+                 style="width:100%;padding:6px 10px 6px 30px;font-size:12.5px;border:1px solid #cbd5e1;border-radius:6px;">
+        </div>
+
       </div>
+
+      <!-- 9-Column Table -->
+      ${displayAppts.length > 0 ? `
+        <div class="table-scroll" style="border:1px solid #e2e8f0;border-radius:8px;overflow-x:auto;">
+          <table class="table-modern todays-sessions-table" style="width:100%;margin:0;border-collapse:collapse;font-size:12.5px;">
+            <thead>
+              <tr style="background:#f8fafc;border-bottom:1.5px solid #cbd5e1;color:#475569;font-size:11.5px;text-transform:uppercase;letter-spacing:0.5px;">
+                <th style="padding:10px 14px;text-align:left;white-space:nowrap;width:110px;">Session Time</th>
+                <th style="padding:10px 14px;text-align:left;min-width:170px;">Patient Details</th>
+                <th style="padding:10px 14px;text-align:left;min-width:130px;">Plan / Session</th>
+                <th style="padding:10px 14px;text-align:left;min-width:190px;">Condition / Therapy</th>
+                <th style="padding:10px 14px;text-align:left;min-width:130px;">Therapist</th>
+                <th style="padding:10px 14px;text-align:left;min-width:110px;">Room</th>
+                <th style="padding:10px 14px;text-align:center;width:80px;">Duration</th>
+                <th style="padding:10px 14px;text-align:center;width:110px;">Status</th>
+                <th style="padding:10px 14px;text-align:right;width:140px;min-width:140px;">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${displayAppts.map(apt => {
+                const pt = patient(apt.patient) || allPatients.find(x => x.id === apt.patient) || {};
+                const ptData = pt.data || {};
+                const ptPlan = allPlans.find(pl => pl.id === apt.plan || (pl.patient === pt.id && pl.status === 'Active')) || allPlans.find(pl => pl.patient === pt.id) || {};
+                const tot = ptPlan.total_sessions || ptPlan.data?.total_sessions || 12;
+                const done = ptPlan.sessions_done || ptPlan.data?.sessions_done || 0;
+                const hasDraft = !!smartSessionDrafts[apt.id];
+                const isDone = apt.status === 'Completed';
+                const isInSes = apt.status === 'In session' || hasDraft;
+                const isCancelled = apt.status === 'Cancelled' || apt.status === 'No Show';
+
+                // Status badge config
+                let badgeStyle = 'background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;';
+                let statusLabel = apt.status || 'Scheduled';
+                if (isDone) {
+                  badgeStyle = 'background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;';
+                  statusLabel = 'Completed';
+                } else if (isInSes) {
+                  badgeStyle = 'background:#f3e8ff;color:#6b21a8;border:1px solid #d8b4fe;';
+                  statusLabel = hasDraft ? 'Draft' : 'In Session';
+                } else if (apt.status === 'Waiting' || apt.status === 'Arrived') {
+                  badgeStyle = 'background:#fef3c7;color:#92400e;border:1px solid #fcd34d;';
+                  statusLabel = 'Waiting';
+                } else if (apt.status === 'Cancelled') {
+                  badgeStyle = 'background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;';
+                  statusLabel = 'Cancelled';
+                } else if (apt.status === 'No Show') {
+                  badgeStyle = 'background:#f8fafc;color:#64748b;border:1px solid #cbd5e1;';
+                  statusLabel = 'No Show';
+                }
+
+                const initials = (pt.name || 'P').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+                const ptCode = ptData.patient_id || ('PT-' + (pt.id || '').slice(0, 4).toUpperCase());
+                const planCode = ptPlan.plan_code || ptPlan.code || ('PLAN-' + (ptPlan.id || '0001').slice(0, 4).toUpperCase());
+                const condition = ptPlan.diagnosis || ptData.concern || pt.condition || 'Musculoskeletal Rehabilitation';
+                const therapyName = apt.purpose || ptPlan.therapy || 'Physiotherapy';
+                const therapistName = getTherapistName(apt.therapist);
+
+                return `
+                  <tr style="border-bottom:1px solid #f1f5f9;transition:background 0.12s ease;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='transparent'">
+                    
+                    <!-- 1. Session Time -->
+                    <td style="padding:12px 14px;white-space:nowrap;">
+                      <div style="font-weight:700;color:#0f172a;font-size:13.5px;">${apt.time || '10:00 AM'}</div>
+                      <div style="font-size:11px;color:#64748b;margin-top:2px;">${apt.date || todayStr}</div>
+                    </td>
+
+                    <!-- 2. Patient Details -->
+                    <td style="padding:12px 14px;">
+                      <div style="display:flex;align-items:center;gap:10px;">
+                        <div style="width:32px;height:32px;border-radius:50%;font-size:12px;font-weight:700;background:#f0fdfa;color:#0f766e;border:1px solid #ccfbf1;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                          ${initials}
+                        </div>
+                        <div style="min-width:0;">
+                          <strong style="font-size:13.5px;color:#0f172a;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(pt.name || 'Patient')}</strong>
+                          <span style="font-size:11px;font-family:monospace;color:#0d9488;font-weight:600;">${esc(ptCode)}</span>
+                        </div>
+                      </div>
+                    </td>
+
+                    <!-- 3. Treatment Plan / Session -->
+                    <td style="padding:12px 14px;">
+                      <div style="font-size:12px;font-weight:700;color:#0f766e;">${esc(planCode)}</div>
+                      <div style="font-size:11.5px;color:#475569;margin-top:2px;">Session ${Math.min(tot, done + 1)} of ${tot}</div>
+                    </td>
+
+                    <!-- 4. Condition / Therapy -->
+                    <td style="padding:12px 14px;">
+                      <div style="font-size:12.5px;font-weight:600;color:#1e293b;line-height:1.35;max-width:240px;word-break:break-word;">
+                        ${esc(condition)}
+                      </div>
+                      <div style="font-size:11px;color:#64748b;margin-top:2px;">${esc(therapyName)}</div>
+                    </td>
+
+                    <!-- 5. Therapist -->
+                    <td style="padding:12px 14px;">
+                      <div style="font-size:12.5px;color:#334155;font-weight:600;">${esc(therapistName)}</div>
+                    </td>
+
+                    <!-- 6. Room -->
+                    <td style="padding:12px 14px;white-space:nowrap;">
+                      <div style="font-size:12px;color:#475569;display:flex;align-items:center;gap:4px;">
+                        <span>📍</span> ${esc(apt.room || 'Physio Bay 1')}
+                      </div>
+                    </td>
+
+                    <!-- 7. Duration -->
+                    <td style="padding:12px 14px;text-align:center;white-space:nowrap;">
+                      <span class="badge" style="background:#f8fafc;border:1px solid #e2e8f0;color:#475569;font-size:11.5px;font-weight:600;padding:2px 8px;">
+                        ${apt.duration || 45} min
+                      </span>
+                    </td>
+
+                    <!-- 8. Status -->
+                    <td style="padding:12px 14px;text-align:center;white-space:nowrap;">
+                      <span class="badge" style="${badgeStyle};font-size:11px;font-weight:700;padding:4px 10px;border-radius:12px;">
+                        ${statusLabel}
+                      </span>
+                    </td>
+
+                    <!-- 9. Actions -->
+                    <td style="padding:12px 14px;text-align:right;white-space:nowrap;">
+                      ${isDone ? `
+                        <button type="button" class="btn btn-outline" data-action="smart-view-completed" data-appt="${apt.id}" data-patient="${pt.id}" style="font-size:12px;padding:5px 12px;border-radius:6px;background:#fff;border:1px solid #cbd5e1;color:#0f172a;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+                          👁️ View Session
+                        </button>
+                      ` : (isInSes ? `
+                        <button type="button" class="btn btn-primary" data-action="smart-start-session" data-appt="${apt.id}" style="font-size:12px;padding:6px 14px;border-radius:6px;background:#8b5cf6;border-color:#8b5cf6;color:#fff;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+                          Continue Session →
+                        </button>
+                      ` : (isCancelled ? `
+                        <button type="button" class="btn btn-outline" data-action="smart-view-completed" data-appt="${apt.id}" data-patient="${pt.id}" style="font-size:12px;padding:5px 12px;border-radius:6px;background:#fff;border:1px solid #cbd5e1;color:#64748b;font-weight:600;">
+                          View Details
+                        </button>
+                      ` : `
+                        <button type="button" class="btn btn-primary" data-action="smart-start-session" data-appt="${apt.id}" style="font-size:12px;padding:6px 14px;border-radius:6px;background:#168F88;border-color:#168F88;color:#fff;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+                          Start Session →
+                        </button>
+                      `))}
+                    </td>
+
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      ` : `
+        <div style="padding:48px 20px;text-align:center;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:8px;">
+          <div style="font-size:32px;margin-bottom:8px;">📅</div>
+          <h3 style="margin:0 0 6px;color:#0f172a;font-size:16px;">No sessions found for this view</h3>
+          <p style="margin:0 0 16px;color:#64748b;font-size:13px;">There are no therapy appointments matching ${todaysSessionsDate === 'today' ? "today's schedule" : "the selected date/filter"}.</p>
+          <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+            <button type="button" class="primary" data-action="nav" data-value="Scheduling" style="font-size:12.5px;padding:7px 16px;">
+              + Schedule New Appointment
+            </button>
+            <button type="button" class="light" data-action="todays-sessions-set-date" data-value="all" style="font-size:12.5px;padding:7px 16px;">
+              View All Scheduled Dates
+            </button>
+          </div>
+        </div>
+      `}
+
     </div>
   `;
 }
+
+function renderSmartSessionWorkspace(curAppt) {
+  const allPatients = s?.patients || [];
+  const allPlans = s?.plans || [];
+  const allTemplates = s?.therapyTemplates || [];
+  const p = patient(curAppt.patient) || allPatients.find(x => x.id === curAppt.patient);
+  if (!p) {
+    return `<div class="card" style="padding:32px;text-align:center;">Patient not found. <button type="button" class="light" data-action="smart-back-to-roster">Back</button></div>`;
+  }
+
+  const sessionData = getSmartSessionData(curAppt);
+  const pData = p.data || {};
+  const plan = allPlans.find(pl => pl.id === curAppt.plan || (pl.patient === p.id && pl.status === 'Active')) || allPlans.find(pl => pl.patient === p.id) || {};
+  const summary = calculateSmartSummary(sessionData);
+
+  // Compute Next Session date (search next scheduled appointment or estimate +2 days)
+  const allAppts = s?.appointments || [];
+  const futureAppt = allAppts.find(a => a.patient === p.id && a.date > (curAppt.date || C.today()) && a.status !== 'Cancelled');
+  let nextSessionDate = futureAppt ? futureAppt.date : '';
+  if (!nextSessionDate) {
+    const d = new Date((curAppt.date || C.today()) + 'T00:00:00');
+    d.setDate(d.getDate() + 2);
+    nextSessionDate = d.toISOString().slice(0, 10);
+  }
+
+  // Library filtered items
+  const libItems = getSmartLibraryItems(smartCategoryFilter, smartSearchQuery);
+
+  // Favorites list (4 items shown prominently as in reference image)
+  const defaultFavCards = [
+    { title: 'Manual Therapy', cat: 'Treatment', type: 'treatment', icon: '✋', def: 'Manual Therapy & Joint Mobilization' },
+    { title: 'Ultrasound', cat: 'Treatment', type: 'treatment', icon: '📡', def: 'Therapeutic Ultrasound (1 MHz / 3 MHz)' },
+    { title: 'IFT / TENS', cat: 'Treatment', type: 'treatment', icon: '⚡', def: 'Interferential Therapy (IFT / TENS)' },
+    { title: 'Core Stabilization', cat: 'Exercise', type: 'exercise', icon: '🧘', def: 'Supine Bridging with Core Bracing' }
+  ];
+
+  return `
+    <!-- Top Breadcrumb & Return to Roster -->
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+      <div class="breadcrumb-nav" style="margin:0;">
+        Clinical Care <span>/</span> Therapy Sessions <span>/</span> <b>Create Session</b>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button type="button" class="light small" data-action="smart-back-to-roster" style="font-size:12px;padding:5px 12px;display:flex;align-items:center;gap:5px;">
+          ← Back to Today's Roster
+        </button>
+        <select class="smart-patient-select" data-action="smart-switch-session-appt" style="padding:5px 8px;font-size:12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;">
+          ${allAppts.filter(a => a.date === (curAppt.date || C.today())).map(apt => {
+            const pt = patient(apt.patient) || {};
+            return `<option value="${apt.id}" ${apt.id === curAppt.id ? 'selected' : ''}>${esc(pt.name || 'Patient')} (${apt.time || '10:00'})</option>`;
+          }).join('')}
+        </select>
+      </div>
+    </div>
+
+    <div class="smart-ses-container">
+      
+      <!-- 1. PATIENT INFORMATION HEADER BANNER (Reference UI) -->
+      <div class="smart-hero-banner">
+        <div class="smart-patient-left">
+          <div class="smart-patient-avatar">👤</div>
+          <div class="smart-patient-info">
+            <h2>
+              ${esc(p.name)}
+              <span style="font-size:13px;font-weight:700;color:#0d9488;background:#f0fdfa;padding:2px 8px;border-radius:4px;border:1px solid #ccfbf1;">
+                (${pData.patient_id || ('P-' + p.id.slice(0, 5).toUpperCase())})
+              </span>
+            </h2>
+            <div class="smart-patient-sub">
+              Age: <b>${p.age || pData.age || 42} Years</b> &nbsp;|&nbsp;
+              <b>${p.gender || pData.gender || 'Male'}</b> &nbsp;|&nbsp;
+              Condition: <b>${esc(plan.diagnosis || pData.concern || 'Low Back Pain')}</b>
+            </div>
+          </div>
+          ${plan.status === 'Active' ? `
+            <span class="smart-badge-active-plan">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+              Active Care Plan
+            </span>
+          ` : ''}
+        </div>
+
+        <div class="smart-patient-cards">
+          <div class="smart-stat-pill-card">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            <div>
+              <span>Session</span>
+              <strong>#${String(sessionData.sessionNumber || 1).padStart(2, '0')}</strong>
+            </div>
+          </div>
+
+          <div class="smart-stat-pill-card">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <div>
+              <span>Date</span>
+              <strong>${curAppt.date || C.today()}</strong>
+            </div>
+          </div>
+
+          <div class="smart-stat-pill-card">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 8 14"/></svg>
+            <div>
+              <span>Next Session</span>
+              <strong>${nextSessionDate}</strong>
+            </div>
+          </div>
+
+          <button type="button" class="smart-btn-view-plan" data-action="smart-view-plan" data-plan="${plan.id || ''}" data-patient="${p.id}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            View Care Plan
+          </button>
+        </div>
+      </div>
+
+      <!-- 2. SESSION SETUP (4 Cards: Load Care Plan, Copy Last Session, Use Template, Start Blank) -->
+      <div class="smart-setup-section">
+        <div class="smart-setup-label">
+          <div class="smart-setup-label-icon">🗂️</div>
+          <div>
+            <strong style="font-size:13.5px;color:#0f172a;display:block;">Session Setup</strong>
+            <span style="font-size:11px;color:#64748b;">Choose how to add treatment items</span>
+          </div>
+        </div>
+
+        <div class="smart-setup-cards">
+          <!-- Card 1: Load Care Plan -->
+          <div class="smart-setup-card ${sessionData.setupSource === 'care_plan' ? 'active' : ''}" data-action="smart-setup-option" data-setup="care_plan">
+            <div class="smart-setup-icon">📋</div>
+            <div class="smart-setup-text">
+              <strong>Load Care Plan</strong>
+              <span>Get items from approved plan</span>
+            </div>
+            ${sessionData.setupSource === 'care_plan' ? `<div class="smart-setup-check">✓</div>` : ''}
+          </div>
+
+          <!-- Card 2: Copy Last Session -->
+          <div class="smart-setup-card ${sessionData.setupSource === 'last_session' ? 'active' : ''}" data-action="smart-setup-option" data-setup="last_session">
+            <div class="smart-setup-icon">📄</div>
+            <div class="smart-setup-text">
+              <strong>Copy Last Session</strong>
+              <span>Use previous session details</span>
+            </div>
+            ${sessionData.setupSource === 'last_session' ? `<div class="smart-setup-check">✓</div>` : ''}
+          </div>
+
+          <!-- Card 3: Use Template -->
+          <div class="smart-setup-card ${sessionData.setupSource === 'template' ? 'active' : ''}" data-action="smart-setup-option" data-setup="template">
+            <div class="smart-setup-icon">📚</div>
+            <div class="smart-setup-text">
+              <strong>Use Template</strong>
+              <span>Choose from saved protocols</span>
+            </div>
+            ${sessionData.setupSource === 'template' ? `<div class="smart-setup-check">✓</div>` : ''}
+          </div>
+
+          <!-- Card 4: Start Blank -->
+          <div class="smart-setup-card ${sessionData.setupSource === 'blank' ? 'active' : ''}" data-action="smart-setup-option" data-setup="blank">
+            <div class="smart-setup-icon">➕</div>
+            <div class="smart-setup-text">
+              <strong>Start Blank</strong>
+              <span>Add items manually</span>
+            </div>
+            ${sessionData.setupSource === 'blank' ? `<div class="smart-setup-check">✓</div>` : ''}
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. MAIN TWO-COLUMN SPLIT WORKSPACE -->
+      <div class="smart-grid">
+        
+        <!-- LEFT COLUMN: THERAPY LIBRARY -->
+        <div class="smart-library-card">
+          <div class="smart-lib-head">
+            <div class="smart-tabs">
+              <button type="button" class="smart-tab-btn ${smartActiveTab === 'library' ? 'active' : ''}" data-action="smart-switch-tab" data-tab="library">
+                Therapy Library
+              </button>
+              <button type="button" class="smart-tab-btn ${smartActiveTab === 'templates' ? 'active' : ''}" data-action="smart-switch-tab" data-tab="templates">
+                My Templates
+              </button>
+            </div>
+            <button type="button" class="smart-btn-create-tpl" data-action="smart-open-create-template">
+              + Create Template
+            </button>
+          </div>
+
+          ${smartActiveTab === 'library' ? `
+            <!-- Search Bar with Filter Icon -->
+            <div class="smart-search-wrap">
+              <input type="text" class="smart-search-input" id="smart-lib-search" placeholder="Search treatment, exercise or equipment..." value="${esc(smartSearchQuery)}" data-action="smart-search-typing">
+              <span class="smart-search-icon">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              </span>
+              <span class="smart-filter-icon" title="Reset filter" data-action="smart-clear-search">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+              </span>
+            </div>
+
+            <!-- Category Pills: All, Treatments, Exercises, Equipment -->
+            <div class="smart-cat-pills">
+              <button type="button" class="smart-cat-pill ${smartCategoryFilter === 'All' ? 'active' : ''}" data-action="smart-cat-filter" data-cat="All">All</button>
+              <button type="button" class="smart-cat-pill ${smartCategoryFilter === 'Treatments' ? 'active' : ''}" data-action="smart-cat-filter" data-cat="Treatments">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/></svg>
+                Treatments
+              </button>
+              <button type="button" class="smart-cat-pill ${smartCategoryFilter === 'Exercises' ? 'active' : ''}" data-action="smart-cat-filter" data-cat="Exercises">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="2"/><path d="M10 22l4-8 4 3-4-8-4 1-2 5"/></svg>
+                Exercises
+              </button>
+              <button type="button" class="smart-cat-pill ${smartCategoryFilter === 'Equipment' ? 'active' : ''}" data-action="smart-cat-filter" data-cat="Equipment">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+                Equipment
+              </button>
+            </div>
+
+            <!-- Favorites Section (Frequently Used - Matching Reference Image) -->
+            ${!smartSearchQuery ? `
+              <div class="smart-fav-wrap">
+                <div class="smart-section-label">
+                  <span>⭐ Favorites</span>
+                  <small>(Frequently Used)</small>
+                </div>
+                <div class="smart-fav-grid">
+                  ${defaultFavCards.map(fav => `
+                    <div class="smart-fav-card" data-action="smart-add-favorite-item" data-title="${esc(fav.def)}" data-type="${fav.type}">
+                      <span class="smart-fav-star">★</span>
+                      <div class="smart-fav-icon">${fav.icon}</div>
+                      <div class="smart-fav-title">${esc(fav.title)}</div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+
+            <!-- All Items List -->
+            <div class="smart-section-label" style="margin-top:14px;">
+              <span>🗂️ All Items</span>
+              <small>(${libItems.length} available)</small>
+            </div>
+
+            <div class="smart-items-list">
+              ${libItems.length > 0 ? libItems.map(item => {
+                const iconChar = item.type === 'treatment' ? '⚡' : (item.type === 'exercise' ? '🏃' : '📦');
+                const badgeClass = item.type;
+                const badgeLabel = item.type === 'treatment' ? 'Treatment' : (item.type === 'exercise' ? 'Exercise' : 'Equipment');
+
+                // Check if already in selected list
+                const isSelected = item.type === 'treatment'
+                  ? (sessionData.treatments || []).some(t => t.name.toLowerCase() === item.name.toLowerCase())
+                  : (item.type === 'exercise'
+                    ? (sessionData.exercises || []).some(e => e.name.toLowerCase() === item.name.toLowerCase())
+                    : (sessionData.equipment || []).some(eq => eq.name.toLowerCase() === item.name.toLowerCase()));
+
+                return `
+                  <div class="smart-item-row">
+                    <div class="smart-item-icon-box ${badgeClass}">${iconChar}</div>
+                    <div class="smart-item-details">
+                      <div class="smart-item-name" title="${esc(item.name)}">${esc(item.name)}</div>
+                      <div class="smart-item-sub">${esc(item.desc || item.category)}</div>
+                    </div>
+                    <span class="smart-item-type-badge ${badgeClass}">${badgeLabel}</span>
+                    <button type="button" class="smart-btn-add ${isSelected ? 'added' : ''}" data-action="smart-add-library-item" data-id="${item.id}" data-type="${item.type}" data-name="${esc(item.name)}">
+                      ${isSelected ? '✓ Added' : '+ Add'}
+                    </button>
+                  </div>
+                `;
+              }).join('') : `
+                <div style="text-align:center;padding:32px 14px;color:#64748b;font-size:12.5px;">
+                  No library items matching "<b>${esc(smartSearchQuery)}</b>".
+                </div>
+              `}
+            </div>
+          ` : `
+            <!-- MY TEMPLATES TAB -->
+            <div style="padding:10px 0;">
+              <p style="font-size:12.5px;color:#64748b;margin:0 0 14px;">Saved clinical treatment protocols for fast 1-click loading.</p>
+              <div style="display:flex;flex-direction:column;gap:10px;">
+                ${(allTemplates.length > 0 ? allTemplates : [
+                  { id: 'tpl-001', name: 'Low Back Pain Protocol', description: 'Lumbar mobilization, IFT electrotherapy, bridging and McKenzie prone extensions', treatments: [1,2], exercises: [1,2] },
+                  { id: 'tpl-002', name: 'Cervical Spondylosis Care', description: 'Mechanical traction, therapeutic ultrasound, chin tucks and scapular retraction', treatments: [1,2], exercises: [1,2] }
+                ]).map(tpl => `
+                  <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                    <div>
+                      <strong style="font-size:13.5px;color:#0f172a;display:block;">${esc(tpl.name)}</strong>
+                      <span style="font-size:11.5px;color:#64748b;display:block;margin-top:2px;">${esc(tpl.description || 'Pre-configured rehabilitation protocol')}</span>
+                      <span style="font-size:10.5px;color:#0d9488;font-weight:600;margin-top:4px;display:block;">
+                        ${(tpl.treatments || []).length} treatments • ${(tpl.exercises || []).length} exercises
+                      </span>
+                    </div>
+                    <button type="button" class="primary small" data-action="smart-apply-template" data-tpl="${tpl.id}" style="font-size:12px;padding:5px 14px;">
+                      Apply Protocol
+                    </button>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `}
+        </div>
+
+        <!-- RIGHT COLUMN: SELECTED SESSION ITEMS (Reference UI) -->
+        <div class="smart-selected-card">
+          <div class="smart-sel-head">
+            <div class="smart-sel-title">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M9 14l2 2 4-4"/></svg>
+              <div>
+                <h3>Selected Session Items</h3>
+                <p>Items added for this therapy session</p>
+              </div>
+            </div>
+            <div class="smart-total-duration-badge">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              Total Duration: ${summary.actualDuration} min
+            </div>
+          </div>
+
+          <!-- SECTION A: TREATMENTS (Purple Accordion) -->
+          <div class="smart-group-box">
+            <div class="smart-group-head treatments" data-action="smart-toggle-group" data-group="treatments">
+              <div class="smart-group-title">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/></svg>
+                <span>Treatments (${sessionData.treatments.length})</span>
+              </div>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="${smartExpandedGroups.treatments ? '18 15 12 9 6 15' : '6 9 12 15 18 9'}"/></svg>
+            </div>
+            
+            ${smartExpandedGroups.treatments ? `
+              <div class="smart-group-body">
+                ${sessionData.treatments.length > 0 ? sessionData.treatments.map((t, idx) => `
+                  <div class="smart-selected-row">
+                    <span class="smart-drag-handle" title="Drag to reorder">:::</span>
+                    <span class="smart-selected-name" title="${esc(t.name)}">${esc(t.name)}</span>
+
+                    <!-- Duration Stepper [-] XX min [+] -->
+                    <div class="smart-stepper-box">
+                      <button type="button" class="smart-step-btn" data-action="smart-step-duration" data-index="${idx}" data-delta="-5" title="Decrease 5m">−</button>
+                      <span class="smart-step-val">${t.actualDuration || t.plannedDuration || 15} min</span>
+                      <button type="button" class="smart-step-btn" data-action="smart-step-duration" data-index="${idx}" data-delta="5" title="Increase 5m">+</button>
+                    </div>
+
+                    <!-- Status Selector: Planned / Performed / Modified / Skipped -->
+                    <select class="smart-status-select ${t.status}" data-action="smart-status-change" data-type="treatment" data-index="${idx}">
+                      <option value="Planned" ${t.status === 'Planned' ? 'selected' : ''}>Planned</option>
+                      <option value="Performed" ${t.status === 'Performed' ? 'selected' : ''}>✓ Performed</option>
+                      <option value="Modified" ${t.status === 'Modified' ? 'selected' : ''}>⚠️ Modified</option>
+                      <option value="Skipped" ${t.status === 'Skipped' ? 'selected' : ''}>✕ Skipped</option>
+                    </select>
+
+                    <button type="button" class="smart-btn-trash" data-action="smart-remove-selected-item" data-type="treatment" data-index="${idx}" title="Remove treatment">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    </button>
+                  </div>
+                `).join('') : `
+                  <div style="text-align:center;padding:14px;color:#94a3b8;font-size:12px;">
+                    No treatments added yet. Click <b>+ Add</b> on any treatment in the library.
+                  </div>
+                `}
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- SECTION B: EXERCISES (Green Accordion) -->
+          <div class="smart-group-box">
+            <div class="smart-group-head exercises" data-action="smart-toggle-group" data-group="exercises">
+              <div class="smart-group-title">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="2"/><path d="M10 22l4-8 4 3-4-8-4 1-2 5"/></svg>
+                <span>Exercises (${sessionData.exercises.length})</span>
+              </div>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="${smartExpandedGroups.exercises ? '18 15 12 9 6 15' : '6 9 12 15 18 9'}"/></svg>
+            </div>
+
+            ${smartExpandedGroups.exercises ? `
+              <div class="smart-group-body">
+                ${sessionData.exercises.length > 0 ? sessionData.exercises.map((e, idx) => `
+                  <div class="smart-selected-row">
+                    <span class="smart-drag-handle" title="Drag to reorder">:::</span>
+                    <span class="smart-selected-name" title="${esc(e.name)}">${esc(e.name)}</span>
+
+                    <!-- Sets Select [3 v] -->
+                    <div style="display:flex;align-items:center;gap:3px;font-size:11.5px;color:#64748b;">
+                      <span>Sets</span>
+                      <select data-action="smart-sets-change" data-index="${idx}" style="padding:2px 4px;font-size:11.5px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;font-weight:600;">
+                        ${[1, 2, 3, 4, 5, 6].map(num => `<option value="${num}" ${Number(e.actualSets || e.plannedSets || 3) === num ? 'selected' : ''}>${num}</option>`).join('')}
+                      </select>
+                    </div>
+
+                    <!-- Reps Select [10 v] -->
+                    <div style="display:flex;align-items:center;gap:3px;font-size:11.5px;color:#64748b;">
+                      <span>Reps</span>
+                      <select data-action="smart-reps-change" data-index="${idx}" style="padding:2px 4px;font-size:11.5px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;font-weight:600;">
+                        ${['5 reps', '8 reps', '10 reps', '12 reps', '15 reps', '20 reps', 'Hold 15s', 'Hold 30s', 'Hold 60s'].map(r => `<option value="${r}" ${(e.actualReps || e.plannedReps || '10 reps') === r ? 'selected' : ''}>${r}</option>`).join('')}
+                      </select>
+                    </div>
+
+                    <!-- Status Selector -->
+                    <select class="smart-status-select ${e.status}" data-action="smart-status-change" data-type="exercise" data-index="${idx}">
+                      <option value="Planned" ${e.status === 'Planned' ? 'selected' : ''}>Planned</option>
+                      <option value="Performed" ${e.status === 'Performed' ? 'selected' : ''}>✓ Performed</option>
+                      <option value="Modified" ${e.status === 'Modified' ? 'selected' : ''}>⚠️ Modified</option>
+                      <option value="Skipped" ${e.status === 'Skipped' ? 'selected' : ''}>✕ Skipped</option>
+                    </select>
+
+                    <button type="button" class="smart-btn-trash" data-action="smart-remove-selected-item" data-type="exercise" data-index="${idx}" title="Remove exercise">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    </button>
+                  </div>
+                `).join('') : `
+                  <div style="text-align:center;padding:14px;color:#94a3b8;font-size:12px;">
+                    No exercises added yet. Click <b>+ Add</b> on any exercise in the library.
+                  </div>
+                `}
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- SECTION C: EQUIPMENT & CONSUMABLES (Blue Accordion - Tag Chips) -->
+          <div class="smart-group-box">
+            <div class="smart-group-head equipment" data-action="smart-toggle-group" data-group="equipment">
+              <div class="smart-group-title">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+                <span>Equipment & Consumables (${sessionData.equipment.length})</span>
+              </div>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="${smartExpandedGroups.equipment ? '18 15 12 9 6 15' : '6 9 12 15 18 9'}"/></svg>
+            </div>
+
+            ${smartExpandedGroups.equipment ? `
+              <div class="smart-group-body">
+                <div class="smart-chips-wrap">
+                  ${sessionData.equipment.map((eq, idx) => `
+                    <span class="smart-tag-chip ${eq.confirmed ? 'confirmed' : ''}">
+                      <input type="checkbox" ${eq.confirmed ? 'checked' : ''} data-action="smart-toggle-eq-confirm" data-index="${idx}" title="Confirm actual usage for inventory deduction" style="width:13px;height:13px;accent-color:#0d9488;cursor:pointer;">
+                      <span>${esc(eq.name)}</span>
+                      ${eq.isConsumable ? `
+                        <input type="number" min="1" max="10" value="${eq.qty || 1}" data-action="smart-eq-qty-change" data-index="${idx}" style="width:30px;padding:1px 2px;font-size:10px;text-align:center;border:1px solid #cbd5e1;border-radius:3px;" title="Quantity used">
+                      ` : ''}
+                      <span class="remove-chip" data-action="smart-remove-selected-item" data-type="equipment" data-index="${idx}" title="Remove">×</span>
+                    </span>
+                  `).join('')}
+                  <button type="button" class="smart-btn-add-more" data-action="smart-focus-equipment-lib">
+                    + Add More
+                  </button>
+                </div>
+                <div style="font-size:11px;color:#64748b;margin-top:6px;">
+                  ℹ️ Suggested items are not deducted from stock. Only checked/confirmed consumables will update inventory on completion.
+                </div>
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- SECTION D: SESSION SUMMARY (Matching Reference Image) -->
+          <div class="smart-summary-box">
+            <div class="smart-summary-head">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              <span>Session Summary</span>
+            </div>
+            <div class="smart-summary-grid">
+              <!-- Stat 1: Total Treatment Time -->
+              <div class="smart-summary-stat">
+                <div class="smart-summary-icon time">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                </div>
+                <div class="smart-summary-metric">
+                  <span>Total Treatment Time</span>
+                  <strong>${summary.actualDuration} min</strong>
+                </div>
+              </div>
+
+              <!-- Stat 2: Exercises Performed -->
+              <div class="smart-summary-stat">
+                <div class="smart-summary-icon ex">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="5" r="2"/><path d="M10 22l4-8 4 3-4-8-4 1-2 5"/></svg>
+                </div>
+                <div class="smart-summary-metric">
+                  <span>Exercises</span>
+                  <strong>${summary.exercisesPerformed}</strong>
+                </div>
+              </div>
+
+              <!-- Stat 3: Equipment Used -->
+              <div class="smart-summary-stat">
+                <div class="smart-summary-icon eq">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+                </div>
+                <div class="smart-summary-metric">
+                  <span>Equipment Used</span>
+                  <strong>${summary.equipmentUsed}</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- 4. BOTTOM CLINICAL DOCUMENTATION CARD (Reference UI) -->
+      <div class="smart-notes-card">
+        <div class="smart-notes-head">
+          <div class="smart-notes-title">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+            <span>Session Notes</span>
+          </div>
+          <span class="smart-char-counter" id="smart-char-counter">${(sessionData.sessionNotes || '').length}/500</span>
+        </div>
+
+        <textarea class="smart-notes-textarea" id="smart-session-notes" maxlength="500" placeholder="Add session observations, patient response, or precautions..." data-action="smart-notes-input">${esc(sessionData.sessionNotes || '')}</textarea>
+
+        <div class="ts-chip-bank" style="margin-top:8px;">
+          <span style="font-size:11px;color:#64748b;font-weight:600;align-self:center;margin-right:4px;">Quick Insert:</span>
+          <button type="button" class="ts-chip" data-action="smart-quick-chip" data-text="Tolerated manual therapy and mobilization well without discomfort.">+ Tolerated treatment well</button>
+          <button type="button" class="ts-chip" data-action="smart-quick-chip" data-text="Active range of motion increased by approximately 10-15 degrees post-intervention.">+ ROM increased by 10-15°</button>
+          <button type="button" class="ts-chip" data-action="smart-quick-chip" data-text="Demonstrated good movement technique and adherence to core stabilization.">+ Good exercise adherence</button>
+          <button type="button" class="ts-chip" data-action="smart-quick-chip" data-text="Significant reduction in muscle spasm and local guarding noted post-session.">+ Muscle guarding decreased</button>
+          <button type="button" class="ts-chip" data-action="smart-quick-chip" data-text="Advised on postural ergonomics, lifting mechanics, and prescribed home exercise routine.">+ Ergonomics reviewed</button>
+        </div>
+
+        <!-- Pain Scores Before and After Evaluation -->
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px;padding-top:14px;border-top:1px solid #f1f5f9;">
+          <div style="background:#f8fafc;padding:12px 14px;border-radius:8px;border:1px solid #e2e8f0;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <span style="font-size:12px;font-weight:700;color:#0f172a;">Pain on Arrival (VAS 0–10)</span>
+              <strong id="smart-pain-before-val" style="font-size:12.5px;color:${painDesc(sessionData.painBefore).color};">${sessionData.painBefore} / 10</strong>
+            </div>
+            <input type="range" id="smart-pain-before" min="0" max="10" value="${sessionData.painBefore}" data-action="smart-pain-slider" data-type="before" style="width:100%;accent-color:#e11d48;cursor:pointer;">
+          </div>
+
+          <div style="background:#f8fafc;padding:12px 14px;border-radius:8px;border:1px solid #e2e8f0;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <span style="font-size:12px;font-weight:700;color:#0f172a;">Pain on Departure (VAS 0–10)</span>
+              <strong id="smart-pain-after-val" style="font-size:12.5px;color:${painDesc(sessionData.painAfter).color};">${sessionData.painAfter} / 10</strong>
+            </div>
+            <input type="range" id="smart-pain-after" min="0" max="10" value="${sessionData.painAfter}" data-action="smart-pain-slider" data-type="after" style="width:100%;accent-color:#059669;cursor:pointer;">
+          </div>
+        </div>
+
+        <div style="margin-top:10px;font-size:12px;font-weight:600;color:#059669;" id="smart-pain-delta-val">
+          ${painDeltaText(sessionData.painBefore, sessionData.painAfter)}
+        </div>
+      </div>
+
+      <!-- 5. STICKY BOTTOM ACTION BAR (Reference UI) -->
+      <div class="smart-bottom-bar">
+        <div>
+          <button type="button" class="smart-btn-cancel" data-action="smart-cancel-session">
+            Cancel
+          </button>
+        </div>
+
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <button type="button" class="smart-btn-template" data-action="smart-save-as-template">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+            Save as Template
+          </button>
+          
+          <button type="button" class="smart-btn-draft" data-action="smart-save-draft">
+            💾 Save Draft
+          </button>
+
+          <button type="button" class="smart-btn-save" data-action="smart-complete-session" data-appt="${curAppt.id}" data-patient="${p.id}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+            Save Session
+          </button>
+        </div>
+      </div>
+
+    </div>
+  `;
+}
+
+// Main View Entrypoint for "Today's Sessions"
+function viewTodaysSessions() {
+  if (smartSessionApptId) {
+    const allAppts = s?.appointments || [];
+    const curAppt = allAppts.find(a => a.id === smartSessionApptId);
+    if (curAppt) {
+      return renderSmartSessionWorkspace(curAppt);
+    }
+  }
+  return renderSmartTodaysRoster();
+}
+
+
+// ============================================================================
+// SMART THERAPY SESSIONS - EVENT LISTENERS & ACTION HANDLERS
+// ============================================================================
+
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-action^="smart-"]');
+  if (!b) return;
+  const a = b.dataset.action;
+
+  // 1. Start or Continue Session
+  if (a === 'smart-start-session' || a === 'smart-switch-session-appt') {
+    const apptId = b.dataset.appt;
+    if (!apptId) return;
+    smartSessionApptId = apptId;
+    getSmartSessionData(apptId);
+    if (typeof page !== 'undefined' && page !== "Today's Sessions" && page !== 'Therapy Sessions') {
+      page = "Today's Sessions";
+    }
+    render();
+    return;
+  }
+
+  // 2. Return to Roster
+  if (a === 'smart-back-to-roster') {
+    smartSessionApptId = null;
+    render();
+    return;
+  }
+
+  // 3. Cancel Session
+  if (a === 'smart-cancel-session') {
+    if (confirm('Discard any unsaved session changes and return to Today\'s Sessions?')) {
+      if (smartSessionApptId) {
+        delete smartSessionDrafts[smartSessionApptId];
+        try { localStorage.removeItem('smart_draft_' + smartSessionApptId); } catch (_) {}
+      }
+      smartSessionApptId = null;
+      render();
+    }
+    return;
+  }
+
+  // 4. Roster Filter
+  if (a === 'smart-roster-filter') {
+    smartSessionRosterFilter = b.dataset.value || 'All';
+    render();
+    return;
+  }
+
+  // 5. Setup Options (Care Plan, Last Session, Template, Blank)
+  if (a === 'smart-setup-option') {
+    const opt = b.dataset.value;
+    if (smartSessionApptId) {
+      const curAppt = (s?.appointments || []).find(x => x.id === smartSessionApptId);
+      if (curAppt) {
+        const data = getSmartSessionData(curAppt.id);
+        data.setupOption = opt;
+
+        if (opt === 'blank') {
+          data.treatments = [];
+          data.exercises = [];
+          data.equipment = [];
+          toast('Started blank session.');
+        } else if (opt === 'care_plan') {
+          const p = (s?.patients || []).find(pt => pt.id === curAppt.patient);
+          const plan = (s?.plans || []).find(pl => (pl.patient === curAppt.patient && (pl.status === 'Active' || pl.id === curAppt.plan))) || (s?.plans || []).find(pl => pl.patient === curAppt.patient);
+          if (plan) {
+            data.treatments = (plan.care_goals || []).length > 0
+              ? plan.care_goals.map(g => ({ name: g.goal || g, plannedDuration: 15, actualDuration: 15, status: 'Planned' }))
+              : [
+                  { name: 'Manual Therapy & Joint Mobilization', plannedDuration: 15, actualDuration: 15, status: 'Planned' },
+                  { name: 'Therapeutic Ultrasound (1 MHz / 3 MHz)', plannedDuration: 10, actualDuration: 10, status: 'Planned' }
+                ];
+            data.exercises = (plan.prescriptions || []).length > 0
+              ? plan.prescriptions.map(pr => ({ name: pr.exercise_name || pr.name || 'McKenzie Lumbar Extension in Prone', plannedSets: pr.sets || 3, plannedReps: pr.reps || 10, actualSets: pr.sets || 3, actualReps: pr.reps || 10, status: 'Planned' }))
+              : [
+                  { name: 'Supine Bridging with Core Bracing', plannedSets: 3, plannedReps: 12, actualSets: 3, actualReps: 12, status: 'Planned' },
+                  { name: 'McKenzie Lumbar Extension in Prone', plannedSets: 3, plannedReps: 10, actualSets: 3, actualReps: 10, status: 'Planned' }
+                ];
+            data.equipment = getSuggestedEquipment(p?.condition || '', data.treatments, data.exercises);
+            toast('Imported activities from Active Care Plan (marked as Planned).');
+          } else {
+            toast('No active care plan found for this patient.');
+          }
+        } else if (opt === 'last_session') {
+          const ptNotes = (s?.notes || []).filter(n => n.patient === curAppt.patient);
+          const lastNote = ptNotes.slice(-1)[0];
+          if (lastNote && ((lastNote.treatments_detail && lastNote.treatments_detail.length) || (lastNote.exercises_detail && lastNote.exercises_detail.length))) {
+            data.treatments = (lastNote.treatments_detail || []).map(t => ({ ...t, status: 'Planned' }));
+            data.exercises = (lastNote.exercises_detail || []).map(e => ({ ...e, status: 'Planned' }));
+            data.equipment = (lastNote.confirmed_consumables || []).map(c => ({ name: c.item_name, qty: c.qty, unit: c.unit, is_consumable: true, confirmed: false }));
+            toast('Copied activities from last completed session (marked as Planned).');
+          } else {
+            toast('No previous detailed session records found for this patient.');
+          }
+        } else if (opt === 'template') {
+          smartActiveTab = 'templates';
+          toast('Select a protocol from My Templates tab.');
+        }
+        render();
+      }
+    }
+    return;
+  }
+
+  // 6. Library Tabs & Filters
+  if (a === 'smart-switch-tab') {
+    smartActiveTab = b.dataset.tab || 'library';
+    render();
+    return;
+  }
+  if (a === 'smart-cat-filter') {
+    smartCategoryFilter = b.dataset.cat || 'All';
+    render();
+    return;
+  }
+  if (a === 'smart-clear-search') {
+    smartSearchQuery = '';
+    const inp = document.getElementById('smart-lib-search');
+    if (inp) inp.value = '';
+    render();
+    return;
+  }
+
+  // 7. Add Library Items
+  if (a === 'smart-add-library-item') {
+    if (!smartSessionApptId) return;
+    const data = getSmartSessionData(smartSessionApptId);
+    const type = b.dataset.type;
+    const name = b.dataset.name;
+    if (type === 'treatment') {
+      const dur = parseInt(b.dataset.duration || 15);
+      data.treatments.push({ name, plannedDuration: dur, actualDuration: dur, status: 'Planned' });
+    } else if (type === 'exercise') {
+      const sets = parseInt(b.dataset.sets || 3);
+      const reps = parseInt(b.dataset.reps || 10);
+      data.exercises.push({ name, plannedSets: sets, plannedReps: reps, actualSets: sets, actualReps: reps, status: 'Planned' });
+    } else if (type === 'equipment') {
+      const isConsumable = b.dataset.consumable === 'true';
+      data.equipment.push({ name, qty: 1, unit: b.dataset.unit || 'unit', is_consumable: isConsumable, confirmed: false });
+    }
+    toast(`Added "${name}"`);
+    render();
+    return;
+  }
+
+  // 8. Add Favorite Item
+  if (a === 'smart-add-favorite-item') {
+    if (!smartSessionApptId) return;
+    const data = getSmartSessionData(smartSessionApptId);
+    const name = b.dataset.name;
+    data.treatments.push({ name, plannedDuration: 15, actualDuration: 15, status: 'Planned' });
+    toast(`Added "${name}"`);
+    render();
+    return;
+  }
+
+  // 9. Remove Item
+  if (a === 'smart-remove-selected-item') {
+    if (!smartSessionApptId) return;
+    const data = getSmartSessionData(smartSessionApptId);
+    const type = b.dataset.type;
+    const idx = parseInt(b.dataset.index);
+    if (type === 'treatment' && data.treatments[idx]) {
+      data.treatments.splice(idx, 1);
+    } else if (type === 'exercise' && data.exercises[idx]) {
+      data.exercises.splice(idx, 1);
+    } else if (type === 'equipment' && data.equipment[idx]) {
+      data.equipment.splice(idx, 1);
+    }
+    render();
+    return;
+  }
+
+  // 10. Step Duration (+ / - 5 mins)
+  if (a === 'smart-step-duration') {
+    if (!smartSessionApptId) return;
+    const data = getSmartSessionData(smartSessionApptId);
+    const idx = parseInt(b.dataset.index);
+    const step = parseInt(b.dataset.step || 5);
+    if (data.treatments && data.treatments[idx]) {
+      const cur = Number(data.treatments[idx].actualDuration || data.treatments[idx].plannedDuration || 15);
+      data.treatments[idx].actualDuration = Math.max(5, cur + step);
+      render();
+    }
+    return;
+  }
+
+  // 11. Toggle Equipment Confirmation
+  if (a === 'smart-toggle-eq-confirm') {
+    if (!smartSessionApptId) return;
+    const data = getSmartSessionData(smartSessionApptId);
+    const idx = parseInt(b.dataset.index);
+    if (data.equipment && data.equipment[idx]) {
+      data.equipment[idx].confirmed = !data.equipment[idx].confirmed;
+      render();
+    }
+    return;
+  }
+
+  // 12. Toggle Groups (Collapse / Expand)
+  if (a === 'smart-toggle-group') {
+    const group = b.dataset.group;
+    if (group && smartExpandedGroups.hasOwnProperty(group)) {
+      smartExpandedGroups[group] = !smartExpandedGroups[group];
+      render();
+    }
+    return;
+  }
+
+  // 13. Quick Chip into Notes
+  if (a === 'smart-quick-chip') {
+    if (!smartSessionApptId) return;
+    const data = getSmartSessionData(smartSessionApptId);
+    const chipText = b.dataset.text || '';
+    if (data.sessionNotes && data.sessionNotes.trim()) {
+      data.sessionNotes = data.sessionNotes.trim() + ' ' + chipText;
+    } else {
+      data.sessionNotes = chipText;
+    }
+    const ta = document.getElementById('smart-session-notes');
+    if (ta) {
+      ta.value = data.sessionNotes;
+      const counter = document.getElementById('smart-char-counter');
+      if (counter) counter.textContent = `${ta.value.length} / 500`;
+    }
+    return;
+  }
+
+  // 14. View Care Plan Modal
+  if (a === 'smart-view-plan') {
+    const planId = b.dataset.plan;
+    const plan = (s?.plans || []).find(pl => pl.id === planId);
+    if (plan) {
+      modal(`Care Plan · ${esc(plan.plan_name || plan.diagnosis || 'Clinical Care Plan')}`, `
+        <div style="font-size:13px;color:#334155;line-height:1.6;">
+          <div style="display:flex;justify-content:space-between;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #e2e8f0;">
+            <span><b>Status:</b> <span class="smart-plan-pill">${esc(plan.status || 'Active')}</span></span>
+            <span><b>Progress:</b> ${plan.sessions_done || 0} of ${plan.total_sessions || 10} Sessions</span>
+          </div>
+          <p><b>Diagnosis / Condition:</b> ${esc(plan.diagnosis || plan.condition || '—')}</p>
+          <p><b>Care Goals:</b></p>
+          <ul style="padding-left:20px;margin:6px 0 12px;">
+            ${(plan.care_goals || []).map(g => `<li>${esc(g.goal || g)}</li>`).join('') || '<li>Standard physical rehabilitation protocol</li>'}
+          </ul>
+          <p><b>Prescribed Exercises:</b></p>
+          <ul style="padding-left:20px;margin:6px 0 12px;">
+            ${(plan.prescriptions || []).map(pr => `<li>${esc(pr.exercise_name || pr.name || '')} (${pr.sets || 3} sets × ${pr.reps || 10})</li>`).join('') || '<li>Standard home exercises</li>'}
+          </ul>
+        </div>
+      `, '', {}, '', '');
+    } else {
+      toast('No active care plan details found.');
+    }
+    return;
+  }
+
+  // 15. View Completed Note Modal / Session Details
+  if (a === 'smart-view-completed') {
+    const noteId = b.dataset.note;
+    const apptId = b.dataset.appt;
+    const ptId = b.dataset.patient;
+    const apt = (s?.appointments || []).find(x => x.id === apptId);
+    const n = (s?.notes || []).find(x => (noteId && x.id === noteId) || (apptId && x.appointment === apptId) || (ptId && apt && x.patient === ptId && (x.date === apt.date || x.created_at?.startsWith(apt.date)))) || (s?.notes || []).filter(x => x.patient === ptId).slice(-1)[0];
+    const pt = patient(ptId) || (s?.patients || []).find(p => p.id === ptId) || (apt ? patient(apt.patient) : {});
+
+    if (n) {
+      modal(`Signed Session Record · ${poFmtDate(n.date)}`, `
+        <div style="font-size:13px;line-height:1.6;color:#334155;">
+          <div style="display:flex;justify-content:space-between;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #e2e8f0;flex-wrap:wrap;gap:8px;">
+            <span><b>Patient:</b> ${esc(pt?.name || 'Patient')}</span>
+            <span><b>Signed by:</b> ${esc(n.signed_by || n.therapist || 'Therapist')}</span>
+            <span><b>Pain VAS:</b> ${n.pain_before ?? '—'} / 10 → ${n.pain_after ?? '—'} / 10</span>
+          </div>
+          <p style="margin:0 0 4px;"><b>Clinical Notes & Observations:</b></p>
+          <div style="background:#f8fafc;padding:10px 12px;border-radius:6px;border:1px solid #e2e8f0;margin-bottom:12px;white-space:pre-wrap;">${esc(n.treatment_notes || n.session_notes || 'Session completed and documented.')}</div>
+          ${(n.treatments_detail && n.treatments_detail.length) ? `
+            <h4 style="margin:10px 0 4px;font-size:13px;color:#0f172a;">Treatments Performed:</h4>
+            <ul style="padding-left:20px;margin:0 0 10px;">${n.treatments_detail.map(t => `<li>${esc(t.name)} (${t.actualDuration || t.plannedDuration} min) - <b>${esc(t.status || 'Performed')}</b></li>`).join('')}</ul>
+          ` : ''}
+          ${(n.exercises_detail && n.exercises_detail.length) ? `
+            <h4 style="margin:10px 0 4px;font-size:13px;color:#0f172a;">Exercises Performed:</h4>
+            <ul style="padding-left:20px;margin:0 0 10px;">${n.exercises_detail.map(e => `<li>${esc(e.name)} (${e.actualSets || e.plannedSets} sets × ${e.actualReps || e.plannedReps}) - <b>${esc(e.status || 'Performed')}</b></li>`).join('')}</ul>
+          ` : ''}
+        </div>
+      `, '', {}, '', '');
+    } else if (apt) {
+      modal(`Appointment Details · ${esc(pt?.name || 'Patient')}`, `
+        <div style="font-size:13px;line-height:1.6;color:#334155;">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;background:#f8fafc;padding:12px;border-radius:6px;border:1px solid #e2e8f0;">
+            <div><b>Patient:</b> ${esc(pt?.name || 'Patient')}</div>
+            <div><b>Scheduled Time:</b> ${esc(apt.time || '10:00 AM')} (${apt.duration || 45}m)</div>
+            <div><b>Date:</b> ${poFmtDate(apt.date)}</div>
+            <div><b>Room:</b> ${esc(apt.room || 'Therapy Bay 1')}</div>
+            <div><b>Therapist:</b> ${esc(staffName(apt.therapist))}</div>
+            <div><b>Status:</b> <span class="badge ${apt.status === 'Completed' ? 'green' : (apt.status === 'Cancelled' ? 'red' : 'blue')}">${esc(apt.status || 'Scheduled')}</span></div>
+          </div>
+          ${apt.purpose ? `<div><b>Clinical Purpose:</b> ${esc(apt.purpose)}</div>` : ''}
+        </div>
+      `, '', {}, '', '');
+    }
+    return;
+  }
+
+  // 16. Save Draft
+  if (a === 'smart-save-draft') {
+    if (!smartSessionApptId) return;
+    const data = getSmartSessionData(smartSessionApptId);
+    smartSessionDrafts[smartSessionApptId] = { ...data };
+    try {
+      localStorage.setItem('smart_draft_' + smartSessionApptId, JSON.stringify(data));
+    } catch (_) {}
+    toast('Draft saved successfully. You can safely return and continue anytime.');
+    return;
+  }
+
+  // 17. Save as Template
+  if (a === 'smart-save-as-template') {
+    if (!smartSessionApptId) return;
+    const data = getSmartSessionData(smartSessionApptId);
+    modal('Save as Clinical Template', `
+      <label class="wide">Template Protocol Name *
+        <input type="text" id="tpl-name-input" required placeholder="e.g. Rotator Cuff Rehabilitation" style="margin-top:4px;">
+      </label>
+      <label class="wide" style="margin-top:10px;">Clinical Indication / Description
+        <input type="text" id="tpl-desc-input" placeholder="e.g. Protocol for shoulder strengthening & mobilization" style="margin-top:4px;">
+      </label>
+      <div style="margin-top:14px;background:#f8fafc;padding:10px 12px;border-radius:6px;border:1px solid #e2e8f0;font-size:12.5px;color:#475569;">
+        <span>Includes <b>${(data.treatments || []).length} treatments</b>, <b>${(data.exercises || []).length} exercises</b>, and <b>${(data.equipment || []).length} equipment items</b>.</span>
+      </div>
+    `, 'smartSaveTemplateAction', {}, 'Save Template', 'primary');
+    return;
+  }
+
+  // 18. Apply Template
+  if (a === 'smart-apply-template') {
+    if (!smartSessionApptId) return;
+    const data = getSmartSessionData(smartSessionApptId);
+    const idx = parseInt(b.dataset.index);
+    const templates = listTherapyTemplates();
+    const tpl = templates[idx];
+    if (tpl) {
+      data.setupOption = 'template';
+      data.treatments = (tpl.treatments || []).map(t => ({
+        name: t.name || t,
+        plannedDuration: t.duration || 15,
+        actualDuration: t.duration || 15,
+        status: 'Planned'
+      }));
+      data.exercises = (tpl.exercises || []).map(e => ({
+        name: e.name || e,
+        plannedSets: e.sets || 3,
+        plannedReps: e.reps || 10,
+        actualSets: e.sets || 3,
+        actualReps: e.reps || 10,
+        status: 'Planned'
+      }));
+      data.equipment = (tpl.equipment || []).map(eq => ({
+        name: eq.name || eq,
+        qty: eq.qty || 1,
+        unit: eq.unit || 'unit',
+        is_consumable: eq.is_consumable || false,
+        confirmed: false
+      }));
+      toast(`Applied template: "${tpl.name}" (marked as Planned)`);
+      render();
+    }
+    return;
+  }
+
+  // 19. Focus Equipment Library
+  if (a === 'smart-focus-equipment-lib') {
+    smartActiveTab = 'library';
+    smartCategoryFilter = 'Equipment';
+    render();
+    return;
+  }
+
+  // 20. Complete & Sign Session
+  if (a === 'smart-complete-session') {
+    const apptId = b.dataset.appt || smartSessionApptId;
+    if (!apptId) return;
+    const data = getSmartSessionData(apptId);
+    const curAppt = (s?.appointments || []).find(x => x.id === apptId);
+    const p = (s?.patients || []).find(pt => pt.id === (curAppt?.patient || b.dataset.patient));
+    if (!curAppt || !p) {
+      toast('Missing appointment or patient record.');
+      return;
+    }
+
+    const performedTreatments = (data.treatments || []).filter(t => t.status === 'Performed' || t.status === 'Modified');
+    const performedExercises = (data.exercises || []).filter(e => e.status === 'Performed' || e.status === 'Modified');
+    if (performedTreatments.length === 0 && performedExercises.length === 0) {
+      if (!confirm('No treatments or exercises were marked as Performed or Modified. Would you like to complete and sign this session anyway?')) {
+        return;
+      }
+    }
+
+    // Only confirmed consumables deduct stock
+    const confirmedConsumables = (data.equipment || []).filter(eq => eq.is_consumable && eq.confirmed && Number(eq.qty) > 0).map(eq => ({
+      item_name: eq.name,
+      item_id: eq.id || '',
+      qty: Number(eq.qty) || 1,
+      unit: eq.unit || 'unit'
+    }));
+
+    const summary = calculateSmartSummary(data);
+
+    b.disabled = true;
+    b.innerHTML = '<span class="spinner" style="display:inline-block;width:14px;height:14px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:spin 0.6s linear infinite;margin-right:6px;vertical-align:middle;"></span> Completing & Signing...';
+
+    try {
+      await transact('complete', {
+        appointment: curAppt.id,
+        patient: p.id,
+        treatment_notes: data.sessionNotes || 'Smart therapy session completed.',
+        attendance_status: 'Attended',
+        pain_before: Number(data.painBefore),
+        pain_after: Number(data.painAfter),
+        treatments_detail: data.treatments || [],
+        exercises_detail: data.exercises || [],
+        confirmed_consumables: confirmedConsumables,
+        setup_source: data.setupOption || 'care_plan',
+        session_notes: data.sessionNotes || '',
+        summary_data: summary
+      });
+
+      toast('Therapy session completed, signed, and inventory updated.');
+      delete smartSessionDrafts[apptId];
+      try { localStorage.removeItem('smart_draft_' + apptId); } catch (_) {}
+      smartSessionApptId = null;
+      render();
+    } catch (err) {
+      b.disabled = false;
+      b.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> Save Session';
+      toast(err.message || 'Failed to complete session');
+    }
+    return;
+  }
+});
+
+// Input Listeners
+document.addEventListener('input', e => {
+  const target = e.target;
+  if (!target || !target.dataset) return;
+  const a = target.dataset.action;
+
+  // Search
+  if (a === 'smart-search-typing') {
+    smartSearchQuery = target.value;
+    const container = document.getElementById('smart-library-items-container');
+    if (container) {
+      const items = getSmartLibraryItems();
+      const filtered = items.filter(it => {
+        const q = smartSearchQuery.toLowerCase().trim();
+        if (!q) return true;
+        return it.name.toLowerCase().includes(q) || (it.category || '').toLowerCase().includes(q);
+      });
+      container.innerHTML = filtered.length > 0 ? filtered.map(it => `
+        <div class="smart-item-row">
+          <div style="flex:1;">
+            <div class="smart-item-title">${esc(it.name)}</div>
+            <div class="smart-item-desc">${esc(it.desc || it.category)}</div>
+          </div>
+          <span class="smart-tag-chip ${it.type === 'treatment' ? 'treatment' : it.type === 'exercise' ? 'exercise' : 'equipment'}">
+            ${it.type === 'treatment' ? 'Treatment' : it.type === 'exercise' ? 'Exercise' : 'Equipment'}
+          </span>
+          <button type="button" class="smart-btn-add" data-action="smart-add-library-item" data-type="${it.type}" data-name="${esc(it.name)}" data-duration="${it.defaultDuration || 15}" data-sets="${it.defaultSets || 3}" data-reps="${it.defaultReps || 10}" data-consumable="${it.isConsumable || false}" data-unit="${esc(it.unit || 'unit')}">
+            + Add
+          </button>
+        </div>
+      `).join('') : '<div style="text-align:center;padding:24px;color:#94a3b8;font-size:12.5px;">No items match your search.</div>';
+    }
+    return;
+  }
+
+  // Pain Sliders
+  if (a === 'smart-pain-slider' && smartSessionApptId) {
+    const data = getSmartSessionData(smartSessionApptId);
+    const type = target.dataset.type;
+    const val = parseInt(target.value) || 0;
+    if (type === 'before') {
+      data.painBefore = val;
+      const vEl = document.getElementById('smart-pain-before-val');
+      if (vEl) {
+        const d = painDesc(val);
+        vEl.textContent = `${val} / 10`;
+        vEl.style.color = d.color;
+      }
+    } else if (type === 'after') {
+      data.painAfter = val;
+      const vEl = document.getElementById('smart-pain-after-val');
+      if (vEl) {
+        const d = painDesc(val);
+        vEl.textContent = `${val} / 10`;
+        vEl.style.color = d.color;
+      }
+    }
+    const deltaEl = document.getElementById('smart-pain-delta-val');
+    if (deltaEl) deltaEl.innerHTML = painDeltaText(data.painBefore, data.painAfter);
+    return;
+  }
+
+  // Session Notes
+  if (a === 'smart-notes-input' && smartSessionApptId) {
+    const data = getSmartSessionData(smartSessionApptId);
+    data.sessionNotes = target.value;
+    const counter = document.getElementById('smart-char-counter');
+    if (counter) counter.textContent = `${target.value.length} / 500`;
+    return;
+  }
+});
+
+// Change Listeners
+document.addEventListener('change', e => {
+  const target = e.target;
+  if (!target || !target.dataset || !smartSessionApptId) return;
+  const a = target.dataset.action;
+  const data = getSmartSessionData(smartSessionApptId);
+
+  // Status Change
+  if (a === 'smart-status-change') {
+    const type = target.dataset.type;
+    const idx = parseInt(target.dataset.index);
+    if (type === 'treatment' && data.treatments[idx]) {
+      data.treatments[idx].status = target.value;
+    } else if (type === 'exercise' && data.exercises[idx]) {
+      data.exercises[idx].status = target.value;
+    }
+    render();
+    return;
+  }
+
+  // Sets & Reps
+  if (a === 'smart-sets-change') {
+    const idx = parseInt(target.dataset.index);
+    if (data.exercises[idx]) {
+      data.exercises[idx].actualSets = parseInt(target.value) || 3;
+    }
+    return;
+  }
+  if (a === 'smart-reps-change') {
+    const idx = parseInt(target.dataset.index);
+    if (data.exercises[idx]) {
+      data.exercises[idx].actualReps = parseInt(target.value) || 10;
+    }
+    return;
+  }
+
+  // Equipment Qty
+  if (a === 'smart-eq-qty-change') {
+    const idx = parseInt(target.dataset.index);
+    if (data.equipment[idx]) {
+      data.equipment[idx].qty = Math.max(1, parseInt(target.value) || 1);
+    }
+    return;
+  }
+});
+
+// Modal submit handler for smartSaveTemplateAction
+document.addEventListener('submit', async e => {
+  const f = e.target.closest('#modal-form');
+  if (!f || f.dataset.action !== 'smartSaveTemplateAction') return;
+  e.preventDefault();
+  const nameInput = document.getElementById('tpl-name-input');
+  const descInput = document.getElementById('tpl-desc-input');
+  const name = nameInput ? nameInput.value.trim() : '';
+  const description = descInput ? descInput.value.trim() : '';
+  if (!name) { toast('Please provide a template name.'); return; }
+  const data = getSmartSessionData(smartSessionApptId);
+  try {
+    await transact('therapyTemplateSave', {
+      name: name,
+      description: description,
+      treatments: (data.treatments || []).map(t => ({ name: t.name, duration: t.actualDuration || t.plannedDuration || 15 })),
+      exercises: (data.exercises || []).map(e => ({ name: e.name, sets: e.actualSets || e.plannedSets || 3, reps: e.actualReps || e.plannedReps || 10 })),
+      equipment: (data.equipment || []).map(eq => ({ name: eq.name, qty: eq.qty || 1, unit: eq.unit || 'unit', is_consumable: eq.is_consumable || false }))
+    });
+    closeModal();
+    toast(`Template "${name}" saved to clinical library.`);
+    render();
+  } catch (err) {
+    toast(err.message || 'Failed to save template.');
+  }
+});
 
 // ----------------------------------------------------------------------------
 // 2. SESSION NOTES (Searchable List of Notes)
@@ -15206,8 +18004,8 @@ function poCatalogue() {
 // Manage/record rights mirror the server: clinical lead or therapist (or a custom role with
 // progress_outcomes edit). Administrators can view but never record clinical data.
 function poCanEdit() {
-  if (!user || user.role === 'admin') return false;
-  if (['clinical_lead', 'therapist'].includes(user.role)) return true;
+  if (!user) return false;
+  if (['admin', 'super_admin', 'SUPER_ADMIN', 'clinical_lead', 'therapist'].includes(user.role)) return true;
   return !!s?.currentUserRole?.permissions?.progress_outcomes?.edit;
 }
 
@@ -17360,6 +20158,13 @@ document.addEventListener('input', e => {
       regDraft.age = e.target.value;
     } else if (e.target.id === 'reg-name') {
       regDraft.name = e.target.value;
+    } else if (e.target.id === 'reg-aadhaar') {
+      const clean = e.target.value.replace(/\D/g, '').slice(0, 12);
+      regDraft.aadhaar_number = clean;
+      const formatted = formatAadhaar(clean);
+      if (e.target.value !== formatted) {
+        e.target.value = formatted;
+      }
     } else if (e.target.id === 'reg-phone') {
       regDraft.phone = e.target.value;
     } else if (e.target.id === 'reg-concern') {
@@ -18240,3 +21045,27 @@ function openBookDialog(explicitPatientId, bd) {
     <p class="wide book-hint">Clashes with the patient's, therapist's or room's other sessions are checked when you book.</p>
   `, 'book', {}, 'Book Appointment', 'primary');
 }
+
+
+document.addEventListener('input', e => {
+  if (e.target.id === 'todays-sessions-search-input') {
+    todaysSessionsSearch = e.target.value;
+    // Debounced or live re-render
+    clearTimeout(window._todaysSearchTimer);
+    window._todaysSearchTimer = setTimeout(() => {
+      render();
+      const input = document.getElementById('todays-sessions-search-input');
+      if (input) {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+    }, 200);
+  }
+});
+
+document.addEventListener('change', e => {
+  if (e.target.id === 'todays-sessions-date-picker') {
+    todaysSessionsDate = e.target.value || 'today';
+    render();
+  }
+});

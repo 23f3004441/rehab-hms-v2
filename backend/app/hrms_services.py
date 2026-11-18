@@ -76,14 +76,14 @@ def _role_perms(db, actor: User) -> dict:
 
 
 def is_hrms_manager(db, actor: User) -> bool:
-    if actor.role in {'admin', 'clinical_lead'}:
+    if actor.role in {'super_admin', 'admin', 'clinical_lead', 'hrms_manager'}:
         return True
     perms = _role_perms(db, actor).get('hrms') or {}
     return bool(perms.get('view') and (perms.get('edit') or perms.get('sign')))
 
 
 def is_hrms_payroll(db, actor: User) -> bool:
-    if actor.role in {'admin', 'accounts'}:
+    if actor.role in {'super_admin', 'admin', 'accounts', 'hrms_manager'}:
         return True
     all_p = _role_perms(db, actor)
     hrms_p = all_p.get('hrms') or {}

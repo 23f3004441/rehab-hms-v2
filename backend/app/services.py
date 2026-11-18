@@ -1,6 +1,6 @@
 """Atomic clinical and financial commands; browser state is never trusted."""
 from datetime import datetime, date, timedelta, time as dt_time
-import hashlib, json, logging
+import hashlib, json, logging, uuid, re
 from zoneinfo import ZoneInfo
 from sqlalchemy import select, text, func, or_, delete, update
 from fastapi import HTTPException
@@ -11,6 +11,11 @@ from .hrms_services import (
     apply_hrms_action,
     hrms_state_payload,
     sync_users_to_hrms_employees,
+)
+from .diagnostics_services import (
+    DIAGNOSTIC_ACTIONS,
+    apply_diagnostic_action,
+    diagnostic_state_payload,
 )
 
 log = logging.getLogger("hospai.services")
@@ -53,126 +58,197 @@ def get_nurse_wards(db, actor: User) -> set[str]:
 
 DEFAULT_ROLES = [
     {
-        'id': 'admin',
-        'name': 'Admin',
-        'description': 'Full centre administration, user management and system configuration',
+        'id': 'super_admin',
+        'name': 'Super Admin',
+        'description': 'Full administrative access to all HMS modules, submodules, and authorized system operations.',
         'patient_scope': 'all',
         'is_system': True,
         'permissions': {
-            'patient_management': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
-            'clinical_assessment': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
-            'care_planning': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
-            'scheduling': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
-            'therapy_sessions': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
-            'progress_outcomes': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
-            'nursing_ward_care': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
-            'billing_payments': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
-            'reports': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
-            'reports_analytics': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
-            'discharge_followup': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
-            'equipment_inventory': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
-            'staff_security': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
-            'hrms': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
+            'patient_management': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'clinical_assessment': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'care_planning': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'scheduling': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'therapy_sessions': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'progress_outcomes': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'nursing_ward_care': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'billing_payments': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'reports': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'staff_security': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'hrms': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'pharmacy': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'lab_diagnostics': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+        }
+    },
+    {
+        'id': 'admin',
+        'name': 'Admin',
+        'description': 'Hospital operations, patient management, scheduling, admissions, administrative billing, HRMS and reports',
+        'patient_scope': 'all',
+        'is_system': True,
+        'permissions': {
+            'patient_management': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'clinical_assessment': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'care_planning': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'scheduling': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'therapy_sessions': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'progress_outcomes': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'nursing_ward_care': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'billing_payments': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'reports': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'staff_security': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'hrms': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'pharmacy': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'lab_diagnostics': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
         }
     },
     {
         'id': 'reception',
-        'name': 'Reception',
-        'description': 'Patient registration, demographic updates, appointments and admissions',
+        'name': 'Receptionist',
+        'description': 'Patient registration, demographics, appointments and admission administration',
         'patient_scope': 'all',
         'is_system': True,
         'permissions': {
-            'patient_management': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': True},
-            'clinical_assessment': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'care_planning': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'scheduling': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': True},
-            'therapy_sessions': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'progress_outcomes': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'nursing_ward_care': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': False},
-            'billing_payments': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'reports': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'staff_security': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'hrms': {'view': True, 'create': True, 'edit': False, 'sign': False, 'export': False},
+            'patient_management': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': False, 'export': True},
+            'clinical_assessment': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'care_planning': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'scheduling': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': False, 'export': True},
+            'therapy_sessions': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'progress_outcomes': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'nursing_ward_care': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': False, 'export': False},
+            'billing_payments': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'reports': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'staff_security': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'hrms': {'view': True, 'create': True, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'lab_diagnostics': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': False, 'export': True},
+        }
+    },
+    {
+        'id': 'therapist',
+        'name': 'Physiotherapist',
+        'description': 'Deliver therapy, initial evaluations, care plan drafts and sign clinical notes for assigned patients',
+        'patient_scope': 'assigned',
+        'is_system': True,
+        'permissions': {
+            'patient_management': {'view': True, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'clinical_assessment': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': True, 'export': False},
+            'care_planning': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': False, 'export': False},
+            'scheduling': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': False, 'export': False},
+            'therapy_sessions': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': True, 'export': False},
+            'progress_outcomes': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': False, 'export': False},
+            'nursing_ward_care': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'billing_payments': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'reports': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'staff_security': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'hrms': {'view': True, 'create': True, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'lab_diagnostics': {'view': True, 'create': True, 'edit': False, 'delete': False, 'sign': True, 'export': True},
         }
     },
     {
         'id': 'clinical_lead',
         'name': 'Clinical Lead',
-        'description': 'Clinical leadership, initial physical assessments, treatment plans, reviews and therapist assignments',
+        'description': 'Clinical team leadership, care plan approvals, therapist assignments and discharge authorizations',
         'patient_scope': 'all',
         'is_system': True,
         'permissions': {
-            'patient_management': {'view': True, 'create': False, 'edit': True, 'sign': False, 'export': True},
-            'clinical_assessment': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
-            'care_planning': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
-            'scheduling': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': True},
-            'therapy_sessions': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
-            'progress_outcomes': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': True},
-            'nursing_ward_care': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': True},
-            'billing_payments': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'reports': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': True},
-            'staff_security': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'hrms': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': False},
-        }
-    },
-    {
-        'id': 'therapist',
-        'name': 'Therapist',
-        'description': 'Deliver therapy and document assigned patient care',
-        'patient_scope': 'assigned',
-        'is_system': True,
-        'permissions': {
-            'patient_management': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'clinical_assessment': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': False},
-            'care_planning': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'scheduling': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': False},
-            'therapy_sessions': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': False},
-            'progress_outcomes': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': False},
-            'nursing_ward_care': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'billing_payments': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'reports': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'staff_security': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'hrms': {'view': True, 'create': True, 'edit': False, 'sign': False, 'export': False},
+            'patient_management': {'view': True, 'create': False, 'edit': True, 'delete': False, 'sign': False, 'export': True},
+            'clinical_assessment': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': True, 'export': True},
+            'care_planning': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': True, 'export': True},
+            'scheduling': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': False, 'export': True},
+            'therapy_sessions': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': True, 'export': True},
+            'progress_outcomes': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': True, 'export': True},
+            'nursing_ward_care': {'view': True, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': True},
+            'billing_payments': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'reports': {'view': True, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': True},
+            'staff_security': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'hrms': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': True, 'export': False},
+            'pharmacy': {'view': True, 'create': True, 'edit': False, 'delete': False, 'sign': False, 'export': True},
+            'lab_diagnostics': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': True, 'export': True},
         }
     },
     {
         'id': 'nurse',
-        'name': 'Nurse',
+        'name': 'Staff Nurse',
         'description': 'Inpatient ward observations, recording vitals, shift tasks and nursing handovers',
         'patient_scope': 'ward',
         'is_system': True,
         'permissions': {
-            'patient_management': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'clinical_assessment': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'care_planning': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'scheduling': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'therapy_sessions': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'progress_outcomes': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'nursing_ward_care': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
-            'billing_payments': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'reports': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'staff_security': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'hrms': {'view': True, 'create': True, 'edit': False, 'sign': False, 'export': False},
+            'patient_management': {'view': True, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'clinical_assessment': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'care_planning': {'view': True, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'scheduling': {'view': True, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'therapy_sessions': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'progress_outcomes': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'nursing_ward_care': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': True, 'export': True},
+            'billing_payments': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'reports': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'staff_security': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'hrms': {'view': True, 'create': True, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'lab_diagnostics': {'view': True, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
         }
     },
     {
         'id': 'accounts',
         'name': 'Accounts',
-        'description': 'Billing receipts, patient payments ledger and day close reconciliation',
+        'description': 'Billing receipts, patient payments ledger, refunds, day close and payroll processing',
         'patient_scope': 'all',
         'is_system': True,
         'permissions': {
-            'patient_management': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': True},
-            'clinical_assessment': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'care_planning': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'scheduling': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'therapy_sessions': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'progress_outcomes': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'nursing_ward_care': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'billing_payments': {'view': True, 'create': True, 'edit': True, 'sign': False, 'export': True},
-            'reports': {'view': True, 'create': False, 'edit': False, 'sign': False, 'export': True},
-            'staff_security': {'view': False, 'create': False, 'edit': False, 'sign': False, 'export': False},
-            'hrms': {'view': True, 'create': True, 'edit': True, 'sign': True, 'export': True},
+            'patient_management': {'view': True, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': True},
+            'clinical_assessment': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'care_planning': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'scheduling': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'therapy_sessions': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'progress_outcomes': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'nursing_ward_care': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'billing_payments': {'view': True, 'create': True, 'edit': True, 'delete': False, 'sign': True, 'export': True},
+            'reports': {'view': True, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': True},
+            'staff_security': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'hrms': {'view': True, 'create': False, 'edit': False, 'delete': False, 'sign': True, 'export': True},
+            'lab_diagnostics': {'view': True, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': True},
+        }
+    },
+    {
+        'id': 'hrms_manager',
+        'name': 'HR Manager',
+        'description': 'Employee records, attendance corrections, leave approvals, shifts, performance and training',
+        'patient_scope': 'all',
+        'is_system': True,
+        'permissions': {
+            'patient_management': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'clinical_assessment': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'care_planning': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'scheduling': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'therapy_sessions': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'progress_outcomes': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'nursing_ward_care': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'billing_payments': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'reports': {'view': True, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': True},
+            'staff_security': {'view': True, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'hrms': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'pharmacy': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'lab_diagnostics': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+        }
+    },
+    {
+        'id': 'pharmacist',
+        'name': 'Pharmacist',
+        'description': 'Medicine inventory, dispensing prescriptions, point-of-sale billing and supplier purchasing',
+        'patient_scope': 'all',
+        'is_system': True,
+        'permissions': {
+            'patient_management': {'view': True, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'clinical_assessment': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'care_planning': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'scheduling': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'therapy_sessions': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'progress_outcomes': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'nursing_ward_care': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'billing_payments': {'view': True, 'create': True, 'edit': False, 'delete': False, 'sign': False, 'export': True},
+            'reports': {'view': True, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': True},
+            'staff_security': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'hrms': {'view': True, 'create': True, 'edit': False, 'delete': False, 'sign': False, 'export': False},
+            'pharmacy': {'view': True, 'create': True, 'edit': True, 'delete': True, 'sign': True, 'export': True},
+            'lab_diagnostics': {'view': False, 'create': False, 'edit': False, 'delete': False, 'sign': False, 'export': False},
         }
     }
 ]
@@ -193,8 +269,17 @@ def ensure_default_roles(db):
             else:
                 obj = existing_roles[r['id']]
                 perms = dict(obj.permissions or {})
-                if 'hrms' not in perms and 'hrms' in r['permissions']:
-                    perms['hrms'] = dict(r['permissions']['hrms'])
+                changed = False
+                for mod_k, mod_v in r['permissions'].items():
+                    if mod_k not in perms:
+                        perms[mod_k] = dict(mod_v)
+                        changed = True
+                    else:
+                        for act_k, act_v in mod_v.items():
+                            if act_k not in perms[mod_k]:
+                                perms[mod_k][act_k] = act_v
+                                changed = True
+                if changed:
                     obj.permissions = perms
         db.flush()
     except Exception:
@@ -210,7 +295,7 @@ def get_authorized_patient_ids(db, actor: User) -> set[str] | None:
     role_def = db.get(RoleDefinition, actor.role)
     scope = role_def.patient_scope if role_def else None
 
-    if scope == 'all' or actor.role in {'admin', 'reception', 'clinical_lead', 'accounts'}:
+    if scope == 'all' or actor.role in {'super_admin', 'admin', 'reception', 'clinical_lead', 'accounts', 'hrms_manager'}:
         return None
     curr = today()
     if scope == 'assigned' or actor.role == 'therapist':
@@ -798,6 +883,339 @@ def _can_book(db, actor) -> bool:
     return bool(((rd.permissions or {}).get('scheduling') or {}).get('create')) if rd else False
 
 
+# ===========================================================================
+# BASIC IN-HOUSE PHARMACY ACTION DISPATCHER
+# ===========================================================================
+
+PHARMACY_ACTIONS = {
+    'pharmacyMedicineCreate',
+    'pharmacyMedicineUpdate',
+    'pharmacyMedicineDelete',
+    'pharmacySupplierCreate',
+    'pharmacySupplierUpdate',
+    'pharmacyPurchaseCreate',
+    'pharmacySaleCreate',
+    'pharmacyPrescriptionCreate',
+    'pharmacyPrescriptionDispense',
+}
+
+def apply_pharmacy_action(db, action: str, x, data: dict, actor: User):
+    today_str = today()
+    now_dt = now()
+
+    if action == 'pharmacyMedicineCreate':
+        med = PharmacyMedicine(
+            name=x.name.strip(),
+            category=x.category or 'Tablet',
+            batch_number=(x.batch_number or '').strip(),
+            expiry_date=(x.expiry_date or '').strip(),
+            quantity=x.quantity or 0,
+            purchase_price=x.purchase_price or 0,
+            selling_price=x.selling_price or 0,
+            low_stock_threshold=x.low_stock_threshold or 10,
+            active=x.active if x.active is not None else True,
+            data={}
+        )
+        return med
+
+    elif action == 'pharmacyMedicineUpdate':
+        med = db.get(PharmacyMedicine, x.medicine_id)
+        require(med is not None, 'Medicine not found.', 404)
+        if x.name is not None: med.name = x.name.strip()
+        if x.category is not None: med.category = x.category.strip()
+        if x.batch_number is not None: med.batch_number = x.batch_number.strip()
+        if x.expiry_date is not None: med.expiry_date = x.expiry_date.strip()
+        if x.quantity is not None: med.quantity = x.quantity
+        if x.purchase_price is not None: med.purchase_price = x.purchase_price
+        if x.selling_price is not None: med.selling_price = x.selling_price
+        if x.low_stock_threshold is not None: med.low_stock_threshold = x.low_stock_threshold
+        if x.active is not None: med.active = x.active
+        med.updated_at = now_dt
+        return med
+
+    elif action == 'pharmacyMedicineDelete':
+        med = db.get(PharmacyMedicine, x.medicine_id)
+        require(med is not None, 'Medicine not found.', 404)
+        has_purchases = db.scalar(select(PharmacyPurchase.id).where(PharmacyPurchase.medicine_id == med.id).limit(1)) is not None
+        if has_purchases:
+            med.active = False
+            med.updated_at = now_dt
+            return med
+        else:
+            db.delete(med)
+            return None
+
+    elif action == 'pharmacySupplierCreate':
+        sup = PharmacySupplier(
+            name=x.name.strip(),
+            phone=(x.phone or '').strip(),
+            address=(x.address or '').strip(),
+            active=x.active if x.active is not None else True,
+            data={}
+        )
+        return sup
+
+    elif action == 'pharmacySupplierUpdate':
+        sup = db.get(PharmacySupplier, x.supplier_id)
+        require(sup is not None, 'Supplier not found.', 404)
+        if x.name is not None: sup.name = x.name.strip()
+        if x.phone is not None: sup.phone = x.phone.strip()
+        if x.address is not None: sup.address = x.address.strip()
+        if x.active is not None: sup.active = x.active
+        return sup
+
+    elif action == 'pharmacySupplierDelete':
+        sup = db.get(PharmacySupplier, x.supplier_id)
+        require(sup is not None, 'Supplier not found.', 404)
+        has_purchases = db.scalar(select(PharmacyPurchase.id).where(PharmacyPurchase.supplier_id == sup.id).limit(1)) is not None
+        if has_purchases:
+            sup.active = False
+            return sup
+        else:
+            db.delete(sup)
+            return None
+
+    elif action == 'pharmacyPurchaseCreate':
+        sup = db.get(PharmacySupplier, x.supplier_id)
+        require(sup is not None, 'Supplier not found.', 404)
+        med = db.get(PharmacyMedicine, x.medicine_id)
+        require(med is not None, 'Medicine not found.', 404)
+        require(x.quantity > 0, 'Quantity must be greater than zero.', 422)
+        require(x.purchase_price >= 0, 'Purchase price cannot be negative.', 422)
+
+        p_date = x.purchase_date or today_str
+        total_paise = int(x.quantity) * int(x.purchase_price)
+        pur_no = f"PO-{today_str.replace('-', '')}-{uuid.uuid4().hex[:6].upper()}"
+        pur_status = getattr(x, 'status', None) or 'Received'
+
+        purchase = PharmacyPurchase(
+            purchase_number=pur_no,
+            supplier_id=sup.id,
+            supplier_name=sup.name,
+            medicine_id=med.id,
+            medicine_name=med.name,
+            batch_number=x.batch_number.strip(),
+            quantity=x.quantity,
+            purchase_price=x.purchase_price,
+            total_amount=total_paise,
+            expiry_date=x.expiry_date.strip(),
+            purchase_date=p_date,
+            status=pur_status,
+            recorded_by=actor.id,
+            recorded_by_name=actor.name,
+            notes=(x.notes or '').strip(),
+            data={}
+        )
+        # Automatically increase stock when a purchase is recorded as Received
+        if pur_status == 'Received':
+            med.quantity = (med.quantity or 0) + x.quantity
+            med.batch_number = x.batch_number.strip()
+            med.expiry_date = x.expiry_date.strip()
+            med.purchase_price = x.purchase_price
+            med.updated_at = now_dt
+        return purchase
+
+    elif action == 'pharmacySaleCreate':
+        require(bool(x.items), 'At least one medicine item is required for a sale.', 422)
+
+        validated_items = []
+        subtotal = 0
+
+        for it in x.items:
+            m = db.get(PharmacyMedicine, it.medicine_id)
+            require(m is not None and m.active, f'Medicine not available: {it.medicine_id}', 404)
+            # Check expiry
+            if m.expiry_date and m.expiry_date < today_str:
+                raise HTTPException(400, f'Cannot sell expired medicine: {m.name} (Expired on {m.expiry_date}).')
+            # Check stock
+            if it.quantity > m.quantity:
+                raise HTTPException(400, f'Insufficient stock for {m.name}. Requested: {it.quantity}, Available: {m.quantity}.')
+
+            unit_price = it.unit_price if (it.unit_price is not None and it.unit_price >= 0) else m.selling_price
+            item_total = int(it.quantity) * int(unit_price)
+            subtotal += item_total
+
+            validated_items.append({
+                'med_obj': m,
+                'medicine_id': m.id,
+                'medicine_name': m.name,
+                'batch_number': m.batch_number,
+                'quantity': it.quantity,
+                'unit_price': unit_price,
+                'total_price': item_total,
+            })
+
+        discount = int(x.discount or 0)
+        total_amount = max(0, subtotal - discount)
+        amt_paid = total_amount if x.amount_paid is None else max(0, min(total_amount, int(x.amount_paid)))
+        balance_due = max(0, total_amount - amt_paid)
+
+        if balance_due == 0:
+            pay_status = 'Paid'
+        elif amt_paid > 0:
+            pay_status = 'Partially Paid'
+        else:
+            pay_status = 'Due'
+
+        today_compact = today_str.replace('-', '')
+        bill_rand = str(uuid.uuid4().hex[:6]).upper()
+        bill_no = f"RXB-{today_compact}-{bill_rand}"
+
+        serialized_items = []
+        for v in validated_items:
+            m = v['med_obj']
+            m.quantity -= v['quantity']
+            m.updated_at = now_dt
+            serialized_items.append({
+                'medicine_id': v['medicine_id'],
+                'medicine_name': v['medicine_name'],
+                'batch_number': v['batch_number'],
+                'quantity': v['quantity'],
+                'unit_price': v['unit_price'],
+                'total_price': v['total_price']
+            })
+
+        charge_id = None
+        payment_id = None
+        if x.patient_id and total_amount > 0:
+            pt = db.get(Patient, x.patient_id)
+            if pt:
+                chg = Charge(
+                    patient=pt.id,
+                    date=today_str,
+                    description=f"Pharmacy Bill #{bill_no} - {len(serialized_items)} item(s)",
+                    amount=total_amount,
+                    source=f"pharmacy_bill_{bill_no}",
+                    author=actor.id
+                )
+                db.add(chg)
+                db.flush()
+                charge_id = chg.id
+
+                if amt_paid > 0:
+                    pmt = Payment(
+                        patient=pt.id,
+                        date=today_str,
+                        amount=amt_paid,
+                        method=x.payment_method or 'Cash',
+                        reference=f"Pharmacy #{bill_no}",
+                        author=actor.id
+                    )
+                    db.add(pmt)
+                    db.flush()
+                    payment_id = pmt.id
+
+        sale = PharmacySale(
+            bill_number=bill_no,
+            patient_id=x.patient_id,
+            customer_type=x.customer_type or ('Patient' if x.patient_id else 'Walk-in'),
+            customer_name=x.customer_name.strip(),
+            customer_phone=(x.customer_phone or '').strip(),
+            prescription_id=x.prescription_id,
+            payment_method=x.payment_method or 'Cash',
+            subtotal=subtotal,
+            discount=discount,
+            total_amount=total_amount,
+            amount_paid=amt_paid,
+            balance_due=balance_due,
+            payment_status=pay_status,
+            status='Paid' if balance_due == 0 else 'Due',
+            sold_by=actor.id,
+            sold_by_name=actor.name,
+            sale_date=today_str,
+            items=serialized_items,
+            notes=(x.notes or '').strip(),
+            charge_id=charge_id,
+            payment_id=payment_id,
+            data={}
+        )
+
+        if x.prescription_id:
+            rx = db.get(PharmacyPrescription, x.prescription_id)
+            if rx and rx.status not in ('Dispensed', 'Cancelled'):
+                # Check if this sale fulfilled all prescribed quantities
+                prescribed_total = sum(int(it.get('quantity') or 1) for it in (rx.medicines or []))
+                dispensed_now = sum(v['quantity'] for v in validated_items)
+                if dispensed_now >= prescribed_total:
+                    rx.status = 'Dispensed'
+                else:
+                    rx.status = 'Partially Dispensed'
+                rx.dispensed_at = now_dt
+                rx.dispensed_by = actor.id
+                rx.dispensed_by_name = actor.name
+                rx.sale_id = sale.id
+
+        return sale
+
+    elif action == 'pharmacyBillPay':
+        sale = db.get(PharmacySale, x.sale_id)
+        require(sale is not None, 'Pharmacy bill not found.', 404)
+        require((sale.balance_due or 0) > 0, 'This pharmacy bill is already fully settled.', 400)
+
+        pay_amt = min(int(x.amount), int(sale.balance_due))
+        sale.amount_paid = (sale.amount_paid or 0) + pay_amt
+        sale.balance_due = max(0, (sale.balance_due or 0) - pay_amt)
+        sale.payment_status = 'Paid' if sale.balance_due <= 0 else 'Partially Paid'
+        if sale.balance_due <= 0:
+            sale.status = 'Paid'
+
+        if sale.patient_id and pay_amt > 0:
+            pmt = Payment(
+                patient=sale.patient_id,
+                date=today_str,
+                amount=pay_amt,
+                method=x.payment_method or 'Cash',
+                reference=f"Pharmacy Settlement #{sale.bill_number}",
+                author=actor.id
+            )
+            db.add(pmt)
+            db.flush()
+
+        return sale
+
+    elif action == 'pharmacyPrescriptionCreate':
+        pt = db.get(Patient, x.patient_id)
+        require(pt is not None, 'Patient not found.', 404)
+        pt_name = pt.data.get('name') if pt.data else ''
+        pt_code = pt.patient_code or (pt.data or {}).get('patient_id') or ''
+        rx = PharmacyPrescription(
+            patient_id=pt.id,
+            patient_name=pt_name,
+            patient_code=pt_code,
+            doctor_id=actor.id,
+            doctor_name=actor.name,
+            date=today_str,
+            medicines=x.medicines or [],
+            status='Pending',
+            notes=(x.notes or '').strip(),
+            data={}
+        )
+        return rx
+
+    elif action == 'pharmacyPrescriptionDispense':
+        rx = db.get(PharmacyPrescription, x.prescription_id)
+        require(rx is not None, 'Prescription not found.', 404)
+        require(rx.status != 'Dispensed', 'Prescription is already dispensed.', 409)
+        rx.status = 'Dispensed'
+        rx.dispensed_at = now_dt
+        rx.dispensed_by = actor.id
+        rx.dispensed_by_name = actor.name
+        if x.sale_id:
+            rx.sale_id = x.sale_id
+        return rx
+
+    elif action == 'pharmacyPrescriptionCancel':
+        rx = db.get(PharmacyPrescription, x.prescription_id)
+        require(rx is not None, 'Prescription not found.', 404)
+        require(rx.status != 'Dispensed', 'Cannot cancel an already dispensed prescription.', 400)
+        rx.status = 'Cancelled'
+        if x.reason:
+            rx.notes = f"{rx.notes} [Cancelled: {x.reason.strip()}]".strip()
+        return rx
+
+    raise HTTPException(404, 'Unknown pharmacy action.')
+
+
 def apply(db, action: str, x, actor: User):
     data = x.model_dump(mode='json')
     pid = data.get('patient')
@@ -825,6 +1243,23 @@ def apply(db, action: str, x, actor: User):
             same_dob_or_age = (req_dob and ep_dob and req_dob == ep_dob) or (not req_dob and not ep_dob and req_age == ep_age)
             if ep_name == req_name and ep_sex == req_sex and same_dob_or_age:
                 require(False, f'A patient with the exact same name, phone, age/DOB and gender ({ep.name}) is already registered.', 409)
+
+        # Aadhaar Number Validation & Unique Key Enforcement
+        raw_aadhaar = str(getattr(x, 'aadhaar_number', '') or data.get('aadhaar_number') or '').strip()
+        if not raw_aadhaar and data.get('id_proof_type') == 'Aadhaar Card':
+            raw_aadhaar = str(data.get('id_proof_number') or '').strip()
+        clean_aadhaar = re.sub(r'\D', '', raw_aadhaar)
+        if clean_aadhaar:
+            require(len(clean_aadhaar) == 12, 'Aadhaar number must be exactly 12 digits.', 422)
+            dup_aadhaar = db.scalar(
+                select(Patient).where(
+                    (Patient.aadhaar_number == clean_aadhaar) |
+                    (func.json_extract(Patient.data, '$.aadhaar_number') == clean_aadhaar)
+                ).limit(1)
+            )
+            if dup_aadhaar:
+                require(False, f'A patient with Aadhaar number {clean_aadhaar} is already registered ({dup_aadhaar.name} - {dup_aadhaar.patient_code or dup_aadhaar.id}).', 409)
+
         p_count = db.scalar(select(func.count(Patient.id))) or 0
         is_enq = getattr(x, 'is_enquiry', False) or getattr(x, 'status', 'Active') == 'Enquiry'
         p_code = f"ENQ-{p_count + 1:04d}" if is_enq else f"PT-{p_count + 1:04d}"
@@ -856,6 +1291,10 @@ def apply(db, action: str, x, actor: User):
             'consentRecordedAt': now().isoformat(),
             'privacy_consent': bool(getattr(x, 'privacy_consent', False)),
         }
+        if clean_aadhaar:
+            p_data['aadhaar_number'] = clean_aadhaar
+            p_data['id_proof_type'] = 'Aadhaar Card'
+            p_data['id_proof_number'] = clean_aadhaar
         # Treatment consent is recorded at the initial assessment, not at registration.
         p_data.pop('treatment_consent', None)
         if p_data['privacy_consent']:
@@ -865,6 +1304,7 @@ def apply(db, action: str, x, actor: User):
             name=x.name,
             phone=x.phone,
             patient_code=p_code,
+            aadhaar_number=clean_aadhaar if clean_aadhaar else None,
             status=p_status,
             care_setting=c_setting,
             dob=p_dob,
@@ -1006,20 +1446,43 @@ def apply(db, action: str, x, actor: User):
                 dup_phone = db.scalar(select(Patient.id).where(Patient.phone == x.phone, Patient.id != p.id).limit(1))
                 require(not dup_phone, f'Phone number {x.phone} is already registered to another patient.', 409)
             p.phone = x.phone
+        if getattr(x, 'aadhaar_number', None) is not None or 'aadhaar_number' in data:
+            up_aadhaar_raw = str(getattr(x, 'aadhaar_number', '') or data.get('aadhaar_number') or '').strip()
+            up_clean_aadhaar = re.sub(r'\D', '', up_aadhaar_raw)
+            if up_clean_aadhaar:
+                require(len(up_clean_aadhaar) == 12, 'Aadhaar number must be exactly 12 digits.', 422)
+                dup_aadhaar = db.scalar(
+                    select(Patient).where(
+                        Patient.id != pid,
+                        (
+                            (Patient.aadhaar_number == up_clean_aadhaar) |
+                            (func.json_extract(Patient.data, '$.aadhaar_number') == up_clean_aadhaar)
+                        )
+                    ).limit(1)
+                )
+                if dup_aadhaar:
+                    require(False, f'Aadhaar number {up_clean_aadhaar} is already registered to another patient ({dup_aadhaar.name}).', 409)
+                p.aadhaar_number = up_clean_aadhaar
+            else:
+                p.aadhaar_number = None
         updated_data = dict(p.data or {})
         for field, val in data.items():
             if field not in ('patient', 'name', 'phone') and val is not None:
                 updated_data[field] = val
-        if updated_data.get('referral_source') == 'Self / Walk-in':
-            for field in ('referring_doctor', 'referral_center', 'referral_date'):
-                updated_data.pop(field, None)
+        if 'referral_source' in data and data['referral_source'] == 'Self / Walk-in':
+            if not data.get('referring_doctor'):
+                updated_data.pop('referring_doctor', None)
+            if not data.get('referral_center'):
+                updated_data.pop('referral_center', None)
+            if not data.get('referral_date'):
+                updated_data.pop('referral_date', None)
         updated_data['lastModified'] = now().isoformat()
         updated_data['lastModifiedBy'] = actor.name
         p.data = updated_data
         entity = p
 
     elif action == 'assessment':
-        require(actor.role in ('clinical_lead', 'therapist', 'admin', 'reception'), 'Unauthorized staff cannot record clinical assessments.', 403)
+        require(actor.role in ('clinical_lead', 'therapist', 'admin', 'super_admin', 'SUPER_ADMIN', 'reception'), 'Unauthorized staff cannot record clinical assessments.', 403)
         aid = data.get('assessment_id')
         entity = None
         req_status = data.get('status', 'Draft')
@@ -1044,7 +1507,7 @@ def apply(db, action: str, x, actor: User):
 
         # Check role permission for signing
         if req_status == 'Signed' or data.get('doctor_action') == 'approve' or data.get('signed') is True:
-            require(actor.role in ('clinical_lead', 'admin', 'therapist'), 'Only authorized clinicians may sign and finalize an assessment.', 403)
+            require(actor.role in ('clinical_lead', 'admin', 'super_admin', 'SUPER_ADMIN', 'therapist'), 'Only authorized clinicians may sign and finalize an assessment.', 403)
 
         if aid:
             existing = db.get(Assessment, aid)
@@ -1344,7 +1807,7 @@ def apply(db, action: str, x, actor: User):
                 total_sessions=4,
                 sessions_done=0,
                 version=1,
-                approved_by=actor.name if actor.role in {'clinical_lead', 'admin'} else None,
+                approved_by=actor.name if actor.role in {'clinical_lead', 'admin', 'super_admin', 'SUPER_ADMIN'} else None,
                 data={
                     'plan_id': cp_code,
                     'setting': data.get('care_setting', 'OPD'),
@@ -1726,7 +2189,14 @@ def apply(db, action: str, x, actor: User):
 
         ds_count = db.scalar(select(func.count(Discharge.id))) or 0
         ds_code = f"DS-{ds_count + 1:04d}"
-        end_d = date.fromisoformat(str(x.end)) if isinstance(x.end, str) else (x.end or date.today())
+        raw_end = getattr(x, 'end', None) or getattr(x, 'date', None) or data.get('end') or data.get('date')
+        if raw_end:
+            try:
+                end_d = date.fromisoformat(str(raw_end)) if isinstance(raw_end, str) else raw_end
+            except Exception:
+                end_d = date.today()
+        else:
+            end_d = date.today()
 
         # 1. Update patient status to Discharged
         pt = db.get(Patient, pid)
@@ -1762,13 +2232,18 @@ def apply(db, action: str, x, actor: User):
                 **data,
                 'discharge_id': ds_code,
                 'discharge_code': ds_code,
-                'discharged_by': actor.name,
+                'discharged_by': data.get('approved_by') or actor.name,
+                'approved_by': data.get('approved_by') or actor.name,
                 'final_diagnosis': data.get('final_diagnosis', ''),
-                'summary': data.get('summary', 'Patient met functional rehab goals successfully.'),
-                'home_exercise_plan': data.get('home_exercise_plan', 'McKenzie extensions and bridging 2x daily.'),
-                'precautions': data.get('precautions', 'Avoid lifting >10kg; maintain ergonomic posture.'),
-                'medicines': data.get('medicines', 'As prescribed by physician.'),
-                'red_flags': data.get('red_flags', 'Report immediately if numbness, bladder changes, or acute pain recur.'),
+                'condition_at_discharge': data.get('condition_at_discharge', ''),
+                'treatment_outcome': data.get('treatment_outcome', ''),
+                'recommendations': data.get('recommendations') or data.get('home_exercise_plan', ''),
+                'home_exercise_plan': data.get('home_exercise_plan') or data.get('recommendations', ''),
+                'precautions': data.get('precautions', ''),
+                'medicines': data.get('medicines', ''),
+                'red_flags': data.get('red_flags', ''),
+                'followup_plan': data.get('followup_plan', ''),
+                'summary': data.get('summary') or data.get('condition_at_discharge', ''),
                 'admin_override': bool(data.get('admin_override', False)),
                 'override_reason': data.get('override_reason', '')
             }
@@ -1850,6 +2325,15 @@ def apply(db, action: str, x, actor: User):
         require(entity, 'Initialise the centre first.')
         entity.data = {**entity.data, **data}
 
+    elif action == 'autoCorrectSettingsUpdate':
+        require(actor.role in {'super_admin', 'admin'}, 'Only administrators can modify global auto-correction settings.')
+        entity = db.get(Settings, 1)
+        require(entity, 'Initialise the centre first.')
+        existing_data = dict(entity.data or {})
+        existing_data['auto_correct_settings'] = data
+        entity.data = existing_data
+        db.add(Audit(actor=actor.id, action='settings_update', entity_id='auto_correct'))
+
     elif action == 'closeDay':
         require(data['date'] <= today(), 'Cannot close a future day.')
         previous = db.scalar(select(DayClose).where(DayClose.date == data['date']))
@@ -1882,7 +2366,9 @@ def apply(db, action: str, x, actor: User):
             entity = NoteAmendment(note=note.id, author=actor.id, author_name=actor.name, reason=x.reason, correction=x.correction)
 
     elif action == 'user':
-        require(not db.scalar(select(User.id).where(User.username == x.username.lower())), 'Username already exists.')
+        require(not db.scalar(select(User.id).where(User.username == x.username.lower())), 'Username already exists.', 409)
+        if x.role == 'super_admin' and actor.role != 'super_admin':
+            raise HTTPException(403, 'Only Super Admin can create Super Admin accounts.')
         entity = User(
             username=x.username.lower(),
             name=x.name,
@@ -1891,14 +2377,23 @@ def apply(db, action: str, x, actor: User):
             must_change_password=x.must_change_password,
             active=getattr(x, 'active', True)
         )
+        db.add(Audit(actor=actor.id, action='user_create', entity_id=entity.id))
 
     elif action == 'userUpdate':
         target = db.get(User, x.user_id)
         require(target is not None, 'User not found.', 404)
-        # Last active administrator protection
-        if target.role == 'admin' and (x.active is False or (x.role and x.role != 'admin')):
+        # Users cannot change their own role
+        if actor.id == target.id and x.role and x.role != actor.role:
+            raise HTTPException(400, 'Users cannot change their own role.')
+        # Privilege escalation prevention
+        if x.role == 'super_admin' and actor.role != 'super_admin':
+            raise HTTPException(403, 'Only Super Admin can assign the Super Admin role.')
+        if target.role == 'super_admin' and actor.role != 'super_admin':
+            raise HTTPException(403, 'Only Super Admin can modify a Super Admin account.')
+        # Last active administrator / super_admin protection
+        if target.role in ('super_admin', 'admin') and (x.active is False or (x.role and x.role not in ('super_admin', 'admin'))):
             other_active_admins = db.scalar(
-                select(func.count(User.id)).where(User.role == 'admin', User.active == True, User.id != target.id)
+                select(func.count(User.id)).where(User.role.in_(['super_admin', 'admin']), User.active == True, User.id != target.id)
             )
             require(other_active_admins > 0, 'Cannot deactivate or demote the last active administrator.', 409)
         if getattr(x, 'name', None):
@@ -1915,12 +2410,14 @@ def apply(db, action: str, x, actor: User):
             linked_emp.name = target.name
             if x.active is not None:
                 linked_emp.status = 'Active' if target.active else 'Inactive'
+        db.add(Audit(actor=actor.id, action='user_update', entity_id=target.id))
         entity = target
 
     elif action == 'userDelete':
         target = db.get(User, x.user_id)
         require(target is not None, 'User not found.', 404)
-        require(target.role != 'admin' and target.username != 'admin', 'The Admin account cannot be deleted.', 400)
+        require(target.role not in ('super_admin', 'admin') and target.username not in ('admin', 'superadmin'), 'Administrator accounts cannot be deleted.', 400)
+        require(target.id != actor.id, 'You cannot delete your own account.', 400)
         revoke_user_sessions(db, target.id)
         
         db.execute(delete(WardAssignment).where((WardAssignment.staff == target.id) | (WardAssignment.assigned_by == target.id)))
@@ -1952,10 +2449,19 @@ def apply(db, action: str, x, actor: User):
         db.execute(update(HrmsTraining).where(HrmsTraining.recorded_by == target.id).values(recorded_by=actor.id))
 
         db.delete(target)
+        db.add(Audit(actor=actor.id, action='user_delete', entity_id=target.id))
         entity = None
 
     elif action == 'roleCreate':
         require(not db.get(RoleDefinition, x.id.lower()), 'Role ID already exists.')
+        if actor.role != 'super_admin':
+            actor_rd = db.get(RoleDefinition, actor.role)
+            actor_perms = actor_rd.permissions if actor_rd else {}
+            if x.permissions:
+                for mod, act_dict in x.permissions.items():
+                    for act_k, act_val in act_dict.items():
+                        if act_val and not actor_perms.get(mod, {}).get(act_k):
+                            raise HTTPException(403, f'Privilege escalation prevented: cannot grant {mod}.{act_k} which you do not possess.')
         entity = RoleDefinition(
             id=x.id.lower(),
             name=x.name,
@@ -1966,36 +2472,49 @@ def apply(db, action: str, x, actor: User):
             created_at=now(),
             updated_at=now()
         )
+        db.add(Audit(actor=actor.id, action='role_create', entity_id=x.id.lower()))
 
     elif action == 'roleUpdate':
         role_def = db.get(RoleDefinition, x.role_id)
         require(role_def is not None, 'Role not found.', 404)
+        if role_def.id == 'super_admin' and actor.role != 'super_admin':
+            raise HTTPException(403, 'Only Super Admin can modify the Super Admin role.')
+        if actor.role != 'super_admin':
+            actor_rd = db.get(RoleDefinition, actor.role)
+            actor_perms = actor_rd.permissions if actor_rd else {}
+            if x.permissions:
+                for mod, act_dict in x.permissions.items():
+                    for act_k, act_val in act_dict.items():
+                        if act_val and not actor_perms.get(mod, {}).get(act_k):
+                            raise HTTPException(403, f'Privilege escalation prevented: cannot grant {mod}.{act_k} which you do not possess.')
         if x.name:
             role_def.name = x.name
         if x.description is not None:
             role_def.description = x.description
         if x.patient_scope is not None:
-            if role_def.id == 'admin' and x.patient_scope != 'all':
-                raise HTTPException(400, 'Admin patient scope must remain centre-wide.')
+            if role_def.id in ('super_admin', 'admin') and x.patient_scope != 'all':
+                raise HTTPException(400, 'Administrator patient scope must remain centre-wide.')
             role_def.patient_scope = x.patient_scope
         if x.permissions is not None:
-            if role_def.id == 'admin':
+            if role_def.id in ('super_admin', 'admin'):
                 for k in ['clinical_assessment', 'care_planning', 'therapy_sessions']:
                     if k in x.permissions:
                         x.permissions[k]['sign'] = False
             role_def.permissions = x.permissions
         role_def.updated_at = now()
         revoke_role_sessions(db, role_def.id)
+        db.add(Audit(actor=actor.id, action='role_update', entity_id=role_def.id))
         entity = role_def
 
     elif action == 'roleDelete':
         role_def = db.get(RoleDefinition, x.role_id)
         require(role_def is not None, 'Role not found.', 404)
-        require(role_def.id != 'admin' and not role_def.is_system, 'The Admin role cannot be deleted.', 400)
+        require(role_def.id not in ('super_admin', 'admin') and not role_def.is_system, 'System roles cannot be deleted.', 400)
         assigned_users = db.scalar(select(func.count(User.id)).where(User.role == role_def.id))
         require(assigned_users == 0, f'Cannot delete role: {assigned_users} staff member(s) currently assigned to this role.', 400)
         revoke_role_sessions(db, role_def.id)
         db.delete(role_def)
+        db.add(Audit(actor=actor.id, action='role_delete', entity_id=role_def.id))
         entity = None
 
     elif action == 'userResetPassword':
@@ -2134,6 +2653,10 @@ def apply(db, action: str, x, actor: User):
         entity = apply_messaging_action(db, action, x, data, actor)
     elif action in HRMS_ACTIONS:
         entity = apply_hrms_action(db, action, x, data, actor)
+    elif action in PHARMACY_ACTIONS:
+        entity = apply_pharmacy_action(db, action, x, data, actor)
+    elif action in DIAGNOSTIC_ACTIONS:
+        entity = apply_diagnostic_action(db, action, x, data, actor)
 
     else:
         raise HTTPException(404, 'Unknown action.')
@@ -2179,6 +2702,11 @@ TABLES = {
     'exercises': Exercise,
     'episodeMeasures': EpisodeMeasure,
     'measureObservations': MeasureObservation,
+    'pharmacyMedicines': PharmacyMedicine,
+    'pharmacySuppliers': PharmacySupplier,
+    'pharmacyPurchases': PharmacyPurchase,
+    'pharmacyPrescriptions': PharmacyPrescription,
+    'pharmacySales': PharmacySale,
 }
 
 def serialize(obj):
@@ -2196,8 +2724,17 @@ def serialize(obj):
 def state(db, actor: User):
     setting = db.get(Settings, 1)
 
-    # 1. Staff directory: Admins see full accounts; other roles see active staff for collaboration
-    if actor.role == 'admin':
+    ensure_default_roles(db)
+    role_rows = rows(db, RoleDefinition)
+    role_map = {r.id: serialize(r) for r in role_rows}
+    curr_role_def = role_map.get(actor.role) or {}
+    perms = curr_role_def.get('permissions') or {}
+
+    is_admin_or_super = actor.role in {'super_admin', 'admin'}
+    has_staff_sec = is_admin_or_super or bool(perms.get('staff_security', {}).get('view'))
+
+    # 1. Staff directory: Admins & Staff Security see full accounts; other roles see active staff for collaboration
+    if has_staff_sec:
         staff_list = [
             {'id': u.id, 'username': u.username, 'name': u.name, 'role': u.role, 'active': u.active, 'must_change_password': u.must_change_password}
             for u in rows(db, User)
@@ -2209,31 +2746,29 @@ def state(db, actor: User):
         ]
 
     # Permission scopes
-    clinical_priv = actor.role in {'admin', 'clinical_lead', 'therapist'}
-    finance_priv = actor.role in {'admin', 'accounts'}
-    nursing_priv = actor.role in {'nurse', 'admin', 'clinical_lead'}
+    clinical_priv = bool(perms.get('clinical_assessment', {}).get('view') or perms.get('therapy_sessions', {}).get('view') or is_admin_or_super or actor.role in {'clinical_lead', 'therapist'})
+    finance_priv = bool(perms.get('billing_payments', {}).get('view') or is_admin_or_super or actor.role == 'accounts')
+    nursing_priv = bool(perms.get('nursing_ward_care', {}).get('view') or is_admin_or_super or actor.role in {'nurse', 'clinical_lead'})
+    pharmacy_priv = bool(perms.get('pharmacy', {}).get('view') or is_admin_or_super or actor.role in {'pharmacist', 'accounts', 'clinical_lead'})
 
     scoped_patient_ids = get_authorized_patient_ids(db, actor)
     nurse_wards = get_nurse_wards(db, actor) if actor.role == 'nurse' else None
 
-    ensure_default_roles(db)
-    role_rows = rows(db, RoleDefinition)
-    role_map = {r.id: serialize(r) for r in role_rows}
-
     output = {
         'version': 4,
         'financeAccess': finance_priv,           # lets the UI say "not available" instead of showing a misleading ₹0
+        'pharmacyAccess': pharmacy_priv,
         'settings': setting.data if setting else {},
         'audit': [],
         'staff': staff_list,
         'roles': list(role_map.values()),
-        'currentUserRole': role_map.get(actor.role),
+        'currentUserRole': curr_role_def,
         'assignedWards': list(nurse_wards) if nurse_wards is not None else [],
         'exercises': [serialize(e) for e in rows(db, Exercise)],
     }
 
-    # Audit list for admin
-    if actor.role == 'admin':
+    # Audit list for admin & staff security viewers
+    if has_staff_sec:
         output['audit'] = [
             {'id': a.id, 'actor': a.actor, 'action': a.action, 'entity': a.entity_id, 'at': a.at.isoformat()}
             for a in db.scalars(select(Audit).order_by(Audit.at.desc()).limit(500))
@@ -2258,6 +2793,17 @@ def state(db, actor: User):
         # B. Financial records
         if key in {'charges', 'payments', 'closes', 'reopenings'}:
             if not finance_priv:
+                output[key] = []
+                continue
+            output[key] = [serialize(o) for o in rows(db, cls)]
+            continue
+
+        # Pharmacy records
+        if key in {'pharmacyMedicines', 'pharmacySuppliers', 'pharmacyPurchases', 'pharmacyPrescriptions', 'pharmacySales'}:
+            if not pharmacy_priv:
+                if (clinical_priv or is_admin_or_super) and key in ('pharmacyPrescriptions', 'pharmacySales'):
+                    output[key] = [serialize(o) for o in rows(db, cls)]
+                    continue
                 output[key] = []
                 continue
             output[key] = [serialize(o) for o in rows(db, cls)]
@@ -2329,8 +2875,8 @@ def state(db, actor: User):
                 all_adms = [a for a in all_adms if a.patient in scoped_patient_ids]
 
             serialized_adms = [serialize(a) for a in all_adms]
-            # Redact clinical discharge details from non-clinical roles (admin, reception, accounts)
-            if actor.role not in {'clinical_lead', 'therapist'}:
+            # Redact clinical discharge details from non-clinical roles (reception, accounts)
+            if actor.role not in {'super_admin', 'SUPER_ADMIN', 'admin', 'clinical_lead', 'therapist'}:
                 serialized_adms = [
                     {k: v for k, v in a.items() if k not in {'summary', 'followup', 'dischargedBy'}}
                     for a in serialized_adms
@@ -2406,5 +2952,8 @@ def state(db, actor: User):
             output['outcomeSummaries'][pl.id] = episode_summary(db, pl, names)
 
     output.update(hrms_state_payload(db, actor))
+    output.update(diagnostic_state_payload(db, actor))
 
+    if 'clinicalDischarges' in output:
+        output['discharges'] = output['clinicalDischarges']
     return output

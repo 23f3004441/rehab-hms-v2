@@ -9,13 +9,13 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from ...core.security import identity
-from ...models import Patient, Plan
+from ...models import Patient, Plan, RoleDefinition
 from ...services import episode_summary, get_authorized_patient_ids
 from ..deps import get_db
 
 router = APIRouter(prefix="/outcomes", tags=["Progress & Outcomes"])
 
-CLINICAL_VIEW_ROLES = {'admin', 'clinical_lead', 'therapist'}   # same as state() clinical visibility
+CLINICAL_VIEW_ROLES = {'super_admin', 'admin', 'clinical_lead', 'therapist'}   # same as state() clinical visibility
 
 
 def _fmt(entry, unit):
@@ -31,7 +31,9 @@ def _fmt(entry, unit):
 @router.get("/export.csv")
 def export_episode(patient: str, plan: str, request: Request, db: Session = Depends(get_db)):
     user, _ = identity(db, request)
-    if user.role not in CLINICAL_VIEW_ROLES:
+    role_def = db.get(RoleDefinition, user.role)
+    can_export = bool(role_def and role_def.permissions and role_def.permissions.get('progress_outcomes', {}).get('export') and role_def.permissions.get('progress_outcomes', {}).get('view'))
+    if not can_export and user.role not in CLINICAL_VIEW_ROLES:
         raise HTTPException(403, "Your role cannot export clinical outcomes.")
     scope = get_authorized_patient_ids(db, user)
     if scope is not None and patient not in scope:

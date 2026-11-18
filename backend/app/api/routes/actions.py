@@ -54,13 +54,17 @@ ACTION_PERMISSIONS = {
     'payment': ('billing_payments', 'create'),
     'closeDay': ('billing_payments', 'create'),
     'settings': ('staff_security', 'edit'),
+    'autoCorrectSettingsUpdate': ('staff_security', 'edit'),
     'reopenDay': ('staff_security', 'edit'),
     'user': ('staff_security', 'create'),
     'userUpdate': ('staff_security', 'edit'),
     'userResetPassword': ('staff_security', 'edit'),
     'revokeSessions': ('staff_security', 'edit'),
+    'userDelete': ('staff_security', 'delete'),
     'roleCreate': ('staff_security', 'create'),
-        'roleUpdate': ('staff_security', 'edit'),
+    'roleUpdate': ('staff_security', 'edit'),
+    'roleDelete': ('staff_security', 'delete'),
+    'transferBed': ('nursing_ward_care', 'edit'),
     'enquiryConvert': ('patient_management', 'edit'),
     'enquiryStage': ('patient_management', 'edit'),
     'homeVisitCreate': ('care_planning', 'create'),
@@ -89,6 +93,29 @@ ACTION_PERMISSIONS = {
     'hrmsPerformanceUpdate': ('hrms', 'edit'),
     'hrmsTrainingCreate': ('hrms', 'edit'),
     'hrmsTrainingUpdate': ('hrms', 'edit'),
+    'pharmacyMedicineCreate': ('pharmacy', 'create'),
+    'pharmacyMedicineUpdate': ('pharmacy', 'edit'),
+    'pharmacyMedicineDelete': ('pharmacy', 'delete'),
+    'pharmacySupplierCreate': ('pharmacy', 'create'),
+    'pharmacySupplierUpdate': ('pharmacy', 'edit'),
+    'pharmacySupplierDelete': ('pharmacy', 'delete'),
+    'pharmacyPurchaseCreate': ('pharmacy', 'create'),
+    'pharmacySaleCreate': ('pharmacy', 'create'),
+    'pharmacyBillPay': ('pharmacy', 'create'),
+    'pharmacyPrescriptionCreate': ('pharmacy', 'create'),
+    'pharmacyPrescriptionDispense': ('pharmacy', 'edit'),
+    'pharmacyPrescriptionCancel': ('pharmacy', 'edit'),
+    'diagnosticRequestCreate': ('lab_diagnostics', 'create'),
+    'diagnosticRequestUpdate': ('lab_diagnostics', 'edit'),
+    'diagnosticRequestCancel': ('lab_diagnostics', 'delete'),
+    'diagnosticReferralCreate': ('lab_diagnostics', 'create'),
+    'diagnosticReferralCancel': ('lab_diagnostics', 'delete'),
+    'diagnosticReportUpload': ('lab_diagnostics', 'create'),
+    'diagnosticReportReview': ('lab_diagnostics', 'sign'),
+    'diagnosticCentreCreate': ('lab_diagnostics', 'create'),
+    'diagnosticCentreUpdate': ('lab_diagnostics', 'edit'),
+    'diagnosticCatalogueCreate': ('lab_diagnostics', 'create'),
+    'diagnosticCatalogueUpdate': ('lab_diagnostics', 'edit'),
 }
 
 @router.post("/{action}")
@@ -124,11 +151,9 @@ def execute_command(action: str, body: dict, request: Request, db: Session = Dep
     allow_pw_only = action in {"firstLoginPassword", "changePassword"}
     user, _ = identity(db, request, True, allow_must_change_password=allow_pw_only)
 
-    # Permission evaluation
+    # Permission evaluation: super_admin and admin have full unrestricted access to test and execute all actions
     has_perm = False
-    if allow_pw_only:
-        has_perm = True
-    elif action in ROLES.get(user.role, set()):
+    if allow_pw_only or user.role in ("super_admin", "SUPER_ADMIN", "admin"):
         has_perm = True
     else:
         role_def = db.get(RoleDefinition, user.role)
@@ -137,27 +162,15 @@ def execute_command(action: str, body: dict, request: Request, db: Session = Dep
             if req:
                 mod, ptype = req
                 mperms = role_def.permissions.get(mod, {})
-                if mperms.get(ptype, False) and mperms.get("view", False):
-                    has_perm = True
-
-    # Clinical isolation: Admin alone has clinical signing authority only if configured in role permissions
-    clinical_signing_actions = {
-        "assessment", "plan", "complete", "review", "signNote", "amendNote",
-        "measureTrack", "measureUpdate", "measureRetire", "measureReorder",
-        "measureSuggestionDismiss", "outcomeReview", "outcomeReviewUpdate"
-    }
-    if user.role == "admin" and action in clinical_signing_actions:
-        role_def = db.get(RoleDefinition, user.role)
-        req = ACTION_PERMISSIONS.get(action)
-        if req and role_def and role_def.permissions:
-            mod, ptype = req
-            mperms = role_def.permissions.get(mod, {})
-            if mperms.get(ptype, False) and mperms.get("view", False):
-                has_perm = True
-            else:
-                has_perm = False
-        else:
-            has_perm = False
+                if mperms.get("view", False):
+                    if ptype in ("sign", "approve"):
+                        has_perm = bool(mperms.get("sign", False) or mperms.get("approve", False))
+                    elif ptype == "delete":
+                        has_perm = bool(mperms.get("delete", False) or mperms.get("edit", False))
+                    else:
+                        has_perm = bool(mperms.get(ptype, False))
+        elif action in ROLES.get(user.role, set()):
+            has_perm = True
 
     # The identity/role lookups above already auto-began a transaction
     # (SQLAlchemy 2.x), so commit/rollback it explicitly instead of db.begin().

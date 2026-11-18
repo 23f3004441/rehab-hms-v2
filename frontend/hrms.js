@@ -1394,15 +1394,17 @@
     });
     const body = `
       <div class="form-grid">
-        <label>Full Name *<input name="name" value="${esc(e?.name || '')}" required placeholder="e.g., Dr. Ananya Reddy"></label>
+        <label>Full Name *<input name="name" value="${esc(e?.name || '')}" required placeholder="Enter full name"></label>
         <label>Department *
           <select name="department" required>
+            <option value="" ${!e?.department ? 'selected disabled' : ''}>Select Department</option>
             ${deptsFromData().map(d => `<option value="${esc(d)}" ${e?.department === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
           </select>
         </label>
-        <label>Designation *<input name="designation" value="${esc(e?.designation || '')}" required placeholder="e.g., Physiotherapist"></label>
+        <label>Designation *<input name="designation" value="${esc(e?.designation || '')}" required placeholder="Enter designation"></label>
         <label>Employment Type
           <select name="employment_type">
+            <option value="" ${!e?.employment_type ? 'selected disabled' : ''}>Select Employment Type</option>
             ${['Full-time', 'Part-time', 'Contract', 'Visiting Consultant'].map(t => `<option value="${esc(t)}" ${e?.employment_type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
           </select>
         </label>
@@ -1412,8 +1414,8 @@
             ${['Active', 'On Leave', 'Inactive'].map(sOpt => `<option value="${esc(sOpt)}" ${(e?.status || 'Active') === sOpt ? 'selected' : ''}>${esc(sOpt)}</option>`).join('')}
           </select>
         </label>
-        <label>Phone<input name="phone" value="${esc(e?.phone || '')}" placeholder="10-digit mobile"></label>
-        <label>Email<input type="email" name="email" value="${esc(e?.email || '')}" placeholder="name@hospital.in"></label>
+        <label>Phone<input name="phone" value="${esc(e?.phone || '')}" placeholder="Enter 10-digit mobile"></label>
+        <label>Email<input type="email" name="email" value="${esc(e?.email || '')}" placeholder="Enter email address"></label>
         <label>Weekly Off
           <select name="weekly_off">
             ${['Sunday', 'Saturday', 'Monday', 'Saturday, Sunday', 'Rotating Off'].map(w => `<option value="${esc(w)}" ${(e?.weekly_off || 'Sunday') === w ? 'selected' : ''}>${esc(w)}</option>`).join('')}
@@ -1425,13 +1427,13 @@
             ${staffUsers.map(u => `<option value="${esc(u.id)}" ${e?.user_id === u.id ? 'selected' : ''}>${esc(u.name)} (@${esc(u.username || u.role)})</option>`).join('')}
           </select>
         </label>
-        <label class="wide">Qualifications &amp; Registration No.<input name="qualifications" value="${esc(e?.data?.qualifications || '')}" placeholder="e.g., MPT Ortho, IAP Reg #12345"></label>
-        <label>Emergency Contact<input name="emergency_contact" value="${esc(e?.data?.emergency_contact || '')}" placeholder="Name & Phone"></label>
-        <label>Address<input name="address" value="${esc(e?.data?.address || '')}" placeholder="Residential address"></label>
+        <label class="wide">Qualifications &amp; Registration No.<input name="qualifications" value="${esc(e?.data?.qualifications || '')}" placeholder="Enter qualifications & reg no"></label>
+        <label>Emergency Contact<input name="emergency_contact" value="${esc(e?.data?.emergency_contact || '')}" placeholder="Enter emergency contact name & phone"></label>
+        <label>Address<input name="address" value="${esc(e?.data?.address || '')}" placeholder="Enter residential address"></label>
         ${isPay ? `
-          <label>Basic Salary (₹ / month)<input type="number" min="0" step="1" name="basic_salary_inr" value="${e ? inrNum(e.basic_salary) : 0}"></label>
-          <label>Total Allowances (₹ / month)<input type="number" min="0" step="1" name="allowances_inr" value="${e ? inrNum(e.allowances) : 0}"></label>
-          <label>Default Deductions (₹ / month)<input type="number" min="0" step="1" name="deductions_inr" value="${e ? inrNum(e.default_deductions) : 0}"></label>
+          <label>Basic Salary (₹ / month)<input type="number" min="0" step="1" name="basic_salary_inr" value="${e ? inrNum(e.basic_salary) : ''}" placeholder="Enter basic monthly salary"></label>
+          <label>Total Allowances (₹ / month)<input type="number" min="0" step="1" name="allowances_inr" value="${e ? inrNum(e.allowances) : ''}" placeholder="Enter allowances"></label>
+          <label>Default Deductions (₹ / month)<input type="number" min="0" step="1" name="deductions_inr" value="${e ? inrNum(e.default_deductions) : ''}" placeholder="Enter deductions"></label>
         ` : ''}
       </div>
       ${e ? `<input type="hidden" name="employee_id" value="${esc(e.id)}">` : ''}
@@ -1510,7 +1512,7 @@
       tabBody = `
         ${acc.isManager ? `
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px;padding:12px;background:#FAFCFB;border:1px solid var(--border);border-radius:8px;">
-            <label style="flex:1;min-width:160px;font-size:12px;font-weight:600;">Document Title<input id="hrms-doc-title" class="hrms-input" style="width:100%;margin-top:4px;" placeholder="e.g., Physiotherapy Council Reg"></label>
+            <label style="flex:1;min-width:160px;font-size:12px;font-weight:600;">Document Title<input id="hrms-doc-title" class="hrms-input" style="width:100%;margin-top:4px;" placeholder="Physiotherapy Council Reg"></label>
             <label style="min-width:140px;font-size:12px;font-weight:600;">Type
               <select id="hrms-doc-type" class="hrms-select" style="width:100%;margin-top:4px;">
                 <option value="ID / KYC Proof">ID / KYC Proof</option>
@@ -1557,18 +1559,20 @@
       <div class="form-grid">
         <label>Employee *
           <select name="employee_id" required>
+            <option value="" ${!empId ? 'selected disabled' : ''}>Select Employee</option>
             ${opts.map(e => `<option value="${esc(e.id)}" ${empId === e.id ? 'selected' : ''}>${esc(e.emp_code)} · ${esc(e.name)}</option>`).join('')}
           </select>
         </label>
         <label>Date *<input type="date" name="date" value="${esc(dStr)}" required></label>
         <label>Status *
           <select name="status" required>
+            <option value="" ${!rec?.status ? 'selected disabled' : ''}>Select Status</option>
             ${['Present', 'Late', 'Half Day', 'On Leave', 'Absent'].map(sOpt => `<option value="${esc(sOpt)}" ${rec?.status === sOpt ? 'selected' : ''}>${esc(sOpt)}</option>`).join('')}
           </select>
         </label>
-        <label>In Time<input type="time" name="in_time" value="${esc(rec?.in_time || '09:00')}"></label>
-        <label>Out Time<input type="time" name="out_time" value="${esc(rec?.out_time || '17:00')}"></label>
-        <label class="wide">Notes<input name="notes" value="${esc(rec?.notes || '')}" placeholder="Optional attendance note"></label>
+        <label>In Time<input type="time" name="in_time" value="${esc(rec?.in_time || (rec ? '09:00' : ''))}"></label>
+        <label>Out Time<input type="time" name="out_time" value="${esc(rec?.out_time || (rec ? '17:00' : ''))}"></label>
+        <label class="wide">Notes<input name="notes" value="${esc(rec?.notes || '')}" placeholder="Enter attendance note (optional)"></label>
       </div>
     `;
     hrmsModal('Mark / Edit Attendance', fmtDateShort(dStr), body, 'hrmsAttendanceMark', 'Save Attendance', false);
@@ -1581,16 +1585,18 @@
       <div class="form-grid">
         <label>Employee *
           <select name="employee_id" required>
+            <option value="" ${!empId ? 'selected disabled' : ''}>Select Employee</option>
             ${eligible.map(e => `<option value="${esc(e.id)}" ${empId === e.id ? 'selected' : ''}>${esc(e.emp_code)} · ${esc(e.name)}</option>`).join('')}
           </select>
         </label>
         <label>Leave Type *
           <select name="leave_type" required>
+            <option value="" selected disabled>Select Leave Type</option>
             ${['Casual Leave', 'Sick Leave', 'Earned Leave', 'Comp Off', 'Loss of Pay'].map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}
           </select>
         </label>
-        <label>Start Date *<input type="date" name="start_date" value="${esc(C.today())}" required></label>
-        <label>End Date *<input type="date" name="end_date" value="${esc(C.today())}" required></label>
+        <label>Start Date *<input type="date" name="start_date" required></label>
+        <label>End Date *<input type="date" name="end_date" required></label>
         <label class="wide">Reason *<textarea name="reason" required placeholder="Reason for leave request"></textarea></label>
       </div>
     `;
@@ -1606,11 +1612,13 @@
       <div class="form-grid">
         <label>Employee * (Active staff only)
           <select name="employee_id" required>
+            <option value="" ${!empId ? 'selected disabled' : ''}>Select Employee</option>
             ${activeOnly.map(e => `<option value="${esc(e.id)}" ${empId === e.id ? 'selected' : ''}>${esc(e.emp_code)} · ${esc(e.name)} (${esc(e.department)})</option>`).join('')}
           </select>
         </label>
         <label>Shift Preset *
-          <select name="shift_code" id="hrms-shift-preset">
+          <select name="shift_code" id="hrms-shift-preset" required>
+            <option value="" ${!existing?.shift_code ? 'selected disabled' : ''}>Select Shift</option>
             <option value="A" ${defCode === 'A' ? 'selected' : ''}>Shift A · Morning (09:00 – 17:00)</option>
             <option value="B" ${defCode === 'B' ? 'selected' : ''}>Shift B · Evening (13:00 – 21:00)</option>
             <option value="C" ${defCode === 'C' ? 'selected' : ''}>Shift C · Night (21:00 – 07:00)</option>
@@ -1622,7 +1630,7 @@
         <label>${mode === 'bulk' ? 'End Date (for Weekly/Bulk Roster) *' : 'End Date (optional range)'}<input type="date" name="end_date" value="${mode === 'bulk' ? esc(addDaysIso(dStr, 5)) : ''}" ${mode === 'bulk' ? 'required' : ''}></label>
         <label>Start Time<input type="time" id="hrms-sh-start" name="start_time" value="${esc(defCode === 'Off' ? '' : (existing?.start_time || SHIFT_PRESETS[defCode]?.start || '09:00'))}" ${defCode === 'Off' ? 'disabled' : ''}></label>
         <label>End Time<input type="time" id="hrms-sh-end" name="end_time" value="${esc(defCode === 'Off' ? '' : (existing?.end_time || SHIFT_PRESETS[defCode]?.end || '17:00'))}" ${defCode === 'Off' ? 'disabled' : ''}></label>
-        <label class="wide">Duty Area / Ward<input name="duty_area" value="${esc(existing?.duty_area || '')}" placeholder="e.g., OPD Rehab, Neuro Gym, Ward A, Front Desk"></label>
+        <label class="wide">Duty Area / Ward<input name="duty_area" value="${esc(existing?.duty_area || '')}" placeholder="OPD Rehab, Neuro Gym, Ward A, Front Desk"></label>
         <label class="wide">Notes<input name="notes" value="${esc(existing?.notes || '')}" placeholder="Optional shift instructions"></label>
       </div>
       ${existing ? `<div style="margin-top:12px;"><button type="button" class="small danger" data-action="hrms-delete-shift" data-value="${existing.id}">Remove Shift Assignment</button></div>` : ''}
@@ -1685,7 +1693,7 @@
         <div id="hrms-ded-rows" style="display:flex;flex-direction:column;gap:8px;">
           ${(dedItems.length ? dedItems : [{ label: 'Standard Deduction', amount_inr: inrNum(e.default_deductions) }]).map(d => `
             <div class="hrms-ded-row" style="display:flex;gap:8px;align-items:center;">
-              <input class="hrms-input ded-lbl" style="flex:1;" placeholder="Deduction Name (e.g., Advance, Prof. Fee)" value="${esc(d.label || '')}">
+              <input class="hrms-input ded-lbl" style="flex:1;" placeholder="Deduction Name (Advance, Prof. Fee)" value="${esc(d.label || '')}">
               <input type="number" min="0" step="1" class="hrms-input ded-amt" style="width:130px;" placeholder="Amount ₹" value="${Number(d.amount_inr || 0)}">
               <button type="button" class="small danger hrms-rm-ded">×</button>
             </div>
@@ -1794,19 +1802,22 @@
       <div class="form-grid">
         <label>Employee *
           <select name="employee_id" ${p ? 'disabled' : ''} required>
+            <option value="" ${!p?.employee_id ? 'selected disabled' : ''}>Select Employee</option>
             ${opts.map(e => `<option value="${esc(e.id)}" ${p?.employee_id === e.id ? 'selected' : ''}>${esc(e.emp_code)} · ${esc(e.name)} (${esc(e.designation)})</option>`).join('')}
           </select>
         </label>
-        <label>Review Period *<input name="review_period" value="${esc(p?.review_period || 'Jul - Dec 2026')}" required placeholder="e.g., Jul - Dec 2026"></label>
-        <label class="wide">Primary Goal / Clinical Objective *<input name="goal_title" value="${esc(p?.goal_title || '')}" required placeholder="e.g., Maintain >= 90% session adherence & complete outcome reviews"></label>
+        <label>Review Period *<input name="review_period" value="${esc(p?.review_period || '')}" required placeholder="Enter review period"></label>
+        <label class="wide">Primary Goal / Clinical Objective *<input name="goal_title" value="${esc(p?.goal_title || '')}" required placeholder="Enter primary goal / clinical objective"></label>
         <label>Goal Status
           <select name="goal_status">
+            <option value="" ${!p?.goal_status ? 'selected disabled' : ''}>Select Goal Status</option>
             ${['Not Started', 'In Progress', 'Achieved'].map(g => `<option value="${esc(g)}" ${p?.goal_status === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}
           </select>
         </label>
-        <label>Rating (0.0 – 5.0)<input type="number" min="0" max="5" step="0.1" name="rating" value="${p ? Number(p.rating_float || 0) : 4.5}"></label>
+        <label>Rating (0.0 – 5.0)<input type="number" min="0" max="5" step="0.1" name="rating" value="${p ? Number(p.rating_float || 0) : ''}" placeholder="Enter rating (0.0 – 5.0)"></label>
         <label>Performance Band
           <select name="outcome_band">
+            <option value="" ${!p?.outcome_band ? 'selected disabled' : ''}>Select Performance Band</option>
             ${['In Progress', 'Exceeds Expectation', 'Meets Expectation', 'Needs Improvement'].map(b => `<option value="${esc(b)}" ${p?.outcome_band === b ? 'selected' : ''}>${esc(b)}</option>`).join('')}
           </select>
         </label>

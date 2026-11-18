@@ -69,6 +69,7 @@ class Patient(Base):
     data: Mapped[dict] = mapped_column(JSON)
     # Optional extended columns
     patient_code: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
+    aadhaar_number: Mapped[str | None] = mapped_column(String(20), nullable=True, unique=True, index=True)
     status: Mapped[str | None] = mapped_column(String(50), nullable=True)
     care_setting: Mapped[str | None] = mapped_column(String(50), nullable=True)
     dob: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -687,3 +688,241 @@ class HrmsTraining(Base):
     __table_args__ = (
         CheckConstraint("status IN ('Scheduled','Completed','Expired')", name='hrms_train_status'),
     )
+
+
+# ===========================================================================
+# BASIC IN-HOUSE PHARMACY MODULE
+# ===========================================================================
+
+class PharmacyMedicine(Base):
+    """In-house pharmacy medicine inventory master."""
+    __tablename__ = 'pharmacy_medicines'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    name: Mapped[str] = mapped_column(String(200), index=True)
+    category: Mapped[str] = mapped_column(String(50), default='Tablet')  # Tablet, Capsule, Syrup, Injection, Ointment, Other
+    batch_number: Mapped[str] = mapped_column(String(100), default='', index=True)
+    expiry_date: Mapped[str] = mapped_column(String(10), default='', index=True)  # YYYY-MM-DD
+    quantity: Mapped[int] = mapped_column(Integer, default=0)
+    purchase_price: Mapped[int] = mapped_column(BigInteger, default=0)  # in paise
+    selling_price: Mapped[int] = mapped_column(BigInteger, default=0)  # in paise
+    low_stock_threshold: Mapped[int] = mapped_column(Integer, default=10)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class PharmacySupplier(Base):
+    """Medicine vendor/supplier directory."""
+    __tablename__ = 'pharmacy_suppliers'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    name: Mapped[str] = mapped_column(String(200), index=True)
+    phone: Mapped[str] = mapped_column(String(50), default='')
+    address: Mapped[str] = mapped_column(String(300), default='')
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class PharmacyPurchase(Base):
+    """Stock replenishment / inward purchase entry."""
+    __tablename__ = 'pharmacy_purchases'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    purchase_number: Mapped[str] = mapped_column(String(50), default='', index=True)
+    supplier_id: Mapped[str] = mapped_column(ForeignKey('pharmacy_suppliers.id'), index=True)
+    supplier_name: Mapped[str] = mapped_column(String(200), default='')
+    medicine_id: Mapped[str] = mapped_column(ForeignKey('pharmacy_medicines.id'), index=True)
+    medicine_name: Mapped[str] = mapped_column(String(200), default='')
+    batch_number: Mapped[str] = mapped_column(String(100))
+    quantity: Mapped[int] = mapped_column(Integer, default=1)
+    purchase_price: Mapped[int] = mapped_column(BigInteger, default=0)  # unit cost in paise
+    total_amount: Mapped[int] = mapped_column(BigInteger, default=0)  # in paise
+    expiry_date: Mapped[str] = mapped_column(String(10))  # YYYY-MM-DD
+    purchase_date: Mapped[str] = mapped_column(String(10))  # YYYY-MM-DD
+    status: Mapped[str] = mapped_column(String(20), default='Received')  # 'Received', 'Ordered'
+    recorded_by: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    recorded_by_name: Mapped[str] = mapped_column(String(200), default='')
+    notes: Mapped[str] = mapped_column(String(300), default='')
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class PharmacyPrescription(Base):
+    """Clinical prescriptions fetched and managed for pharmacy dispensing."""
+    __tablename__ = 'pharmacy_prescriptions'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    patient_id: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
+    patient_name: Mapped[str] = mapped_column(String(200), default='')
+    patient_code: Mapped[str] = mapped_column(String(50), default='')
+    doctor_id: Mapped[str | None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    doctor_name: Mapped[str] = mapped_column(String(200), default='')
+    date: Mapped[str] = mapped_column(String(10), index=True)  # YYYY-MM-DD
+    medicines: Mapped[list] = mapped_column(JSON, default=list)  # list of { medicine_name, dosage, frequency, quantity, instructions }
+    status: Mapped[str] = mapped_column(String(20), default='Pending')  # 'Pending', 'Partially Dispensed', 'Dispensed', 'Cancelled'
+    dispensed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    dispensed_by: Mapped[str | None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    dispensed_by_name: Mapped[str] = mapped_column(String(200), default='')
+    sale_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    notes: Mapped[str] = mapped_column(String(500), default='')
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        CheckConstraint("status IN ('Pending','Partially Dispensed','Dispensed','Cancelled')", name='pharmacy_rx_status'),
+    )
+
+
+class PharmacySale(Base):
+    """Direct pharmacy point-of-sale bill and medicine issuance."""
+    __tablename__ = 'pharmacy_sales'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    bill_number: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    patient_id: Mapped[str | None] = mapped_column(ForeignKey('patients.id'), nullable=True, index=True)
+    customer_type: Mapped[str] = mapped_column(String(20), default='Patient')  # 'Patient', 'Walk-in'
+    customer_name: Mapped[str] = mapped_column(String(200))
+    customer_phone: Mapped[str] = mapped_column(String(50), default='')
+    prescription_id: Mapped[str | None] = mapped_column(ForeignKey('pharmacy_prescriptions.id'), nullable=True)
+    payment_method: Mapped[str] = mapped_column(String(20), default='Cash')  # 'Cash', 'UPI', 'Card'
+    subtotal: Mapped[int] = mapped_column(BigInteger, default=0)  # in paise
+    discount: Mapped[int] = mapped_column(BigInteger, default=0)  # in paise
+    total_amount: Mapped[int] = mapped_column(BigInteger, default=0)  # in paise
+    amount_paid: Mapped[int] = mapped_column(BigInteger, default=0)  # in paise
+    balance_due: Mapped[int] = mapped_column(BigInteger, default=0)  # in paise
+    payment_status: Mapped[str] = mapped_column(String(20), default='Paid')  # 'Paid', 'Partially Paid', 'Due'
+    status: Mapped[str] = mapped_column(String(20), default='Paid')  # 'Paid', 'Refunded'
+    sold_by: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    sold_by_name: Mapped[str] = mapped_column(String(200), default='')
+    sale_date: Mapped[str] = mapped_column(String(10), index=True)  # YYYY-MM-DD
+    items: Mapped[list] = mapped_column(JSON, default=list)  # list of { medicine_id, medicine_name, batch_number, quantity, unit_price, total_price }
+    notes: Mapped[str] = mapped_column(String(500), default='')
+    charge_id: Mapped[str | None] = mapped_column(ForeignKey('charges.id'), nullable=True)
+    payment_id: Mapped[str | None] = mapped_column(ForeignKey('payments.id'), nullable=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+# =============================================================================
+# Lab & Diagnostics Domain Tables (External Referral Architecture)
+# =============================================================================
+
+class DiagnosticTestCatalogue(Base):
+    """Master catalogue of diagnostic tests ordered and referred externally."""
+    __tablename__ = 'diagnostic_test_catalogue'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    code: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200), index=True)
+    category: Mapped[str] = mapped_column(String(80), index=True, default='Blood Tests')
+    sample_type: Mapped[str] = mapped_column(String(80), default='')
+    fasting_required: Mapped[bool] = mapped_column(Boolean, default=False)
+    turnaround_hours: Mapped[int] = mapped_column(Integer, default=24)
+    estimated_cost: Mapped[int] = mapped_column(BigInteger, default=0)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ExternalDiagnosticCentre(Base):
+    """External partner diagnostic centres and reference labs for investigations."""
+    __tablename__ = 'external_diagnostic_centres'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    centre_code: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200), index=True)
+    contact_number: Mapped[str] = mapped_column(String(50), default='')
+    email: Mapped[str] = mapped_column(String(100), default='')
+    address: Mapped[str] = mapped_column(String(300), default='')
+    contact_person: Mapped[str] = mapped_column(String(100), default='')
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    notes: Mapped[str] = mapped_column(String(500), default='')
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class DiagnosticTestRequest(Base):
+    """Clinical request for diagnostic tests/investigations prescribed by hospital doctors."""
+    __tablename__ = 'diagnostic_test_requests'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    request_number: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    patient_id: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
+    patient_name: Mapped[str] = mapped_column(String(200), default='')
+    patient_code: Mapped[str] = mapped_column(String(50), default='')
+    encounter_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    category: Mapped[str] = mapped_column(String(80), default='Blood Tests')
+    priority: Mapped[str] = mapped_column(String(30), default='Routine')
+    clinical_reason: Mapped[str] = mapped_column(String(1000), default='')
+    special_instructions: Mapped[str] = mapped_column(String(1000), default='')
+    requested_by: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    requested_by_name: Mapped[str] = mapped_column(String(200), default='')
+    request_date: Mapped[str] = mapped_column(String(10), index=True)
+    status: Mapped[str] = mapped_column(String(30), default='Requested')
+    cancellation_reason: Mapped[str] = mapped_column(String(500), default='')
+    items: Mapped[list] = mapped_column(JSON, default=list)
+    referral_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    report_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        CheckConstraint("status IN ('Requested','Referred','Report Received','Completed','Cancelled')", name='diag_req_status'),
+    )
+
+
+class ExternalLabReferral(Base):
+    """External referral order issued to partner diagnostic centre with referral slip tracking."""
+    __tablename__ = 'external_lab_referrals'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    referral_number: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    request_id: Mapped[str] = mapped_column(ForeignKey('diagnostic_test_requests.id'), index=True)
+    patient_id: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
+    patient_name: Mapped[str] = mapped_column(String(200), default='')
+    patient_code: Mapped[str] = mapped_column(String(50), default='')
+    external_lab_id: Mapped[str] = mapped_column(ForeignKey('external_diagnostic_centres.id'), index=True)
+    external_lab_name: Mapped[str] = mapped_column(String(200), default='')
+    referral_date: Mapped[str] = mapped_column(String(10), index=True)
+    priority: Mapped[str] = mapped_column(String(30), default='Routine')
+    sample_collection_mode: Mapped[str] = mapped_column(String(50), default='Centre Walk-in')
+    status: Mapped[str] = mapped_column(String(30), default='Sent')
+    tests_referred: Mapped[list] = mapped_column(JSON, default=list)
+    referral_notes: Mapped[str] = mapped_column(String(1000), default='')
+    referred_by: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    referred_by_name: Mapped[str] = mapped_column(String(200), default='')
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        CheckConstraint("status IN ('Sent','Report Received','Completed','Cancelled')", name='diag_ref_status'),
+    )
+
+
+class DiagnosticReport(Base):
+    """Diagnostic investigation report received from external lab, clinical review & findings archive."""
+    __tablename__ = 'diagnostic_reports'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    report_number: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    request_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    referral_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    patient_id: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
+    patient_name: Mapped[str] = mapped_column(String(200), default='')
+    patient_code: Mapped[str] = mapped_column(String(50), default='')
+    test_name: Mapped[str] = mapped_column(String(200), index=True)
+    category: Mapped[str] = mapped_column(String(80), default='Blood Tests', index=True)
+    external_lab_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    external_lab_name: Mapped[str] = mapped_column(String(200), default='')
+    report_date: Mapped[str] = mapped_column(String(10), index=True)
+    file_url: Mapped[str] = mapped_column(String(5000), default='')
+    file_name: Mapped[str] = mapped_column(String(250), default='')
+    file_size: Mapped[int] = mapped_column(BigInteger, default=0)
+    file_type: Mapped[str] = mapped_column(String(50), default='')
+    findings_summary: Mapped[str] = mapped_column(String(3000), default='')
+    impression: Mapped[str] = mapped_column(String(1500), default='')
+    is_abnormal: Mapped[bool] = mapped_column(Boolean, default=False)
+    parameters: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(30), default='Pending Review')
+    reviewed_by: Mapped[str | None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    reviewed_by_name: Mapped[str] = mapped_column(String(200), default='')
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    clinical_notes: Mapped[str] = mapped_column(String(2000), default='')
+    follow_up_recommendation: Mapped[str] = mapped_column(String(1000), default='')
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        CheckConstraint("status IN ('Pending Review','Reviewed & Completed')", name='diag_rpt_status'),
+    )
+
+

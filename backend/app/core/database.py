@@ -237,3 +237,65 @@ def init_db(engine) -> None:
         from ..hrms_services import sync_users_to_hrms_employees
         sync_users_to_hrms_employees(db)
 
+        # 8. Ensure Dynamic Default Roles are present
+        from ..services import ensure_default_roles
+        ensure_default_roles(db)
+
+        # 9. Seed Default Pharmacy Medicines & Suppliers if missing
+        from ..models import PharmacyMedicine, PharmacySupplier, PharmacyPrescription, Patient
+        has_meds = db.scalar(select(PharmacyMedicine.id).limit(1))
+        if not has_meds:
+            sup1 = PharmacySupplier(
+                id="sup-0001",
+                name="MedLife Pharmaceuticals Ltd",
+                phone="+91 98765 43210",
+                address="Industrial Pharma Area, Hyderabad",
+                active=True,
+                data={}
+            )
+            sup2 = PharmacySupplier(
+                id="sup-0002",
+                name="Apex Healthcare Distributors",
+                phone="+91 98123 45678",
+                address="Medical Enclave, Bannerghatta Road, Bangalore",
+                active=True,
+                data={}
+            )
+            db.add_all([sup1, sup2])
+            db.flush()
+
+            meds = [
+                PharmacyMedicine(name="Paracetamol 500mg", category="Tablet", batch_number="PCM-2024-B1", expiry_date="2027-08-31", quantity=240, purchase_price=150, selling_price=300, low_stock_threshold=50),
+                PharmacyMedicine(name="Ibuprofen 400mg", category="Tablet", batch_number="IBU-2024-09", expiry_date="2027-05-31", quantity=180, purchase_price=250, selling_price=500, low_stock_threshold=40),
+                PharmacyMedicine(name="Diclofenac Sodium 50mg", category="Tablet", batch_number="DIC-2024-44", expiry_date="2026-12-31", quantity=120, purchase_price=300, selling_price=600, low_stock_threshold=30),
+                PharmacyMedicine(name="Diclofenac Gel 30g", category="Ointment", batch_number="GEL-2024-03", expiry_date="2027-10-31", quantity=45, purchase_price=4500, selling_price=8500, low_stock_threshold=15),
+                PharmacyMedicine(name="Tramadol 50mg", category="Capsule", batch_number="TRM-2024-12", expiry_date="2027-01-31", quantity=80, purchase_price=600, selling_price=1200, low_stock_threshold=20),
+                PharmacyMedicine(name="Methylcobalamin 1500mcg", category="Tablet", batch_number="MTH-2024-78", expiry_date="2027-11-30", quantity=150, purchase_price=800, selling_price=1600, low_stock_threshold=25),
+                PharmacyMedicine(name="Calcium + Vitamin D3", category="Tablet", batch_number="CAL-2024-90", expiry_date="2028-02-28", quantity=200, purchase_price=400, selling_price=800, low_stock_threshold=30),
+                PharmacyMedicine(name="Baclofen 10mg", category="Tablet", batch_number="BAC-2024-11", expiry_date="2027-04-30", quantity=8, purchase_price=550, selling_price=1100, low_stock_threshold=20),
+                PharmacyMedicine(name="Amoxicillin 500mg (Expired Demo)", category="Capsule", batch_number="AMX-2023-01", expiry_date="2024-01-15", quantity=15, purchase_price=400, selling_price=900, low_stock_threshold=15),
+                PharmacyMedicine(name="Pantoprazole 40mg", category="Tablet", batch_number="PAN-2024-55", expiry_date="2027-09-30", quantity=300, purchase_price=350, selling_price=700, low_stock_threshold=50),
+                PharmacyMedicine(name="Betadine 5% Ointment 20g", category="Ointment", batch_number="BET-2024-08", expiry_date="2027-06-30", quantity=35, purchase_price=3200, selling_price=6500, low_stock_threshold=10),
+                PharmacyMedicine(name="Normal Saline IV 500ml", category="Injection", batch_number="NS-2024-21", expiry_date="2028-06-30", quantity=50, purchase_price=2500, selling_price=5000, low_stock_threshold=15),
+            ]
+            db.add_all(meds)
+
+            # Sample pending prescription for existing patient
+            sample_pt = db.scalar(select(Patient).limit(1))
+            if sample_pt:
+                pt_data = sample_pt.data or {}
+                db.add(PharmacyPrescription(
+                    patient_id=sample_pt.id,
+                    patient_name=pt_data.get('name') or 'Sample Patient',
+                    patient_code=sample_pt.patient_code or pt_data.get('patient_id') or 'P-1001',
+                    doctor_name="Dr. Ananya Menon",
+                    date=date.today().isoformat(),
+                    medicines=[
+                        {"medicine_name": "Paracetamol 500mg", "dosage": "500mg", "frequency": "TDS (Thrice daily)", "quantity": 10, "instructions": "Take after food for pain"},
+                        {"medicine_name": "Diclofenac Gel 30g", "dosage": "1 tube", "frequency": "BD (Twice daily)", "quantity": 1, "instructions": "Apply gently to lower back region"}
+                    ],
+                    status="Pending",
+                    notes="Post-physiotherapy analgesic and anti-inflammatory support"
+                ))
+
+

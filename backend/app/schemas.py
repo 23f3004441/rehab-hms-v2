@@ -80,6 +80,7 @@ class PatientInput(Input):
     model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
     name: Short
     age: int = Field(default=0, ge=0, le=120)
+    aadhaar_number: str = Field(default='', max_length=25)
     phone: Mobile
     sex: Literal['Female', 'Male', 'Other', 'Prefer not to say']
     concern: Text
@@ -137,6 +138,10 @@ class PatientInput(Input):
     insurance_validity: str = Field(default='', max_length=50)
     insurance_tpa: str = Field(default='', max_length=100)
     corporate_company: str = Field(default='', max_length=100)
+    registration_fee: float = 0.0
+    payment_mode: str = 'Cash'
+    payment_option: str = 'Paid now'
+    payment_reference: str = ''
     corporate_employee_id: str = Field(default='', max_length=100)
     registration_fee: float = 0.0
     payment_option: Literal['Pay at billing', 'Paid now'] = 'Pay at billing'
@@ -196,6 +201,7 @@ class PatientUpdateInput(PatientRef):
     model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
     name: Short | None = None
     age: int | None = Field(default=None, ge=0, le=120)
+    aadhaar_number: str | None = Field(default=None, max_length=25)
     phone: Mobile | None = None
     sex: Literal['Female', 'Male', 'Other', 'Prefer not to say'] | None = None
     concern: str | None = Field(default=None, max_length=5000)
@@ -219,6 +225,10 @@ class PatientUpdateInput(PatientRef):
     contact_method: str | None = Field(default=None, max_length=50)
     blood_group: str | None = Field(default=None, max_length=20)
     occupation: str | None = Field(default=None, max_length=100)
+    registration_fee: float | None = None
+    payment_mode: str | None = None
+    payment_option: str | None = None
+    payment_reference: str | None = None
     id_proof_type: str | None = Field(default=None, max_length=50)
     id_proof_number: str | None = Field(default=None, max_length=100)
     allergies: str | None = Field(default=None, max_length=1000)
@@ -504,15 +514,21 @@ class PayInput(PatientRef):
 class DischargeInput(PatientRef):
     model_config = ConfigDict(extra='ignore')
     admission: Short | None = None
-    end: date
-    reason: Literal['Goals met', 'Patient request', 'Referred', 'Not attending', 'Goals Achieved', 'Clinical Stability'] = 'Goals met'
+    end: DateType | None = None
+    discharge_date: DateType | None = None
+    reason: str = 'Goals met'
     summary: Text = ''
     followup: Text = ''
     final_diagnosis: str = ''
+    condition_at_discharge: str = ''
+    treatment_outcome: str = ''
+    recommendations: str = ''
     home_exercise_plan: str = ''
     precautions: str = ''
     medicines: str = ''
     red_flags: str = ''
+    followup_plan: str = ''
+    approved_by: str = ''
     admin_override: bool = False
     override_reason: str = ''
     schedule_2wk_followup: bool = True
@@ -969,7 +985,289 @@ class HrmsTrainingUpdateInput(Input):
     _blank_exp = field_validator('expiry_date', mode='before')(blank_to_none)
 
 
+class AutoCorrectSettingsInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    enabled: bool = True
+    auto_format: bool = True
+    medical_dictionary: bool = True
+    sensitivity: Literal['normal', 'strict', 'relaxed'] = 'normal'
+    custom_terms: list[str] = Field(default_factory=list)
+    approved_abbreviations: list[str] = Field(default_factory=list)
+
+
+# ===========================================================================
+# PHARMACY SCHEMAS
+# ===========================================================================
+
+class PharmacyMedicineInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=200)
+    category: str = Field(default='Tablet', max_length=50)  # Tablet, Capsule, Syrup, Injection, Ointment, Other
+    batch_number: str = Field(default='', max_length=100)
+    expiry_date: str = Field(default='', max_length=10)
+    quantity: int = Field(default=0, ge=0)
+    purchase_price: int = Field(default=0, ge=0)  # in paise
+    selling_price: int = Field(default=0, ge=0)  # in paise
+    low_stock_threshold: int = Field(default=10, ge=0)
+    active: bool = True
+
+
+class PharmacyMedicineUpdateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    medicine_id: str
+    name: str | None = None
+    category: str | None = None
+    batch_number: str | None = None
+    expiry_date: str | None = None
+    quantity: int | None = None
+    purchase_price: int | None = None
+    selling_price: int | None = None
+    low_stock_threshold: int | None = None
+    active: bool | None = None
+
+
+class PharmacyMedicineDeleteInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    medicine_id: str
+
+
+class PharmacySupplierInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=200)
+    phone: str = Field(default='', max_length=50)
+    address: str = Field(default='', max_length=300)
+    active: bool = True
+
+
+class PharmacySupplierUpdateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    supplier_id: str
+    name: str | None = None
+    phone: str | None = None
+    address: str | None = None
+    active: bool | None = None
+
+
+class PharmacySupplierDeleteInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    supplier_id: str
+
+
+class PharmacyPurchaseInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    supplier_id: str
+    medicine_id: str
+    batch_number: str = Field(min_length=1, max_length=100)
+    quantity: int = Field(gt=0)
+    purchase_price: int = Field(ge=0)  # paise
+    expiry_date: str = Field(min_length=1, max_length=10)
+    purchase_date: str | None = None
+    status: str = Field(default='Received', max_length=20)
+    notes: str = Field(default='', max_length=300)
+
+
+class PharmacySaleItemInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    medicine_id: str
+    quantity: int = Field(gt=0)
+    unit_price: int | None = None  # optional override in paise
+
+
+class PharmacySaleInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    patient_id: str | None = None
+    customer_type: str = Field(default='Patient', max_length=20)  # Patient or Walk-in
+    customer_name: str = Field(min_length=1, max_length=200)
+    customer_phone: str = Field(default='', max_length=50)
+    prescription_id: str | None = None
+    payment_method: Literal['Cash', 'UPI', 'Card'] = 'Cash'
+    amount_paid: int | None = None
+    payment_status: str | None = None
+    discount: int = Field(default=0, ge=0)  # paise
+    items: list[PharmacySaleItemInput] = Field(min_length=1)
+    notes: str = Field(default='', max_length=500)
+
+
+class PharmacyBillPayInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    sale_id: str
+    amount: int = Field(gt=0)
+    payment_method: Literal['Cash', 'UPI', 'Card'] = 'Cash'
+
+
+class PharmacyPrescriptionCreateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    patient_id: str
+    medicines: list[dict] = Field(min_length=1)
+    notes: str = Field(default='', max_length=500)
+
+
+class PharmacyPrescriptionDispenseInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    prescription_id: str
+    sale_id: str | None = None
+
+
+class PharmacyPrescriptionCancelInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    prescription_id: str
+    reason: str = Field(default='', max_length=300)
+
+
+# ===========================================================================
+# LAB & DIAGNOSTICS SCHEMAS
+# ===========================================================================
+
+class DiagnosticTestItemInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    test_code: str = Field(default='', max_length=50)
+    test_name: str = Field(min_length=1, max_length=200)
+    category: str = Field(default='Blood Tests', max_length=80)
+    notes: str = Field(default='', max_length=500)
+
+
+class DiagnosticRequestCreateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    patient_id: str
+    encounter_id: str | None = None
+    category: str = Field(default='Blood Tests', max_length=80)
+    priority: Literal['Routine', 'Urgent', 'High'] = 'Routine'
+    clinical_reason: str = Field(default='', max_length=1000)
+    special_instructions: str = Field(default='', max_length=1000)
+    tests: list[DiagnosticTestItemInput] = Field(default_factory=list)
+    auto_referral: bool = False
+    external_lab_id: str | None = None
+    collection_mode: str = 'Centre Walk-in'
+
+
+class DiagnosticRequestUpdateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    request_id: str
+    priority: Literal['Routine', 'Urgent', 'High'] = 'Routine'
+    clinical_reason: str = Field(default='', max_length=1000)
+    special_instructions: str = Field(default='', max_length=1000)
+    tests: list[DiagnosticTestItemInput] = Field(default_factory=list)
+
+
+class DiagnosticRequestCancelInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    request_id: str
+    reason: str = Field(default='Cancelled by clinician', max_length=500)
+
+
+class DiagnosticReferralCreateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    request_id: str
+    external_lab_id: str
+    priority: Literal['Routine', 'Urgent', 'High'] = 'Routine'
+    sample_collection_mode: str = Field(default='Centre Walk-in', max_length=50)
+    referral_notes: str = Field(default='', max_length=1000)
+
+
+class DiagnosticReferralCancelInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    referral_id: str
+    reason: str = Field(default='Cancelled', max_length=500)
+
+
+class DiagnosticParameterInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=100)
+    value: str = Field(min_length=1, max_length=100)
+    unit: str = Field(default='', max_length=50)
+    reference_range: str = Field(default='', max_length=100)
+    flag: str = Field(default='Normal', max_length=50)
+
+
+class DiagnosticReportUploadInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    patient_id: str
+    test_name: str = Field(min_length=1, max_length=200)
+    category: str = Field(default='Blood Tests', max_length=80)
+    request_id: str | None = None
+    referral_id: str | None = None
+    external_lab_id: str | None = None
+    external_lab_name: str = Field(default='', max_length=200)
+    report_date: str = Field(default='', max_length=10)
+    file_url: str = Field(default='', max_length=50000)
+    file_name: str = Field(default='', max_length=250)
+    file_size: int = Field(default=0, ge=0)
+    file_type: str = Field(default='application/pdf', max_length=50)
+    findings_summary: str = Field(default='', max_length=3000)
+    impression: str = Field(default='', max_length=1500)
+    is_abnormal: bool = False
+    parameters: list[DiagnosticParameterInput] = Field(default_factory=list)
+
+
+class DiagnosticReportReviewInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    report_id: str
+    clinical_notes: str = Field(default='', max_length=2000)
+    follow_up_recommendation: str = Field(default='', max_length=1000)
+
+
+class DiagnosticCentreInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=200)
+    centre_code: str = Field(default='', max_length=50)
+    contact_number: str = Field(default='', max_length=50)
+    email: str = Field(default='', max_length=100)
+    address: str = Field(default='', max_length=300)
+    contact_person: str = Field(default='', max_length=100)
+    active: bool = True
+    notes: str = Field(default='', max_length=500)
+
+
+class DiagnosticCentreUpdateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    centre_id: str
+    name: str | None = None
+    centre_code: str | None = None
+    contact_number: str | None = None
+    email: str | None = None
+    address: str | None = None
+    contact_person: str | None = None
+    active: bool | None = None
+    notes: str | None = None
+
+
+class DiagnosticCatalogueInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    test_code: str = Field(min_length=1, max_length=50)
+    name: str = Field(min_length=1, max_length=200)
+    category: str = Field(default='Blood Tests', max_length=80)
+    sample_type: str = Field(default='', max_length=80)
+    fasting_required: bool = False
+    turnaround_hours: int = Field(default=24, ge=1)
+    estimated_cost: int = Field(default=0, ge=0)
+    active: bool = True
+
+
+class DiagnosticCatalogueUpdateInput(Input):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    item_id: str
+    name: str | None = None
+    category: str | None = None
+    sample_type: str | None = None
+    fasting_required: bool | None = None
+    turnaround_hours: int | None = None
+    estimated_cost: int | None = None
+    active: bool | None = None
+
+
 SCHEMAS = dict(
+    diagnosticRequestCreate=DiagnosticRequestCreateInput,
+    diagnosticRequestUpdate=DiagnosticRequestUpdateInput,
+    diagnosticRequestCancel=DiagnosticRequestCancelInput,
+    diagnosticReferralCreate=DiagnosticReferralCreateInput,
+    diagnosticReferralCancel=DiagnosticReferralCancelInput,
+    diagnosticReportUpload=DiagnosticReportUploadInput,
+    diagnosticReportReview=DiagnosticReportReviewInput,
+    diagnosticCentreCreate=DiagnosticCentreInput,
+    diagnosticCentreUpdate=DiagnosticCentreUpdateInput,
+    diagnosticCatalogueCreate=DiagnosticCatalogueInput,
+    diagnosticCatalogueUpdate=DiagnosticCatalogueUpdateInput,
+    autoCorrectSettingsUpdate=AutoCorrectSettingsInput,
     hrmsEmployeeCreate=HrmsEmployeeCreateInput,
     hrmsEmployeeUpdate=HrmsEmployeeUpdateInput,
     hrmsEmployeeStatus=HrmsEmployeeStatusInput,
@@ -998,6 +1296,19 @@ SCHEMAS = dict(
     invoicePay=InvoicePayInput,
     inventoryItem=InventoryItemInput,
     inventoryUsage=InventoryUsageInput,
+
+    pharmacyMedicineCreate=PharmacyMedicineInput,
+    pharmacyMedicineUpdate=PharmacyMedicineUpdateInput,
+    pharmacyMedicineDelete=PharmacyMedicineDeleteInput,
+    pharmacySupplierCreate=PharmacySupplierInput,
+    pharmacySupplierUpdate=PharmacySupplierUpdateInput,
+    pharmacySupplierDelete=PharmacySupplierDeleteInput,
+    pharmacyPurchaseCreate=PharmacyPurchaseInput,
+    pharmacySaleCreate=PharmacySaleInput,
+    pharmacyBillPay=PharmacyBillPayInput,
+    pharmacyPrescriptionCreate=PharmacyPrescriptionCreateInput,
+    pharmacyPrescriptionDispense=PharmacyPrescriptionDispenseInput,
+    pharmacyPrescriptionCancel=PharmacyPrescriptionCancelInput,
 
     patient=PatientInput,
     patientUpdate=PatientUpdateInput,
@@ -1060,13 +1371,35 @@ _HRMS_MANAGER = {
 }
 _HRMS_PAYROLL = {'hrmsPayrollGenerate', 'hrmsPayrollUpdate', 'hrmsPayrollProcess'}
 
+_PHARMACY_ACTIONS = {
+    'pharmacyMedicineCreate', 'pharmacyMedicineUpdate', 'pharmacyMedicineDelete',
+    'pharmacySupplierCreate', 'pharmacySupplierUpdate', 'pharmacySupplierDelete',
+    'pharmacyPurchaseCreate', 'pharmacySaleCreate', 'pharmacyBillPay',
+    'pharmacyPrescriptionCreate', 'pharmacyPrescriptionDispense', 'pharmacyPrescriptionCancel',
+}
+
+_DIAGNOSTIC_ACTIONS = {
+    'diagnosticRequestCreate', 'diagnosticRequestUpdate', 'diagnosticRequestCancel',
+    'diagnosticReferralCreate', 'diagnosticReferralCancel',
+    'diagnosticReportUpload', 'diagnosticReportReview',
+    'diagnosticCentreCreate', 'diagnosticCentreUpdate',
+    'diagnosticCatalogueCreate', 'diagnosticCatalogueUpdate',
+}
+
 ROLES = {
+    'super_admin': set(SCHEMAS.keys()),
+    'SUPER_ADMIN': set(SCHEMAS.keys()),
     'admin': set(SCHEMAS.keys()),
+    'pharmacist': _PHARMACY_ACTIONS | {'changePassword', 'firstLoginPassword'} | _HRMS_SELF_SERVICE,
+    'hrms_manager': _HRMS_MANAGER | _HRMS_PAYROLL | {'changePassword', 'firstLoginPassword'},
     'reception': {
         'enquiryStage', 'enquiryConvert', 'homeVisitCreate', 'invoiceCreate', 'invoicePay',
         'patient', 'patientUpdate', 'admit', 'book', 'status', 'bedReady',
         'messagingPermission', 'notificationSend', 'notificationRetry', 'notificationManual',
         'changePassword', 'firstLoginPassword', 'pay', 'payment',
+        'pharmacySaleCreate', 'pharmacyBillPay',
+        'diagnosticRequestCreate', 'diagnosticReferralCreate', 'diagnosticReportUpload',
+        'diagnosticCentreCreate', 'diagnosticCentreUpdate',
     } | _HRMS_SELF_SERVICE,
     'clinical_lead': {
         'enquiryStage', 'enquiryConvert', 'clinicalDischarge', 'homeVisitCreate', 'homeVisitComplete', 'inventoryItem', 'inventoryUsage',
@@ -1074,13 +1407,15 @@ ROLES = {
         'messagingPermission', 'notificationSend', 'notificationRetry', 'notificationManual',
         'signNote', 'amendNote', 'assignPatient', 'unassignPatient',
         'measureTrack', 'measureUpdate', 'measureRetire', 'measureReorder', 'measureSuggestionDismiss', 'outcomeReview', 'outcomeReviewUpdate',
+        'pharmacyPrescriptionCreate', 'pharmacyPrescriptionCancel',
         'changePassword', 'firstLoginPassword',
-    } | _HRMS_MANAGER,
+    } | _HRMS_MANAGER | _DIAGNOSTIC_ACTIONS,
     'therapist': {
         'clinicalDischarge', 'homeVisitCreate', 'homeVisitComplete', 'inventoryUsage',
         'assessment', 'book', 'status', 'complete', 'review',
         'signNote', 'amendNote',
         'measureTrack', 'measureUpdate', 'measureRetire', 'measureReorder', 'measureSuggestionDismiss', 'outcomeReview', 'outcomeReviewUpdate',
+        'diagnosticRequestCreate', 'diagnosticReportReview',
         'changePassword', 'firstLoginPassword',
     } | _HRMS_SELF_SERVICE,
     'nurse': {
@@ -1092,6 +1427,7 @@ ROLES = {
     'accounts': {
         'invoiceCreate', 'invoicePay',
         'pay', 'payment', 'closeDay',
+        'pharmacySaleCreate', 'pharmacyBillPay',
         'changePassword', 'firstLoginPassword',
     } | _HRMS_SELF_SERVICE | _HRMS_PAYROLL,
 }
