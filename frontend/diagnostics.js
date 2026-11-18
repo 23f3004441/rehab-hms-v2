@@ -104,20 +104,27 @@
   const showModal = (title, bodyHtml, footerHtml = '') => {
     const d = document.getElementById('dialog');
     if (!d) return;
+    d.className = 'modal-dash-form';
+    d.style.cssText = '';
     d.innerHTML = `
-      <div class="modal-box" style="max-width:760px;width:95%;background:#fff;border-radius:14px;box-shadow:0 20px 25px -5px rgba(0,0,0,0.1),0 10px 10px -5px rgba(0,0,0,0.04);overflow:hidden;border:1px solid #e2e8f0;">
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:18px 24px;border-bottom:1px solid #e2e8f0;background:#f8fafc;">
-          <h3 style="margin:0;font-size:17px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:10px;">
-            <span style="display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;background:#e6f4f2;color:#168F88;">🧪</span>
-            ${title}
-          </h3>
-          <button type="button" class="close-btn" onclick="document.getElementById('dialog').close()" style="background:transparent;border:none;font-size:22px;color:#94a3b8;cursor:pointer;line-height:1;padding:4px 8px;border-radius:6px;">&times;</button>
+      <div class="modal-head" style="margin-bottom:14px;padding-bottom:10px;border-bottom:1.5px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-shrink:0;">
+        <div>
+          <span class="eyebrow" style="color:var(--primary);font-size:10px;font-weight:700;letter-spacing:0.5px;">HOSPAI DIAGNOSTICS &amp; LABS</span>
+          <h2 style="margin:3px 0 0;font-size:17.5px;font-weight:700;color:var(--text-primary);display:flex;align-items:center;gap:8px;">
+            <span style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:4px;background:#e6f4f2;color:#168F88;font-size:15px;">🧪</span>
+            <span>${esc(title)}</span>
+          </h2>
         </div>
-        <div style="padding:22px 24px;max-height:calc(85vh - 130px);overflow-y:auto;">
-          ${bodyHtml}
-        </div>
-        ${footerHtml ? `<div style="display:flex;justify-content:flex-end;gap:12px;padding:16px 24px;border-top:1px solid #e2e8f0;background:#f8fafc;">${footerHtml}</div>` : ''}
+        <button type="button" class="icon" onclick="document.getElementById('dialog').close()" title="Close form" style="font-size:20px;cursor:pointer;width:28px;height:28px;border:none;background:transparent;color:#94a3b8;line-height:1;display:inline-flex;align-items:center;justify-content:center;">&times;</button>
       </div>
+      <div class="dash-card-form-body" style="flex:1 1 auto;overflow-y:auto;overflow-x:hidden;padding-right:4px;">
+        ${bodyHtml}
+      </div>
+      ${footerHtml ? `
+        <div class="modal-foot" style="margin-top:14px;padding-top:12px;border-top:1.5px solid var(--border);display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-shrink:0;">
+          ${footerHtml}
+        </div>
+      ` : ''}
     `;
     if (typeof d.showModal === 'function') {
       d.showModal();

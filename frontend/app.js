@@ -17737,8 +17737,8 @@ function openNotificationCenter() {
       </div>`;
   }
 
-  dlg.className = '';
-  dlg.style.cssText = 'padding:0; border:1px solid #E2E8F0; border-radius:16px; width:520px; max-width:92vw; box-shadow:0 25px 80px rgba(15,23,42,0.25); overflow:hidden; background:#FFFFFF; margin:auto;';
+  dlg.className = 'modal-narrow modal-flush';
+  dlg.style.cssText = '';
 
   dlg.innerHTML = `
     <div style="width:100%;box-sizing:border-box;background:#FFFFFF;display:flex;flex-direction:column;">
@@ -17774,8 +17774,8 @@ function openQuickSignModal() {
   const signoffsList = s?.signoffs || [];
   const pendingNotes = (s?.notes || []).filter(n => !signoffsList.some(so => so.note === n.id));
 
-  dlg.className = '';
-  dlg.style.cssText = 'padding:0; border:1px solid #E2E8F0; border-radius:16px; width:640px; max-width:94vw; max-height:88vh; box-shadow:0 25px 80px rgba(15,23,42,0.25); overflow:hidden; background:#FFFFFF; margin:auto; display:flex; flex-direction:column;';
+  dlg.className = 'modal-md modal-flush';
+  dlg.style.cssText = '';
 
   if (pendingNotes.length === 0) {
     dlg.innerHTML = `
@@ -21032,7 +21032,7 @@ function renderWaDialog() {
   const canSend = !w.loading && !w.sent && pv.ok && !w.sending;
   const canManual = !w.loading && !w.sent && !w.sending;
   const manualBtn = (primary) => `<button type="button" class="${primary ? 'primary btn-modal-submit' : 'light'} wa-manual-btn" data-action="wa-manual" ${canManual ? '' : 'disabled aria-disabled="true"'}>${w.sending && !apiReady ? 'Opening…' : (w.manual ? 'Open again' : (primary ? 'Open in WhatsApp' : 'Open in WhatsApp (manual)'))}</button>`;
-  $('#dialog').className = '';
+  $('#dialog').className = 'modal-md';
   $('#dialog').innerHTML = `
     <div class="modal-head">
       <div>

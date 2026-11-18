@@ -11069,10 +11069,63 @@ dialog.modal-narrow[open] {
   max-width: min(520px, 94vw) !important;
 }
 
+dialog.modal-md,
+dialog.modal-md[open] {
+  width: 680px !important;
+  max-width: min(680px, 94vw) !important;
+}
+
 dialog.modal-wide,
 dialog.modal-wide[open] {
   width: 1040px !important;
   max-width: min(1040px, 96vw) !important;
+}
+
+dialog.modal-flush,
+dialog.modal-flush[open] {
+  padding: 0 !important;
+}
+
+/* Ensure dialog forms and content always take 100% full width of the dialog without right-side blank gaps */
+dialog > form,
+dialog > div,
+dialog .modal-box,
+dialog .modal-inner,
+dialog .modal-content,
+dialog .dash-card-form-body,
+dialog .dash-card-form-body > form,
+dialog .dash-card-detail-panel,
+dialog .form-grid,
+.modal-dash-form > form,
+.modal-dash-form > div,
+.modal-dash-form .dash-card-form-body,
+.modal-dash-form .dash-card-form-body > form,
+.modal-dash-form .dash-card-detail-panel,
+.wa-dialog-body {
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+/* Eliminate redundant nested wrapper boxes, shadows, and borders inside dialog */
+dialog .modal-box {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+dialog .dash-card-detail-panel,
+.modal-dash-form .dash-card-detail-panel {
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  background: transparent !important;
+  width: 100% !important;
+  max-width: 100% !important;
 }
 
 dialog::backdrop {
