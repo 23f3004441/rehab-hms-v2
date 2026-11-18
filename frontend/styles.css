@@ -10152,14 +10152,14 @@ section.card,
 }
 
 /* 5. Global Form Controls (Sharp 4px Radius, 38px Standard Height) */
-input[type="text"],
+input[type="text"]:not(.login-field input):not(#login-username-inp),
 input[type="number"],
 input[type="search"],
 input[type="date"],
 input[type="time"],
 input[type="email"],
 input[type="tel"],
-input[type="password"],
+input[type="password"]:not(.login-field input):not(#login-password-inp),
 select,
 textarea,
 .form-control {
@@ -10175,14 +10175,14 @@ textarea,
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-input[type="text"]:not(.multiline),
+input[type="text"]:not(.multiline):not(.login-field input):not(#login-username-inp),
 input[type="number"],
 input[type="search"],
 input[type="date"],
 input[type="time"],
 input[type="email"],
 input[type="tel"],
-input[type="password"],
+input[type="password"]:not(.login-field input):not(#login-password-inp),
 select {
   height: 38px !important;
   min-height: 38px !important;
@@ -10344,6 +10344,142 @@ textarea[disabled] {
   color: #0F172A !important;
 }
 
+/* Login Screen Inputs, Icons & Eye Toggle Alignment */
+.login-field {
+  position: relative !important;
+  margin-bottom: 20px !important;
+  width: 100% !important;
+  display: block !important;
+  box-sizing: border-box !important;
+}
+
+.login-field-icon {
+  position: absolute !important;
+  left: 16px !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  width: 20px !important;
+  height: 20px !important;
+  color: #64748B !important;
+  pointer-events: none !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  z-index: 5 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.login-field-icon svg {
+  width: 19px !important;
+  height: 19px !important;
+  display: block !important;
+  stroke: #64748B !important;
+}
+
+.login-field input,
+.login-field input[type="text"],
+.login-field input[type="password"],
+#login-username-inp,
+#login-password-inp {
+  width: 100% !important;
+  height: 52px !important;
+  min-height: 52px !important;
+  padding-left: 48px !important;
+  padding-right: 48px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  background: #FFFFFF !important;
+  border: 1.5px solid #CBD5E1 !important;
+  border-radius: 8px !important;
+  font-size: 15px !important;
+  color: #0D2335 !important;
+  font-family: inherit !important;
+  box-sizing: border-box !important;
+  outline: none !important;
+  line-height: 52px !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.login-field input::placeholder {
+  color: #94A3B8 !important;
+  font-size: 14.5px !important;
+  font-weight: 400 !important;
+  opacity: 1 !important;
+  line-height: normal !important;
+}
+
+.login-field input:focus {
+  border-color: #12877F !important;
+  box-shadow: 0 0 0 3px rgba(18, 135, 127, 0.15) !important;
+}
+
+.login-pw-toggle,
+button.login-pw-toggle {
+  position: absolute !important;
+  right: 12px !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  width: 32px !important;
+  height: 32px !important;
+  min-height: unset !important;
+  max-height: 32px !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 6px !important;
+  cursor: pointer !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  color: #64748B !important;
+  z-index: 5 !important;
+  transition: color 0.15s ease, background 0.15s ease !important;
+}
+
+.login-pw-toggle:hover,
+button.login-pw-toggle:hover {
+  color: #12877F !important;
+  background: rgba(0, 0, 0, 0.05) !important;
+}
+
+.login-pw-toggle svg {
+  width: 19px !important;
+  height: 19px !important;
+  display: block !important;
+  stroke: currentColor !important;
+}
+
+.login-btn-primary,
+button.login-btn-primary {
+  width: 100% !important;
+  height: 52px !important;
+  min-height: 52px !important;
+  margin-top: 14px !important;
+  background: #12877F !important;
+  color: #FFFFFF !important;
+  border: none !important;
+  border-radius: 8px !important;
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  box-shadow: 0 4px 14px rgba(18, 135, 127, 0.28) !important;
+  padding: 0 20px !important;
+  box-sizing: border-box !important;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.login-btn-primary:hover,
+button.login-btn-primary:hover {
+  background: #0E6F68 !important;
+  box-shadow: 0 6px 18px rgba(18, 135, 127, 0.35) !important;
+}
+
 /* 6. Form Labels, Checkboxes & Radio Alignment */
 label {
   display: block;
@@ -10429,7 +10565,7 @@ input[type="radio"] {
 }
 
 /* 8. Global Action Buttons */
-button:not(aside button):not(.nav):not(.nav-group-header):not(.nav-sub-item):not(.icon):not(.close-btn):not(.btn-subcard-close):not(.modal-dash-form-close):not(.pw-toggle-btn):not(.dir-search-clear):not(.header-notif),
+button:not(aside button):not(.nav):not(.nav-group-header):not(.nav-sub-item):not(.icon):not(.close-btn):not(.btn-subcard-close):not(.modal-dash-form-close):not(.pw-toggle-btn):not(.dir-search-clear):not(.header-notif):not(.login-pw-toggle):not(.login-btn-primary),
 .btn,
 .btn-primary,
 .btn-secondary,
