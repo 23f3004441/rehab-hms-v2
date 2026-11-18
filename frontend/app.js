@@ -4731,7 +4731,7 @@ function viewRegistrationSuccess(p) {
   const cgName = (pData.caregiver_phone ? ((pData.guardian_name || (pData.guardian || '').split('(')[0] || '').trim() || 'Caregiver') : '');
 
   return `
-    <div style="max-width:1100px;margin:0 auto;padding-bottom:40px;">
+    <div style="max-width:100%;width:100%;margin:0;padding-bottom:40px;">
       <!-- Green Celebration Banner -->
       <div style="background:#ecfdf5;border:1px solid #10b981;border-radius:10px;padding:16px 20px;display:flex;align-items:center;justify-content:space-between;margin-bottom:24px;box-shadow:0 4px 12px rgba(16,185,129,0.1);">
         <div style="display:flex;align-items:center;gap:14px;">
@@ -5513,7 +5513,7 @@ function viewNewRegistration() {
   }
 
   return `
-    <div class="reg-form-wrap" style="max-width:1200px;margin:0 auto;padding-bottom:80px;">
+    <div class="reg-form-wrap" style="max-width:100%;width:100%;margin:0;padding-bottom:50px;">
       <!-- Page Header -->
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
         <div>
@@ -5645,7 +5645,7 @@ function viewNewRegistration() {
       <form id="single-page-reg-form" onsubmit="return false;">
         <div class="reg-main-grid" style="display:flex;flex-direction:column;gap:20px;">
           <!-- SECTION 1: PATIENT DETAILS -->
-            <div id="sec-patient-details" class="card" style="padding:22px;">
+            <div id="sec-patient-details" class="card" style="padding:18px 20px;margin-bottom:14px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;border-bottom:1px solid #f1f5f9;padding-bottom:12px;">
                 <div style="display:flex;align-items:center;gap:8px;">
                   ${val.sec1Filled ? `
@@ -5724,7 +5724,7 @@ function viewNewRegistration() {
             </div>
 
             <!-- SECTION 2: CAREGIVER AND REFERRAL -->
-            <div id="sec-caregiver-referral" class="card" style="padding:22px;">
+            <div id="sec-caregiver-referral" class="card" style="padding:18px 20px;margin-bottom:14px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;border-bottom:1px solid #f1f5f9;padding-bottom:12px;">
                 <div style="display:flex;align-items:center;gap:8px;">
                   ${val.sec2Filled ? `
@@ -5816,7 +5816,7 @@ function viewNewRegistration() {
             </div>
 
             <!-- SECTION 3: CHIEF COMPLAINTS & INITIAL ASSESSMENT -->
-            <div id="sec-concern-consent" class="card" style="padding:22px;">
+            <div id="sec-concern-consent" class="card" style="padding:18px 20px;margin-bottom:14px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;border-bottom:1px solid #f1f5f9;padding-bottom:12px;">
                 <div style="display:flex;align-items:center;gap:8px;">
                   ${val.sec5Filled ? `
@@ -5916,7 +5916,7 @@ function viewNewRegistration() {
             </div>
 
             <!-- SECTION 4: CONSULTATION FEE & DESK PAYMENT -->
-            <div id="sec-payer" class="card" style="padding:22px;">
+            <div id="sec-payer" class="card" style="padding:18px 20px;margin-bottom:14px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;border-bottom:1px solid #f1f5f9;padding-bottom:12px;">
                 <div style="display:flex;align-items:center;gap:8px;">
                   ${val.sec4Filled ? `
@@ -6619,7 +6619,7 @@ function renderProfileContactsTab(p, pData) {
 function renderProfileDocumentsTab(p, docs) {
   const isAdmin = user.role === 'admin';
   return `
-    <div class="card" style="padding:22px;">
+    <div class="card" style="padding:18px 20px;margin-bottom:14px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
         <div>
           <h3 style="margin:0 0 4px;">Patient Documents & Clinical Scans</h3>
@@ -6806,7 +6806,7 @@ function renderProfileMedicalTab(p, pData, canViewMedical) {
 // Sub-tab 6: Episodes
 function renderProfileEpisodesTab(p, plans) {
   return `
-    <div class="card" style="padding:22px;">
+    <div class="card" style="padding:18px 20px;margin-bottom:14px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
         <h3 style="margin:0;">Care Episodes & Rehabilitation Programs</h3>
         <button type="button" class="primary small" data-action="nav-new-assessment" data-patient="${esc(p.id)}">+ Start New Episode</button>
@@ -6854,7 +6854,7 @@ function renderProfileBillingTab(p, fin) {
   const patientCharges = fin.charges || [];
 
   return `
-    <div class="card" style="padding:22px;">
+    <div class="card" style="padding:18px 20px;margin-bottom:14px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">
         <div>
           <h3 style="margin:0 0 4px;">Patient Financial Ledger & Invoices</h3>
@@ -7171,7 +7171,7 @@ function viewBedBoard() {
     </div>
 
     <!-- 20-BED MATRIX GRID -->
-    <div class="card" style="padding:22px;">
+    <div class="card" style="padding:18px 20px;margin-bottom:14px;">
       <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(210px, 1fr));gap:14px;">
         ${displayedBeds.map(b => {
           const activeAdm = activeAdmissions.find(a => a.bed === b.id);
@@ -7306,7 +7306,7 @@ function viewNewAdmission() {
       <div style="display:flex;flex-direction:column;gap:18px;">
         
         <!-- Section 1: Patient & Clinician Allocation -->
-        <div class="card" style="padding:22px;">
+        <div class="card" style="padding:18px 20px;margin-bottom:14px;">
           <h3 style="margin:0 0 16px;font-size:16px;color:#0f172a;display:flex;align-items:center;gap:8px;">
             <span style="width:24px;height:24px;border-radius:50%;background:#ccfbf1;color:#0f766e;display:flex;align-items:center;justify-content:center;font-size:12px;">1</span>
             Patient & Clinical Care Team
@@ -7339,7 +7339,7 @@ function viewNewAdmission() {
         </div>
 
         <!-- Section 2: Ward & Bed Allocation -->
-        <div class="card" style="padding:22px;">
+        <div class="card" style="padding:18px 20px;margin-bottom:14px;">
           <h3 style="margin:0 0 16px;font-size:16px;color:#0f172a;display:flex;align-items:center;gap:8px;">
             <span style="width:24px;height:24px;border-radius:50%;background:#ccfbf1;color:#0f766e;display:flex;align-items:center;justify-content:center;font-size:12px;">2</span>
             Ward & Bed Allocation
@@ -7383,7 +7383,7 @@ function viewNewAdmission() {
         </div>
 
         <!-- Section 3: Financial & Pre-Auth Details -->
-        <div class="card" style="padding:22px;">
+        <div class="card" style="padding:18px 20px;margin-bottom:14px;">
           <h3 style="margin:0 0 16px;font-size:16px;color:#0f172a;display:flex;align-items:center;gap:8px;">
             <span style="width:24px;height:24px;border-radius:50%;background:#ccfbf1;color:#0f766e;display:flex;align-items:center;justify-content:center;font-size:12px;">3</span>
             Tariff, Deposit & Insurance
@@ -7701,7 +7701,7 @@ function renderReadyForDischargeTab(allPatients, allAdmissions, allPlans, allSes
   });
 
   return `
-    <div class="card" style="padding:22px;">
+    <div class="card" style="padding:18px 20px;margin-bottom:14px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
         <div>
           <h3 style="margin:0 0 4px;font-size:16px;color:#0f172a;">Patients Recommended for Clinical Discharge (${candidates.length})</h3>
@@ -7870,7 +7870,7 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
         </div>
 
         <!-- Section 1: Discharge Information -->
-        <div class="card" style="padding:22px;">
+        <div class="card" style="padding:18px 20px;margin-bottom:14px;">
           <h3 style="margin:0 0 16px;font-size:16px;color:#0f172a;">Discharge Classification</h3>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
             <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
@@ -7897,7 +7897,7 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
         </div>
 
         <!-- Section 2: Instructions & Prescriptions -->
-        <div class="card" style="padding:22px;">
+        <div class="card" style="padding:18px 20px;margin-bottom:14px;">
           <h3 style="margin:0 0 16px;font-size:16px;color:#0f172a;">Post-Discharge Instructions & Home Plan</h3>
           <div style="display:flex;flex-direction:column;gap:14px;">
             
@@ -7931,7 +7931,7 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
           const ptReports = (s?.diagnosticReports || []).filter(r => r.patient_id === selectedPt.id || r.patient === selectedPt.id);
           if (ptReports.length === 0) return '';
           return `
-            <div class="card" style="padding:22px;">
+            <div class="card" style="padding:18px 20px;margin-bottom:14px;">
               <h3 style="margin:0 0 14px;font-size:16px;color:#0f172a;display:flex;align-items:center;gap:8px;">
                 <span>🧪</span> Diagnostic Investigations &amp; Lab Findings (${ptReports.length})
               </h3>
@@ -7972,7 +7972,7 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
         })()}
 
         <!-- Section 4: Complete Financial & Clinical History (Registration to Discharge) -->
-        <div class="card" style="padding:22px;">
+        <div class="card" style="padding:18px 20px;margin-bottom:14px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
             <div>
               <h3 style="margin:0;font-size:16px;color:#0f172a;">Complete History (Registration to Discharge)</h3>
@@ -8071,7 +8071,7 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
       <div style="display:flex;flex-direction:column;gap:18px;">
         
         <!-- Discharge Checklist -->
-        <div class="card" style="padding:22px;">
+        <div class="card" style="padding:18px 20px;margin-bottom:14px;">
           <h3 style="margin:0 0 14px;font-size:15px;color:#0f172a;">Discharge Clearance Checklist</h3>
           <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;">
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
@@ -8134,7 +8134,7 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
         ` : ''}
 
         <!-- Follow-up Scheduling Card -->
-        <div class="card" style="padding:22px;">
+        <div class="card" style="padding:18px 20px;margin-bottom:14px;">
           <h3 style="margin:0 0 14px;font-size:15px;color:#0f172a;">Post-Discharge Follow-up Plan</h3>
           
           <div style="display:flex;flex-direction:column;gap:12px;margin-bottom:14px;">
@@ -8245,7 +8245,7 @@ function renderFollowupsTab(allPatients, allDischarges, allAppts) {
   }
 
   return `
-    <div class="card" style="padding:22px;">
+    <div class="card" style="padding:18px 20px;margin-bottom:14px;">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
         <div>
           <h3 style="margin:0 0 4px;font-size:16px;color:#0f172a;">Follow-up Pipeline & Milestone Tracker (${filtered.length})</h3>

@@ -15,12 +15,45 @@
   --card-bg: #FFFFFF;
   --text-primary: #13243A;
   --text-secondary: #617182;
-  --border: #DFE7E4;
+  --border: #CBD5E1;
+  --line: #CBD5E1;
   --input-bg: #FFFFFF;
   --input-readonly: #F1F4F8;
   --required: #D95468;
   --warning-bg: #FFF3DA;
   --warning-text: #A86405;
+
+  /* Global Enterprise Sharp-Edge & Spacing Tokens */
+  --hms-radius-xs: 3px;
+  --hms-radius-sm: 4px;
+  --hms-radius-md: 4px;
+  --hms-radius-lg: 6px;
+
+  --hms-border-width: 1px;
+  --hms-border-color: #CBD5E1;
+  --hms-border-strong: #94A3B8;
+  --hms-border-focus: #12877F;
+
+  --hms-page-padding: 20px 24px;
+  --hms-section-gap: 16px;
+  --hms-card-padding: 16px 18px;
+  --hms-form-gap: 12px;
+  --hms-field-gap: 6px;
+
+  --hms-input-height: 40px;
+  --hms-button-height: 38px;
+  --hms-table-cell-padding: 10px 12px;
+
+  /* Standardized Radii & Spacing Overwrites */
+  --radius-card: 4px;
+  --radius-control: 4px;
+  --radius-sm: 4px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --space-card: 16px 18px;
+  --space-section: 16px;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --focus-ring: 0 0 0 2px rgba(18, 135, 127, 0.18);
 
   /* Backward Compatibility Mapping */
   --navy: #0D2335;
@@ -29,9 +62,7 @@
   --muted: #617182;
   --teal: #12877F;
   --teal-light: #EAF4EC;
-  --line: #DFE7E4;
   --bg: #F3F7F5;
-  --card-bg: #FFFFFF;
   --green: #12877F;
   --blue: #2563eb;
   --purple: #8b5cf6;
@@ -6617,8 +6648,8 @@ input[readonly],
   --space-card: 20px;
   --control-h: 40px;
   --button-h: 38px;
-  --radius-control: 8px;
-  --radius-card: 10px;
+  --radius-control: 4px;
+  --radius-card: 4px;
   --shadow-card: 0 1px 2px rgba(12, 29, 46, 0.04);
   --focus-ring: 0 0 0 3px rgba(22, 143, 136, 0.28);
 
@@ -9831,5 +9862,409 @@ button[data-action="wa-send"][disabled] {
   .todays-sessions-table td {
     padding: 10px 10px;
     font-size: 12px;
+  }
+}
+
+
+/* =============================================================================
+   HOSPAI GLOBAL ENTERPRISE UI OPTIMIZATION
+   Sharp Edges, Clearly Defined Visible Borders, Efficient Spacing & Width
+   ============================================================================= */
+
+/* 1. Main Layout & Width Utilization */
+.main {
+  margin-left: 250px !important;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--page-bg);
+  width: calc(100% - 250px) !important;
+  max-width: calc(100% - 250px) !important;
+  box-sizing: border-box;
+}
+
+main {
+  flex: 1;
+  width: 100% !important;
+  max-width: 100% !important;
+  padding: 20px 24px !important;
+  box-sizing: border-box !important;
+}
+
+.reg-form-wrap,
+.page-container,
+.module-container,
+.content-container {
+  max-width: 100% !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding-bottom: 40px !important;
+  box-sizing: border-box !important;
+}
+
+/* 2. Global Cards, Panels & Containers (Sharp 4px Radius, 1px Visible Border, Compact Padding) */
+.card,
+.stat-card-modern,
+.kpi-stat-card,
+.kpi-card,
+.dash-banner,
+.chart-card,
+.report-card,
+.info-panel,
+.upload-area,
+.reg-section-card,
+.dup-match-card,
+.section-card,
+.dash-card,
+article.card,
+div.card,
+section.card,
+.bed-tile {
+  border-radius: 4px !important;
+  border: 1px solid #CBD5E1 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+  background: #FFFFFF;
+  box-sizing: border-box;
+}
+
+.card {
+  padding: 16px 18px !important;
+  margin-bottom: 14px !important;
+}
+
+.dash-banner {
+  padding: 14px 18px !important;
+  margin-bottom: 14px !important;
+  border-radius: 4px !important;
+  border: 1px solid #CBD5E1 !important;
+}
+
+.kpi-stat-grid,
+.stat-grid {
+  gap: 12px 14px !important;
+  margin-bottom: 14px !important;
+}
+
+.stat-card-modern,
+.kpi-stat-card {
+  padding: 14px 16px !important;
+  border-radius: 4px !important;
+  border: 1px solid #CBD5E1 !important;
+}
+
+/* 3. Global Form Controls (Sharp 4px Radius, 1px Border #CBD5E1, Standard 38-40px Height) */
+input[type="text"],
+input[type="number"],
+input[type="search"],
+input[type="date"],
+input[type="time"],
+input[type="email"],
+input[type="tel"],
+input[type="password"],
+select,
+textarea,
+.form-control,
+.search-input {
+  border-radius: 4px !important;
+  border: 1px solid #CBD5E1 !important;
+  font-size: 13px !important;
+  padding: 7px 11px !important;
+  background: #FFFFFF !important;
+  color: #1E293B !important;
+  box-sizing: border-box !important;
+  outline: none !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+input[type="text"]:not(.multiline),
+input[type="number"],
+input[type="search"],
+input[type="date"],
+input[type="time"],
+input[type="email"],
+input[type="tel"],
+input[type="password"],
+select {
+  height: 38px !important;
+  min-height: 38px !important;
+}
+
+textarea {
+  min-height: 70px !important;
+  line-height: 1.45;
+  border-radius: 4px !important;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: #12877F !important;
+  box-shadow: 0 0 0 2px rgba(18, 135, 127, 0.15) !important;
+  outline: none !important;
+}
+
+input[readonly],
+input[disabled],
+select[disabled],
+textarea[disabled] {
+  background: #F8FAFC !important;
+  border-color: #E2E8F0 !important;
+  color: #64748B !important;
+}
+
+/* Form Spacing & Responsive Grid */
+.form-grid,
+.reg-grid,
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px !important;
+  margin-bottom: 12px !important;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 16px !important;
+  margin-bottom: 12px !important;
+}
+
+label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #334155;
+  margin-bottom: 5px;
+}
+
+/* 4. Global Buttons (Sharp 4px Radius, Consistent Heights) */
+button,
+.btn,
+.btn-primary,
+.btn-secondary,
+.btn-outline,
+.btn-light,
+.btn-danger,
+.primary,
+.light,
+.danger,
+.btn-outline-primary,
+.action-btn {
+  border-radius: 4px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  padding: 6px 14px !important;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  transition: all 0.15s ease;
+  border: 1px solid transparent;
+}
+
+button.primary,
+.btn-primary,
+.primary {
+  background: #12877F !important;
+  border: 1px solid #12877F !important;
+  color: #FFFFFF !important;
+}
+
+button.primary:hover,
+.btn-primary:hover,
+.primary:hover {
+  background: #0E6F68 !important;
+  border-color: #0E6F68 !important;
+}
+
+button.light,
+.btn-light,
+.btn-secondary,
+.light {
+  background: #FFFFFF !important;
+  border: 1px solid #CBD5E1 !important;
+  color: #334155 !important;
+}
+
+button.light:hover,
+.btn-light:hover,
+.light:hover {
+  background: #F8FAFC !important;
+  border-color: #94A3B8 !important;
+}
+
+button.small,
+.btn-sm,
+.btn-small,
+.light.small,
+.primary.small {
+  min-height: 28px !important;
+  padding: 3px 10px !important;
+  font-size: 11.5px !important;
+  border-radius: 4px !important;
+}
+
+button:focus-visible,
+.btn:focus-visible {
+  outline: 2px solid #12877F !important;
+  outline-offset: 1px !important;
+}
+
+/* 5. Global Tables (Sharp Outer Border, 4px Corner Radius, Clean Structured Cells) */
+.card:has(table),
+.table-modern-wrap,
+.table-wrap,
+.table-container {
+  border: 1px solid #CBD5E1 !important;
+  border-radius: 4px !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+  background: #FFFFFF;
+}
+
+table,
+.table-modern,
+.todays-sessions-table {
+  width: 100%;
+  border-collapse: collapse !important;
+  font-size: 12.5px !important;
+  margin: 0 !important;
+}
+
+table thead th,
+.table-modern thead th,
+.todays-sessions-table th {
+  background: #F8FAFC !important;
+  color: #475569 !important;
+  font-weight: 700 !important;
+  font-size: 11.5px !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.5px !important;
+  padding: 10px 12px !important;
+  border-bottom: 1px solid #CBD5E1 !important;
+  text-align: left;
+}
+
+table tbody td,
+.table-modern tbody td,
+.todays-sessions-table td {
+  padding: 9px 12px !important;
+  border-bottom: 1px solid #F1F5F9 !important;
+  vertical-align: middle !important;
+  color: #1E293B;
+}
+
+table tbody tr:hover,
+.table-modern tbody tr:hover,
+.todays-sessions-table tbody tr:hover {
+  background-color: #F8FAFC !important;
+}
+
+table tbody tr:last-child td {
+  border-bottom: none !important;
+}
+
+/* 6. Tabs & Filter Containers (Rectangular 4px Radius, No Oversized Pills) */
+.tab-btn,
+.nav-tab,
+.tab,
+.filter-pills button,
+.dash-filter-btn,
+.date-pill,
+.reg-chip,
+.sub-tab-btn {
+  border-radius: 4px !important; /* 4px sharp edges */
+  border: 1px solid #CBD5E1 !important;
+  padding: 6px 12px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  background: #FFFFFF;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.tab-btn.active,
+.dash-filter-btn.active,
+.date-pill.active,
+.reg-chip.active,
+.reg-chip.selected {
+  background: #12877F !important;
+  border-color: #12877F !important;
+  color: #FFFFFF !important;
+}
+
+.filter-bar,
+.filter-row,
+.filter-container,
+.filter-pills,
+.reg-section-chips-bar,
+.dash-filter-pill-group {
+  border-radius: 4px !important;
+  border: 1px solid #CBD5E1 !important;
+  background: #F8FAFC !important;
+  padding: 7px 12px !important;
+  display: flex;
+  align-items: center;
+  gap: 8px !important;
+}
+
+/* 7. Status Badges & Pills (3px Radius, Clean Borders) */
+.badge,
+.badge-status,
+.badge-setting,
+.pill,
+.cond-chip,
+.chip {
+  border-radius: 3px !important; /* 3px standard */
+  padding: 2px 7px !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 4px !important;
+  border: 1px solid rgba(0, 0, 0, 0.08) !important;
+  line-height: 1.4 !important;
+}
+
+/* 8. Modals & Dialogs (6px Radius, 1px Border, 20px Padding) */
+dialog,
+.modal-dash-form {
+  border-radius: 6px !important;
+  border: 1px solid #CBD5E1 !important;
+  box-shadow: 0 20px 60px rgba(15, 23, 42, 0.22) !important;
+}
+
+/* 9. Sidebar Navigation Items (4px Radius) */
+aside .nav,
+aside .nav-sub-item,
+aside button,
+.nav-item {
+  border-radius: 4px !important;
+}
+
+/* 10. Responsive Breakpoints */
+@media (max-width: 1024px) {
+  .main {
+    margin-left: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  main {
+    padding: 16px !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .form-grid,
+  .reg-grid,
+  .grid-2,
+  .grid-3 {
+    grid-template-columns: 1fr !important;
+  }
+  .card {
+    padding: 14px 16px !important;
   }
 }
