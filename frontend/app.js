@@ -10979,72 +10979,76 @@ document.addEventListener('click', async e => {
   }
   if (b.closest('aside') && a !== 'toggle-nav-group') document.body.classList.remove('sidebar-open');
     if (a === 'open-notif-center') {
-      const dlg = document.getElementById('dialog');
-      if (dlg) {
-        const todayStr = C.today();
-        const completedApptsToday = (s?.appointments || []).filter(a => a.date === todayStr && a.status === 'Completed');
-        const todayPayments = (s?.payments || []).filter(p => p.date === todayStr);
-        const unbilledTodayCount = Math.max(0, completedApptsToday.length - todayPayments.length);
-        const pendingNotesCount = (s?.notes || []).filter(n => !(s?.signoffs || []).some(so => so.note === n.id)).length;
-        const reviewsDue = (s?.plans || []).filter(p => p.status === 'Active' && p.review <= todayStr).length;
-
-        let itemsHtml = '';
-        if (unbilledTodayCount > 0) {
-          itemsHtml += `
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;margin-bottom:10px;">
-              <div>
-                <strong style="font-size:13px;color:#92400E;display:block;">⚠️ Billing Pending</strong>
-                <span style="font-size:12px;color:#78350F;">${unbilledTodayCount} session(s) completed today awaiting invoice generation.</span>
-              </div>
-              <button type="button" class="btn-primary small" data-action="nav" data-value="Billing & Payments" style="background:#168F88;color:#fff;border:none;padding:6px 14px;border-radius:6px;cursor:pointer;font-weight:600;font-size:12px;" onclick="document.getElementById('dialog').close()">Bill Now</button>
-            </div>`;
+      openNotificationCenter();
+      return;
+    }
+    else if (a === 'open-quick-sign-modal' || a === 'quick-sign-notes-modal') {
+      openQuickSignModal();
+      return;
+    }
+    else if (a === 'exec-sign-note') {
+      const noteId = b.dataset.note;
+      const ptId = b.dataset.patient;
+      const sesCode = b.dataset.code || 'SES';
+      b.disabled = true;
+      const origText = b.innerHTML;
+      b.innerHTML = 'Signing...';
+      try {
+        await transact('signNote', { patient: ptId, note: noteId, attest: true });
+        toast(`Clinical note ${sesCode} signed and verified successfully!`, 'success');
+        await refresh();
+        const dlg = document.getElementById('dialog');
+        if (dlg && dlg.open) {
+          openQuickSignModal();
         }
-        if (pendingNotesCount > 0) {
-          itemsHtml += `
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;background:#FEF2F2;border:1px solid #FECACA;border-radius:10px;margin-bottom:10px;">
-              <div>
-                <strong style="font-size:13px;color:#991B1B;display:block;">📝 Sign-off Pending</strong>
-                <span style="font-size:12px;color:#7F1D1D;">${pendingNotesCount} progress note(s) awaiting clinician signature.</span>
-              </div>
-              <button type="button" class="btn-primary small" data-action="nav" data-value="Session Notes" style="background:#168F88;color:#fff;border:none;padding:6px 14px;border-radius:6px;cursor:pointer;font-weight:600;font-size:12px;" onclick="document.getElementById('dialog').close()">Sign Notes</button>
-            </div>`;
+        if (page === 'Session Notes') {
+          render();
         }
-        if (reviewsDue > 0) {
-          itemsHtml += `
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;margin-bottom:10px;">
-              <div>
-                <strong style="font-size:13px;color:#1E40AF;display:block;">🎯 Clinical Milestone Review Due</strong>
-                <span style="font-size:12px;color:#1E3A8A;">${reviewsDue} active care plan(s) due for re-evaluation.</span>
-              </div>
-              <button type="button" class="btn-primary small" data-action="nav" data-value="Progress & Outcomes" style="background:#168F88;color:#fff;border:none;padding:6px 14px;border-radius:6px;cursor:pointer;font-weight:600;font-size:12px;" onclick="document.getElementById('dialog').close()">Review</button>
-            </div>`;
-        }
-        if (!itemsHtml) {
-          itemsHtml = `
-            <div style="text-align:center;padding:24px 16px;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:10px;">
-              <div style="font-size:24px;margin-bottom:6px;">✓</div>
-              <strong style="font-size:14px;color:#065F46;display:block;">All Caught Up!</strong>
-              <span style="font-size:12.5px;color:#047857;">All clinical progress notes, care milestone reviews, and billing invoices are up to date.</span>
-            </div>`;
-        }
-
-        dlg.innerHTML = `
-          <div style="padding:24px;max-width:540px;width:100%;background:#FFFFFF;border-radius:16px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;border-bottom:1px solid #E2E8E7;padding-bottom:12px;">
-              <h3 style="margin:0;color:#111B2E;font-size:17px;font-weight:700;display:flex;align-items:center;gap:8px;">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#168F88" stroke-width="2.5"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-                Clinical &amp; System Notifications
-              </h3>
-              <button type="button" class="text" onclick="document.getElementById('dialog').close()" style="font-size:18px;cursor:pointer;border:none;background:none;color:#758395;">✕</button>
-            </div>
-            <div style="max-height:380px;overflow-y:auto;">${itemsHtml}</div>
-            <div style="text-align:right;margin-top:18px;border-top:1px solid #E2E8E7;padding-top:12px;">
-              <button type="button" class="small light" onclick="document.getElementById('dialog').close()" style="padding:6px 16px;border-radius:6px;cursor:pointer;">Close</button>
-            </div>
-          </div>
-        `;
-        dlg.showModal();
+      } catch (err) {
+        toast('Error signing note: ' + (err.message || err), 'error');
+        b.disabled = false;
+        b.innerHTML = origText;
       }
+      return;
+    }
+    else if (a === 'exec-sign-all-notes') {
+      b.disabled = true;
+      b.innerHTML = 'Signing all...';
+      try {
+        const signoffsList = s?.signoffs || [];
+        const pendingNotes = (s?.notes || []).filter(n => !signoffsList.some(so => so.note === n.id));
+        for (const n of pendingNotes) {
+          await transact('signNote', { patient: n.patient, note: n.id, attest: true });
+        }
+        toast(`All ${pendingNotes.length} progress note(s) signed successfully!`, 'success');
+        await refresh();
+        const dlg = document.getElementById('dialog');
+        if (dlg && dlg.open) {
+          openQuickSignModal();
+        }
+        if (page === 'Session Notes') {
+          render();
+        }
+      } catch (err) {
+        toast('Error signing notes: ' + (err.message || err), 'error');
+        b.disabled = false;
+        b.innerHTML = '✍️ Sign All Notes';
+      }
+      return;
+    }
+    else if (a === 'nav-to-session-notes') {
+      sessionNotesFilter = 'Awaiting Sign-off';
+      page = 'Session Notes';
+      syncNavGroupForPage('Session Notes');
+      const dlg = document.getElementById('dialog');
+      if (dlg && dlg.open) dlg.close();
+      render();
+      window.scrollTo(0, 0);
+      return;
+    }
+    else if (a === 'set-session-notes-filter') {
+      sessionNotesFilter = v;
+      render();
       return;
     }
     else if (a === 'open-global-search' || a === 'header-search') {
@@ -11823,8 +11827,28 @@ document.addEventListener('click', async e => {
         const pt = patient(n.patient) || {};
         const nData = n.data || {};
         const thDisp = n.therapist ? staffName(n.therapist) : (nData.therapist ? staffName(nData.therapist) : staffName(n.author));
-        modal(`Session Note: ${esc(n.code || n.session_code || nData.session_id || 'SES-0001')}`, `
+        const sesCode = n.code || n.session_code || nData.session_id || ('SES-' + n.id.slice(0, 4).toUpperCase());
+        const isSigned = (s?.signoffs || []).some(so => so.note === n.id);
+        const signoffObj = (s?.signoffs || []).find(so => so.note === n.id);
+
+        modal(`Session Note: ${esc(sesCode)}`, `
           <div style="font-size:13px;line-height:1.6;">
+            ${isSigned ? `
+              <div style="background:#ECFDF5;border:1px solid #A7F3D0;border-radius:8px;padding:8px 12px;margin-bottom:12px;display:flex;align-items:center;gap:8px;">
+                <span style="color:#059669;font-weight:700;font-size:12.5px;">✓ Clinically Signed and Attested</span>
+                <span style="color:#065F46;font-size:12px;">by ${esc(signoffObj?.author_name || staffName(signoffObj?.author) || 'Clinician')}</span>
+              </div>
+            ` : `
+              <div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;padding:10px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
+                <div>
+                  <strong style="color:#991B1B;font-size:12.5px;display:block;">⏳ Awaiting Clinician Signature</strong>
+                  <span style="color:#7F1D1D;font-size:11.5px;">This progress note requires clinical sign-off to finalize.</span>
+                </div>
+                <button type="button" class="btn-primary small" data-action="exec-sign-note" data-note="${n.id}" data-patient="${n.patient}" data-code="${esc(sesCode)}" style="background:#0F766E;color:#fff;border:none;padding:6px 14px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;">
+                  ✍️ Sign Now
+                </button>
+              </div>
+            `}
             <p><b>Patient:</b> ${esc(pt.name || 'Patient')} (${esc(pt.code || pt.data?.patient_id || n.patient.slice(0, 6))})</p>
             <p><b>Date & Time:</b> ${poFmtDate(n.date || nData.date || (n.created_at || '').slice(0, 10))} • <b>Therapist:</b> ${thDisp}</p>
             <p><b>Pain Score:</b> <span style="color:#e11d48;font-weight:700;">${n.pain_before !== undefined && n.pain_before !== null ? n.pain_before : (nData.pain_before ?? 0)}</span> → <span style="color:#059669;font-weight:700;">${n.pain_after !== undefined && n.pain_after !== null ? n.pain_after : (nData.pain_after ?? 0)}</span> / 10</p>
@@ -17609,13 +17633,268 @@ document.addEventListener('submit', async e => {
 });
 
 // ----------------------------------------------------------------------------
-// 2. SESSION NOTES (Searchable List of Notes)
+// 2. SESSION NOTES & NOTIFICATION CENTER
 // ----------------------------------------------------------------------------
+var sessionNotesFilter = 'All';
+
+function openNotificationCenter() {
+  const dlg = document.getElementById('dialog');
+  if (!dlg) return;
+
+  const todayStr = C.today();
+  const completedApptsToday = (s?.appointments || []).filter(a => a.date === todayStr && a.status === 'Completed');
+  const todayPayments = (s?.payments || []).filter(p => p.date === todayStr);
+  const unbilledTodayCount = Math.max(0, completedApptsToday.length - todayPayments.length);
+  const signoffsList = s?.signoffs || [];
+  const pendingNotes = (s?.notes || []).filter(n => !signoffsList.some(so => so.note === n.id));
+  const pendingNotesCount = pendingNotes.length;
+  const reviewsDue = (s?.plans || []).filter(p => p.status === 'Active' && p.review <= todayStr).length;
+  const pendingLabReports = (s?.diagnostic_reports || []).filter(r => r.status === 'Uploaded' || r.status === 'Pending Review').length;
+
+  let itemsHtml = '';
+  let count = 0;
+
+  if (pendingNotesCount > 0) {
+    count++;
+    itemsHtml += `
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;background:#FEF2F2;border:1px solid #FECACA;border-radius:12px;gap:12px;">
+        <div style="flex:1;">
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
+            <span style="font-size:14px;">📝</span>
+            <strong style="font-size:13.5px;color:#991B1B;display:inline-block;">Sign-off Pending</strong>
+            <span style="background:#FEE2E2;color:#991B1B;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:8px;">${pendingNotesCount} Note${pendingNotesCount > 1 ? 's' : ''}</span>
+          </div>
+          <span style="font-size:12px;color:#7F1D1D;line-height:1.4;">${pendingNotesCount} progress note(s) awaiting clinician signature.</span>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;flex-shrink:0;">
+          <button type="button" class="btn-primary small" data-action="open-quick-sign-modal" style="background:#0F766E;color:#fff;border:none;padding:7px 14px;border-radius:6px;cursor:pointer;font-weight:600;font-size:12px;display:inline-flex;align-items:center;gap:4px;box-shadow:0 1px 2px rgba(0,0,0,0.06);white-space:nowrap;">
+            ✍️ Sign Notes
+          </button>
+        </div>
+      </div>`;
+  }
+
+  if (unbilledTodayCount > 0) {
+    count++;
+    itemsHtml += `
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:12px;gap:12px;">
+        <div style="flex:1;">
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
+            <span style="font-size:14px;">⚠️</span>
+            <strong style="font-size:13.5px;color:#92400E;display:inline-block;">Billing Pending</strong>
+            <span style="background:#FEF3C7;color:#92400E;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:8px;">${unbilledTodayCount} Unbilled</span>
+          </div>
+          <span style="font-size:12px;color:#78350F;line-height:1.4;">${unbilledTodayCount} session(s) completed today awaiting invoice generation.</span>
+        </div>
+        <button type="button" class="btn-primary small" data-action="nav" data-value="Billing & Payments" style="background:#0F766E;color:#fff;border:none;padding:7px 14px;border-radius:6px;cursor:pointer;font-weight:600;font-size:12px;white-space:nowrap;">
+          Bill Now
+        </button>
+      </div>`;
+  }
+
+  if (reviewsDue > 0) {
+    count++;
+    itemsHtml += `
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:12px;gap:12px;">
+        <div style="flex:1;">
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
+            <span style="font-size:14px;">🎯</span>
+            <strong style="font-size:13.5px;color:#1E40AF;display:inline-block;">Clinical Milestone Review Due</strong>
+            <span style="background:#DBEAFE;color:#1E40AF;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:8px;">${reviewsDue} Due</span>
+          </div>
+          <span style="font-size:12px;color:#1E3A8A;line-height:1.4;">${reviewsDue} active care plan(s) due for re-evaluation.</span>
+        </div>
+        <button type="button" class="btn-primary small" data-action="nav" data-value="Progress & Outcomes" style="background:#0F766E;color:#fff;border:none;padding:7px 14px;border-radius:6px;cursor:pointer;font-weight:600;font-size:12px;white-space:nowrap;">
+          Review
+        </button>
+      </div>`;
+  }
+
+  if (pendingLabReports > 0) {
+    count++;
+    itemsHtml += `
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;background:#F5F3FF;border:1px solid #DDD6FE;border-radius:12px;gap:12px;">
+        <div style="flex:1;">
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
+            <span style="font-size:14px;">🧪</span>
+            <strong style="font-size:13.5px;color:#5B21B6;display:inline-block;">Lab Reports Pending Review</strong>
+            <span style="background:#EDE9FE;color:#5B21B6;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:8px;">${pendingLabReports} Report(s)</span>
+          </div>
+          <span style="font-size:12px;color:#4C1D95;line-height:1.4;">${pendingLabReports} external diagnostic report(s) awaiting clinical sign-off.</span>
+        </div>
+        <button type="button" class="btn-primary small" data-action="nav" data-value="Lab Reports" style="background:#0F766E;color:#fff;border:none;padding:7px 14px;border-radius:6px;cursor:pointer;font-weight:600;font-size:12px;white-space:nowrap;">
+          Review Reports
+        </button>
+      </div>`;
+  }
+
+  if (!itemsHtml) {
+    itemsHtml = `
+      <div style="text-align:center;padding:32px 20px;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:12px;">
+        <div style="width:44px;height:44px;border-radius:50%;background:#D1FAE5;color:#059669;font-size:22px;display:flex;align-items:center;justify-content:center;margin:0 auto 10px;">✓</div>
+        <strong style="font-size:14.5px;color:#065F46;display:block;margin-bottom:4px;">All Caught Up!</strong>
+        <span style="font-size:12.5px;color:#047857;">All clinical progress notes, milestone reviews, and billing items are completely up to date.</span>
+      </div>`;
+  }
+
+  dlg.className = '';
+  dlg.style.cssText = 'padding:0; border:1px solid #E2E8F0; border-radius:16px; width:520px; max-width:92vw; box-shadow:0 25px 80px rgba(15,23,42,0.25); overflow:hidden; background:#FFFFFF; margin:auto;';
+
+  dlg.innerHTML = `
+    <div style="width:100%;box-sizing:border-box;background:#FFFFFF;display:flex;flex-direction:column;">
+      <!-- Header -->
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px;background:#F8FAFC;border-bottom:1px solid #E2E8F0;">
+        <h3 style="margin:0;color:#0F172A;font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px;">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2.5"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          Clinical &amp; System Notifications
+          ${count > 0 ? `<span style="background:#0F766E;color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;">${count}</span>` : ''}
+        </h3>
+        <button type="button" class="text" data-action="dismiss" style="font-size:18px;cursor:pointer;border:none;background:none;color:#64748B;padding:4px 8px;line-height:1;" title="Close">✕</button>
+      </div>
+
+      <!-- Items List -->
+      <div style="padding:18px 20px;max-height:400px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;">
+        ${itemsHtml}
+      </div>
+
+      <!-- Footer -->
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 20px;background:#F8FAFC;border-top:1px solid #E2E8F0;">
+        <span style="font-size:11.5px;color:#64748B;">HospAI Clinical Practice Management</span>
+        <button type="button" class="small light" data-action="dismiss" style="padding:6px 16px;border-radius:6px;cursor:pointer;font-weight:600;font-size:12px;">Close</button>
+      </div>
+    </div>
+  `;
+  if (!dlg.open) dlg.showModal();
+}
+
+function openQuickSignModal() {
+  const dlg = document.getElementById('dialog');
+  if (!dlg) return;
+
+  const signoffsList = s?.signoffs || [];
+  const pendingNotes = (s?.notes || []).filter(n => !signoffsList.some(so => so.note === n.id));
+
+  dlg.className = '';
+  dlg.style.cssText = 'padding:0; border:1px solid #E2E8F0; border-radius:16px; width:640px; max-width:94vw; max-height:88vh; box-shadow:0 25px 80px rgba(15,23,42,0.25); overflow:hidden; background:#FFFFFF; margin:auto; display:flex; flex-direction:column;';
+
+  if (pendingNotes.length === 0) {
+    dlg.innerHTML = `
+      <div style="width:100%;box-sizing:border-box;background:#FFFFFF;display:flex;flex-direction:column;">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px;background:#F8FAFC;border-bottom:1px solid #E2E8F0;">
+          <h3 style="margin:0;color:#0F172A;font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px;">
+            ✍️ Clinical Progress Notes Sign-off
+          </h3>
+          <button type="button" class="text" data-action="dismiss" style="font-size:18px;cursor:pointer;border:none;background:none;color:#64748B;line-height:1;">✕</button>
+        </div>
+        <div style="padding:36px 20px;text-align:center;">
+          <div style="width:50px;height:50px;border-radius:50%;background:#ECFDF5;color:#059669;font-size:24px;display:flex;align-items:center;justify-content:center;margin:0 auto 12px;">✓</div>
+          <h4 style="margin:0 0 6px 0;font-size:16px;color:#065F46;font-weight:700;">All Progress Notes Signed!</h4>
+          <p style="margin:0 0 16px 0;font-size:13px;color:#047857;">Every clinical therapy session note is attested and signed off.</p>
+          <button type="button" class="btn-primary small" data-action="nav-to-session-notes" style="background:#0F766E;color:#fff;border:none;padding:7px 16px;border-radius:6px;cursor:pointer;font-weight:600;font-size:12.5px;">
+            Go to Session Notes Archive →
+          </button>
+        </div>
+        <div style="display:flex;justify-content:flex-end;padding:12px 20px;background:#F8FAFC;border-top:1px solid #E2E8F0;">
+          <button type="button" class="small light" data-action="dismiss" style="padding:6px 16px;border-radius:6px;cursor:pointer;font-size:12px;">Close</button>
+        </div>
+      </div>
+    `;
+    if (!dlg.open) dlg.showModal();
+    return;
+  }
+
+  const notesCardsHtml = pendingNotes.map(n => {
+    const pt = patient(n.patient) || {};
+    const ptData = pt.data || {};
+    const nData = n.data || {};
+    const sesCode = n.session_code || nData.session_id || ('SES-' + n.id.slice(0, 4).toUpperCase());
+    const pBefore = n.pain_before !== undefined ? n.pain_before : (nData.pain_before !== undefined ? nData.pain_before : '—');
+    const pAfter = n.pain_after !== undefined ? n.pain_after : (nData.pain_after !== undefined ? nData.pain_after : '—');
+    const ptName = esc(pt.name || 'Patient');
+    const ptCode = esc(ptData.patient_id || ('PT-' + (pt.id || '').slice(0, 4)));
+    const dateStr = nData.date || (n.created_at || '').slice(0, 10) || C.today();
+    const thName = esc(nData.therapist || staffName(n.author));
+    const noteText = esc(nData.progress_note || n.notes || 'Treatment completed smoothly.');
+    const therapies = esc((nData.therapies || ['Manual Therapy']).join(', '));
+
+    return `
+      <div style="border:1px solid #E2E8F0;border-radius:12px;padding:14px 16px;background:#FFFFFF;box-shadow:0 1px 3px rgba(0,0,0,0.03);">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px;">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px;">
+              <span style="font-family:monospace;font-weight:700;color:#0F766E;font-size:13.5px;">${sesCode}</span>
+              <span style="font-weight:700;color:#0F172A;font-size:13.5px;">${ptName}</span>
+              <span style="font-size:11.5px;color:#64748B;">(${ptCode})</span>
+            </div>
+            <div style="font-size:12px;color:#64748B;">
+              📅 ${dateStr} · 👨‍⚕️ ${thName} · Pain: <b style="color:#E11D48;">${pBefore}</b> → <b style="color:#059669;">${pAfter}</b> / 10
+            </div>
+          </div>
+          <button type="button" class="btn-primary small" data-action="exec-sign-note" data-note="${n.id}" data-patient="${n.patient}" data-code="${sesCode}" style="background:#0F766E;color:#fff;border:none;padding:6px 14px;border-radius:6px;cursor:pointer;font-weight:600;font-size:12px;display:inline-flex;align-items:center;gap:4px;box-shadow:0 1px 2px rgba(0,0,0,0.05);white-space:nowrap;">
+            ✍️ Sign Note
+          </button>
+        </div>
+        <div style="font-size:12px;color:#475569;margin-bottom:6px;">
+          <b>Therapies:</b> ${therapies}
+        </div>
+        <div style="background:#F8FAFC;padding:8px 12px;border-radius:8px;border:1px solid #F1F5F9;font-size:12px;color:#334155;line-height:1.4;">
+          <b>Note:</b> ${noteText}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  dlg.innerHTML = `
+    <div style="width:100%;box-sizing:border-box;background:#FFFFFF;display:flex;flex-direction:column;max-height:88vh;">
+      <!-- Header -->
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px;background:#F8FAFC;border-bottom:1px solid #E2E8F0;flex-shrink:0;">
+        <div>
+          <h3 style="margin:0;color:#0F172A;font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px;">
+            ✍️ Clinical Notes Awaiting Sign-off
+            <span style="background:#FEE2E2;color:#991B1B;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;">${pendingNotes.length} Pending</span>
+          </h3>
+          <span style="font-size:12px;color:#64748B;">Review and attest therapist progress notes to finalize clinical records.</span>
+        </div>
+        <button type="button" class="text" data-action="dismiss" style="font-size:18px;cursor:pointer;border:none;background:none;color:#64748B;line-height:1;" title="Close">✕</button>
+      </div>
+
+      <!-- Notes List -->
+      <div style="padding:16px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;flex:1;">
+        ${notesCardsHtml}
+      </div>
+
+      <!-- Footer -->
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 20px;background:#F8FAFC;border-top:1px solid #E2E8F0;flex-shrink:0;">
+        <button type="button" class="light small" data-action="nav-to-session-notes" style="padding:6px 14px;border-radius:6px;cursor:pointer;font-size:12px;color:#0F766E;font-weight:600;">
+          📋 Open Session Notes Archive →
+        </button>
+        <div style="display:flex;gap:8px;align-items:center;">
+          ${pendingNotes.length > 1 ? `
+            <button type="button" class="btn-primary small" data-action="exec-sign-all-notes" style="background:#0F766E;color:#fff;border:none;padding:6px 16px;border-radius:6px;cursor:pointer;font-weight:600;font-size:12px;box-shadow:0 1px 2px rgba(0,0,0,0.06);">
+              ✍️ Sign All (${pendingNotes.length})
+            </button>
+          ` : ''}
+          <button type="button" class="small light" data-action="dismiss" style="padding:6px 16px;border-radius:6px;cursor:pointer;font-size:12px;">Close</button>
+        </div>
+      </div>
+    </div>
+  `;
+  if (!dlg.open) dlg.showModal();
+}
+
 function viewSessionNotes() {
   const allNotes = s?.notes || [];
   const allPatients = s?.patients || [];
+  const signoffsList = s?.signoffs || [];
+
+  const pendingCount = allNotes.filter(n => !signoffsList.some(so => so.note === n.id)).length;
+  const signedCount = allNotes.filter(n => signoffsList.some(so => so.note === n.id)).length;
 
   const filtered = allNotes.filter(n => {
+    const isSigned = signoffsList.some(so => so.note === n.id);
+    if (sessionNotesFilter === 'Awaiting Sign-off' && isSigned) return false;
+    if (sessionNotesFilter === 'Signed' && !isSigned) return false;
+
     if (sessionNotesSearch) {
       const q = sessionNotesSearch.toLowerCase().trim();
       const pt = patient(n.patient) || {};
@@ -17634,7 +17913,7 @@ function viewSessionNotes() {
       Clinical Care <span>/</span> Therapy Sessions <span>/</span> <b>Session Notes</b>
     </div>
 
-    <div class="dash-banner" style="margin-bottom:18px;">
+    <div class="dash-banner" style="margin-bottom:14px;">
       <div class="dash-title-wrap">
         <h1>Clinical Session Notes</h1>
         <p>Searchable archive of objective treatment documentation, pain score deltas, and therapist sign-offs.</p>
@@ -17647,6 +17926,19 @@ function viewSessionNotes() {
       </div>
     </div>
 
+    <!-- Filter Tabs -->
+    <div style="display:flex;gap:8px;margin-bottom:14px;border-bottom:1px solid #e2e8f0;padding-bottom:10px;">
+      <button type="button" class="tab-btn ${sessionNotesFilter === 'All' ? 'active' : ''}" data-action="set-session-notes-filter" data-value="All" style="font-size:13px;padding:6px 14px;border-radius:6px;border:1px solid ${sessionNotesFilter === 'All' ? '#0F766E' : '#cbd5e1'};background:${sessionNotesFilter === 'All' ? '#0F766E' : '#fff'};color:${sessionNotesFilter === 'All' ? '#fff' : '#475569'};font-weight:600;cursor:pointer;">
+        All Notes (${allNotes.length})
+      </button>
+      <button type="button" class="tab-btn ${sessionNotesFilter === 'Awaiting Sign-off' ? 'active' : ''}" data-action="set-session-notes-filter" data-value="Awaiting Sign-off" style="font-size:13px;padding:6px 14px;border-radius:6px;border:1px solid ${sessionNotesFilter === 'Awaiting Sign-off' ? '#DC2626' : '#cbd5e1'};background:${sessionNotesFilter === 'Awaiting Sign-off' ? '#FEF2F2' : '#fff'};color:${sessionNotesFilter === 'Awaiting Sign-off' ? '#991B1B' : '#475569'};font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+        ⏳ Awaiting Sign-off <span style="background:${pendingCount > 0 ? '#DC2626' : '#94A3B8'};color:#fff;font-size:11px;padding:1px 6px;border-radius:8px;">${pendingCount}</span>
+      </button>
+      <button type="button" class="tab-btn ${sessionNotesFilter === 'Signed' ? 'active' : ''}" data-action="set-session-notes-filter" data-value="Signed" style="font-size:13px;padding:6px 14px;border-radius:6px;border:1px solid ${sessionNotesFilter === 'Signed' ? '#0F766E' : '#cbd5e1'};background:${sessionNotesFilter === 'Signed' ? '#ECFDF5' : '#fff'};color:${sessionNotesFilter === 'Signed' ? '#065F46' : '#475569'};font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+        ✓ Signed <span style="background:#0F766E;color:#fff;font-size:11px;padding:1px 6px;border-radius:8px;">${signedCount}</span>
+      </button>
+    </div>
+
     <div class="card" style="padding:0;overflow:hidden;">
       <table class="table-modern" style="width:100%;margin:0;">
         <thead>
@@ -17657,6 +17949,7 @@ function viewSessionNotes() {
             <th style="padding:12px 16px;text-align:left;font-size:12px;font-weight:700;color:#64748b;">Pain Score Delta</th>
             <th style="padding:12px 16px;text-align:left;font-size:12px;font-weight:700;color:#64748b;">Therapies & Equipment</th>
             <th style="padding:12px 16px;text-align:left;font-size:12px;font-weight:700;color:#64748b;">Progress Note</th>
+            <th style="padding:12px 16px;text-align:left;font-size:12px;font-weight:700;color:#64748b;">Sign-off Status</th>
             <th style="padding:12px 16px;text-align:right;font-size:12px;font-weight:700;color:#64748b;">Actions</th>
           </tr>
         </thead>
@@ -17668,6 +17961,8 @@ function viewSessionNotes() {
             const sesCode = n.session_code || nData.session_id || ('SES-' + n.id.slice(0, 4).toUpperCase());
             const pBefore = n.pain_before !== undefined ? n.pain_before : (nData.pain_before !== undefined ? nData.pain_before : '—');
             const pAfter = n.pain_after !== undefined ? n.pain_after : (nData.pain_after !== undefined ? nData.pain_after : '—');
+            const isSigned = signoffsList.some(so => so.note === n.id);
+            const signoffObj = signoffsList.find(so => so.note === n.id);
 
             return `
               <tr style="border-bottom:1px solid #f1f5f9;">
@@ -17690,10 +17985,23 @@ function viewSessionNotes() {
                   <div><b>Therapies:</b> ${(nData.therapies || ['Manual Therapy']).slice(0, 2).join(', ')}</div>
                   <div style="font-size:11px;color:#64748b;"><b>Equip:</b> ${nData.equipment_used || 'Ultrasound, Bands'}</div>
                 </td>
-                <td style="padding:12px 16px;font-size:12px;color:#334155;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                <td style="padding:12px 16px;font-size:12px;color:#334155;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
                   ${esc(nData.progress_note || n.notes || 'Treatment completed smoothly')}
                 </td>
-                <td style="padding:12px 16px;text-align:right;">
+                <td style="padding:12px 16px;">
+                  ${isSigned ? `
+                    <span class="badge" style="background:#ECFDF5;color:#065F46;border:1px solid #A7F3D0;font-size:11.5px;padding:3px 8px;border-radius:6px;font-weight:600;">✓ Signed</span>
+                    <div style="font-size:10.5px;color:#64748B;margin-top:2px;">${esc(signoffObj?.author_name || staffName(signoffObj?.author) || 'Clinician')}</div>
+                  ` : `
+                    <span class="badge" style="background:#FEF2F2;color:#991B1B;border:1px solid #FECACA;font-size:11.5px;padding:3px 8px;border-radius:6px;font-weight:700;">⏳ Awaiting Sign-off</span>
+                  `}
+                </td>
+                <td style="padding:12px 16px;text-align:right;white-space:nowrap;">
+                  ${!isSigned ? `
+                    <button type="button" class="btn-primary small" data-action="exec-sign-note" data-note="${n.id}" data-patient="${n.patient}" data-code="${sesCode}" style="background:#0F766E;color:#fff;border:none;padding:5px 12px;border-radius:6px;font-size:12px;cursor:pointer;font-weight:600;margin-right:6px;display:inline-flex;align-items:center;gap:4px;">
+                      ✍️ Sign
+                    </button>
+                  ` : ''}
                   <button type="button" class="light small" data-action="open-note-modal" data-note="${n.id}" style="font-size:12px;padding:4px 10px;">
                     View Note
                   </button>
@@ -17702,10 +18010,10 @@ function viewSessionNotes() {
             `;
           }).join('') : `
             <tr>
-              <td colspan="7" style="text-align:center;padding:48px 16px;color:#64748b;">
+              <td colspan="8" style="text-align:center;padding:48px 16px;color:#64748b;">
                 <div style="font-size:28px;margin-bottom:8px;">📋</div>
                 <b style="font-size:14px;color:#0f172a;display:block;margin-bottom:4px;">No session notes found</b>
-                <span style="font-size:12.5px;">Complete a therapy session to record clinical notes.</span>
+                <span style="font-size:12.5px;">No records match the current filter or search criteria.</span>
               </td>
             </tr>
           `}
@@ -17714,7 +18022,6 @@ function viewSessionNotes() {
     </div>
   `;
 }
-
 // ----------------------------------------------------------------------------
 // 3. EXERCISE LIBRARY (Library with Add / Edit Form)
 // ----------------------------------------------------------------------------

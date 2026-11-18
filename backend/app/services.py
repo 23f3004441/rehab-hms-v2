@@ -2356,7 +2356,7 @@ def apply(db, action: str, x, actor: User):
     elif action in {'signNote', 'amendNote'}:
         note = db.get(SessionNote, x.note)
         require(note and note.patient == pid, 'Treatment note not found.', 404)
-        require(note.author == actor.id, 'Only the original note author may attest or amend it.', 403)
+        require(note.author == actor.id or actor.role in {'admin', 'super_admin', 'clinical_lead'}, 'Only the note author, clinical lead, or administrator may attest or amend it.', 403)
         if action == 'signNote':
             require(not db.scalar(select(NoteSignoff.id).where(NoteSignoff.note == note.id)), 'Note already signed off.')
             amendments = [serialize(a) for a in db.scalars(select(NoteAmendment).where(NoteAmendment.note == note.id).order_by(NoteAmendment.at, NoteAmendment.id))]
