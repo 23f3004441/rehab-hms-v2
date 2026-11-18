@@ -1057,32 +1057,8 @@ function render() {
         try { localStorage.removeItem('rehab_reg_draft'); } catch (_) {}
       }
     }
-  }
-  lastRenderedPage = page;
-  try {
-    if (page) sessionStorage.setItem('hospai_page', page);
-    if (selected) sessionStorage.setItem('hospai_selected', selected);
-  } catch (_) {}
 
-  // Sync accordion collapse panel: keep only the active module's panel open
-  if (isPageChange || Object.keys(openNavGroups).length === 0) {
-    syncNavGroupForPage(page);
-  }
-
-  // 2. Capture Sidebar Scroll
-  const asideEl = document.querySelector('aside');
-  const asideScrollTop = asideEl ? asideEl.scrollTop : 0;
-  const asideNavEl = document.querySelector('aside nav') || document.querySelector('nav');
-  const asideNavScrollTop = asideNavEl ? asideNavEl.scrollTop : 0;
-
-  // 3. Capture Window Scroll
-  const savedWindowY = window.scrollY || window.pageYOffset || document.documentElement?.scrollTop || 0;
-  const savedWindowX = window.scrollX || window.pageXOffset || document.documentElement?.scrollLeft || 0;
-
-  // 4. Capture Scrollable Containers inside the page (tables, cards, modal bodies, etc.)
-  const savedContainerScrolls = [];
-  document.querySelectorAll('#app .table-responsive, #app .card, #app table, #app main, #app .main, #app div, dialog').forEach((el, index) => {
-    if (el.scrollTop > 0 || el.scrollLeft > 0) {
+    
       let sel = '';
       if (el.id) {
         sel = '#' + el.id;
@@ -1183,6 +1159,13 @@ function render() {
   $('#app').innerHTML = `
     <aside>
       <div class="brand-hospai">
+        <button type="button" class="sidebar-toggle-corner" data-action="toggle-sidebar" aria-label="Toggle navigation sidebar" title="Collapse sidebar">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <line x1="3" y1="6" x2="21" y2="6"/>
+            <line x1="3" y1="12" x2="21" y2="12"/>
+            <line x1="3" y1="18" x2="21" y2="18"/>
+          </svg>
+        </button>
         <img src="/assets/logo-transparent.png?v=1.2.20" alt="HospAI" class="brand-logo-img">
         <div class="brand-tagline">AI-Driven Healthcare Optimization</div>
         <div class="brand-subtitle">Physiotherapy &amp; Rehab</div>
@@ -10970,11 +10953,17 @@ document.addEventListener('click', async e => {
   if (!b || b.tagName === 'SELECT') return;
   if (b.closest('form') && b.type !== 'submit') e.preventDefault();
   const a = b.dataset.action, v = b.dataset.value;
-  // Mobile navigation drawer: open/close, and close after choosing a page.
+  // Sidebar open/collapse toggle: collapses sidebar on desktop, drawer on mobile
   if (a === 'toggle-sidebar') {
-    const open = document.body.classList.toggle('sidebar-open');
-    document.querySelectorAll('.sidebar-toggle').forEach(t => t.setAttribute('aria-expanded', open ? 'true' : 'false'));
-    if (open) document.querySelector('aside .nav.active, aside .nav-sub-item.active, aside nav button')?.focus();
+    if (window.innerWidth <= 1024) {
+      const open = document.body.classList.toggle('sidebar-open');
+      document.querySelectorAll('.sidebar-toggle, .sidebar-toggle-corner').forEach(t => t.setAttribute('aria-expanded', open ? 'true' : 'false'));
+      if (open) document.querySelector('aside .nav.active, aside .nav-sub-item.active, aside nav button')?.focus();
+    } else {
+      const isCollapsed = document.body.classList.toggle('sidebar-collapsed');
+      try { localStorage.setItem('hospai_sidebar_collapsed', isCollapsed ? '1' : '0'); } catch (_) {}
+      document.querySelectorAll('.sidebar-toggle, .sidebar-toggle-corner').forEach(t => t.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true'));
+    }
     return;
   }
   if (b.closest('aside') && a !== 'toggle-nav-group') document.body.classList.remove('sidebar-open');
