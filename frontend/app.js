@@ -1057,8 +1057,39 @@ function render() {
         try { localStorage.removeItem('rehab_reg_draft'); } catch (_) {}
       }
     }
+  }
+  lastRenderedPage = page;
+  try {
+    if (page) sessionStorage.setItem('hospai_page', page);
+    if (selected) sessionStorage.setItem('hospai_selected', selected);
+  } catch (_) {}
 
-    
+  // Sync accordion collapse panel: keep only the active module's panel open
+  if (isPageChange || Object.keys(openNavGroups).length === 0) {
+    syncNavGroupForPage(page);
+  }
+
+  // Restore sidebar collapse state on desktop
+  try {
+    if (window.innerWidth > 1024 && localStorage.getItem('hospai_sidebar_collapsed') === '1') {
+      document.body.classList.add('sidebar-collapsed');
+    }
+  } catch (_) {}
+
+  // 2. Capture Sidebar Scroll
+  const asideEl = document.querySelector('aside');
+  const asideScrollTop = asideEl ? asideEl.scrollTop : 0;
+  const asideNavEl = document.querySelector('aside nav') || document.querySelector('nav');
+  const asideNavScrollTop = asideNavEl ? asideNavEl.scrollTop : 0;
+
+  // 3. Capture Window Scroll
+  const savedWindowY = window.scrollY || window.pageYOffset || document.documentElement?.scrollTop || 0;
+  const savedWindowX = window.scrollX || window.pageXOffset || document.documentElement?.scrollLeft || 0;
+
+  // 4. Capture Scrollable Containers inside the page (tables, cards, modal bodies, etc.)
+  const savedContainerScrolls = [];
+  document.querySelectorAll('#app .table-responsive, #app .card, #app table, #app main, #app .main, #app div, dialog').forEach((el, index) => {
+    if (el.scrollTop > 0 || el.scrollLeft > 0) {
       let sel = '';
       if (el.id) {
         sel = '#' + el.id;
