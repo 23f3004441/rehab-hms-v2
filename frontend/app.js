@@ -4204,12 +4204,18 @@ function renderPatientDirRow(r) {
         <div class="dir-pt-cell">
           <div class="dir-avatar">${esc(r.inits)}</div>
           <div class="dir-pt-info">
-            <a href="#" class="dir-pt-name" data-action="patient-open" data-value="${esc(r.id)}">${esc(r.name)}</a>
-            <div class="dir-pt-sub">
-              <span>${esc(r.displayId)}</span>
-              ${r.aadhaarFormatted ? `<span>·</span><span title="Aadhaar UID" style="color:#0f766e;font-weight:600;">🪪 ${esc(r.aadhaarFormatted)}</span>` : ''}
-              <span>·</span>
-              <span>${esc(r.ageSex)}</span>
+            <div class="dir-pt-primary-row">
+              <a href="#" class="dir-pt-name" data-action="patient-open" data-value="${esc(r.id)}">${esc(r.name)}</a>
+              <span class="dir-pt-demographics">${esc(r.ageSex)}</span>
+            </div>
+            <div class="dir-pt-secondary-row">
+              <span class="dir-id-badge">${esc(r.displayId)}</span>
+              ${r.aadhaarFormatted ? `
+                <span class="dir-aadhaar-badge" title="Aadhaar UID: ${esc(r.aadhaarFormatted)}">
+                  <svg class="dir-aadhaar-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><line x1="15" y1="8" x2="17" y2="8"/><line x1="15" y1="12" x2="17" y2="12"/><line x1="7" y1="16" x2="17" y2="16"/></svg>
+                  ${esc(r.aadhaarFormatted)}
+                </span>
+              ` : ''}
             </div>
           </div>
         </div>
