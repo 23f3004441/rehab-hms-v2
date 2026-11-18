@@ -3806,34 +3806,41 @@ dialog.modal-wide .modal-body-scroll::-webkit-scrollbar-thumb {
 }
 
 dialog:not([open]),
-dialog.modal-dash-form:not([open]) {
+dialog.modal-dash-form:not([open]),
+.modal-dash-form:not([open]) {
   display: none !important;
 }
 
-dialog.modal-dash-form[open] {
-  width: 980px;
-  max-width: 95vw;
-  max-height: 86vh;
-  padding: 20px 24px;
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  margin: 0;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  box-shadow: 0 20px 60px rgba(7, 23, 33, 0.28);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: #ffffff;
+dialog.modal-dash-form[open],
+.modal-dash-form[open] {
+  width: 960px !important;
+  max-width: min(960px, 94vw) !important;
+  max-height: 88vh !important;
+  padding: 20px 24px !important;
+  position: fixed !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  margin: auto !important;
+  transform: none !important;
+  border: 1px solid #CBD5E1 !important;
+  border-radius: 6px !important;
+  box-shadow: 0 25px 70px rgba(15, 23, 42, 0.25) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  background: #ffffff !important;
+  box-sizing: border-box !important;
+  z-index: 1000 !important;
 }
 
 .dash-card-form-body {
-  flex: 1;
+  flex: 1 1 auto;
   overflow-y: auto;
   overflow-x: hidden;
   padding-right: 4px;
+  max-height: calc(88vh - 130px);
 }
 
 @keyframes modalSlideDown {
@@ -9915,13 +9922,20 @@ main {
   box-sizing: border-box !important;
 }
 
-.reg-form-wrap,
+.reg-form-wrap {
+  max-width: 1200px !important;
+  margin: 0 auto !important;
+  width: 100% !important;
+  padding-bottom: 40px !important;
+  box-sizing: border-box !important;
+}
+
 .page-container,
 .module-container,
 .content-container {
   max-width: 100% !important;
   width: 100% !important;
-  margin: 0 !important;
+  margin: 0 auto !important;
   padding-bottom: 40px !important;
   box-sizing: border-box !important;
 }
@@ -10900,24 +10914,63 @@ th.text-center, td.text-center {
   margin-right: 6px !important;
 }
 
-/* 12. Modals & Dialogs (6px Radius, 1px Border, 20px Padding) */
+/* 12. Modals & Dialogs (Perfect Screen Center Alignment, 6px Radius, 1px Border) */
 dialog,
+dialog:modal,
+dialog[open],
 .modal-dash-form {
+  position: fixed !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  margin: auto !important;
+  transform: none !important;
+  width: 960px !important;
+  max-width: min(960px, 94vw) !important;
+  max-height: 88vh !important;
   border-radius: 6px !important;
   border: 1px solid #CBD5E1 !important;
-  box-shadow: 0 20px 60px rgba(15, 23, 42, 0.22) !important;
+  box-shadow: 0 25px 70px rgba(15, 23, 42, 0.25) !important;
   padding: 20px 24px !important;
   background: #FFFFFF !important;
   box-sizing: border-box !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  z-index: 1000 !important;
+}
+
+dialog:not([open]),
+.modal-dash-form:not([open]) {
+  display: none !important;
+}
+
+dialog.modal-narrow,
+dialog.modal-narrow[open] {
+  width: 520px !important;
+  max-width: min(520px, 94vw) !important;
+}
+
+dialog.modal-wide,
+dialog.modal-wide[open] {
+  width: 1040px !important;
+  max-width: min(1040px, 96vw) !important;
+}
+
+dialog::backdrop {
+  background: rgba(15, 23, 42, 0.65) !important;
+  backdrop-filter: blur(2px) !important;
 }
 
 .modal-head {
   display: flex !important;
   justify-content: space-between !important;
   align-items: center !important;
-  margin-bottom: 16px !important;
-  border-bottom: 1px solid #F1F5F9 !important;
+  margin-bottom: 14px !important;
+  border-bottom: 1px solid #E2E8F0 !important;
   padding-bottom: 12px !important;
+  flex-shrink: 0 !important;
 }
 
 .modal-head h2,
@@ -10929,14 +10982,25 @@ dialog,
   line-height: 1.3 !important;
 }
 
+.modal-body,
+.modal-body-scroll,
+.dash-card-form-body {
+  flex: 1 1 auto !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  padding-right: 4px !important;
+  max-height: calc(88vh - 140px) !important;
+}
+
 .modal-foot {
   display: flex !important;
   justify-content: flex-end !important;
   align-items: center !important;
   gap: 10px !important;
-  margin-top: 20px !important;
-  border-top: 1px solid #F1F5F9 !important;
-  padding-top: 14px !important;
+  margin-top: 16px !important;
+  border-top: 1px solid #E2E8F0 !important;
+  padding-top: 12px !important;
+  flex-shrink: 0 !important;
 }
 
 /* 13. Responsive Breakpoints */
