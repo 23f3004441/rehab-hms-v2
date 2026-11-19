@@ -3257,7 +3257,7 @@ dialog::backdrop {
 /* Users & Roles module */
 .users-roles-grid {
   display: grid;
-  grid-template-columns: minmax(430px, 470px) 1fr;
+  grid-template-columns: 340px 1fr;
   gap: 20px;
   align-items: start;
 }
@@ -10349,10 +10349,11 @@ select {
 #reg-fee,
 input#reg-fee,
 input.input-currency {
-  padding-left: 34px !important;
+  padding-left: 36px !important;
   padding-right: 12px !important;
   font-size: 15px !important;
   font-weight: 700 !important;
+  box-sizing: border-box !important;
 }
 
 textarea {

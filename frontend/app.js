@@ -565,17 +565,7 @@ function openCreateRoleModal(baseR = null) {
   const initialDesc = baseR ? (baseR.description || '') : '';
 
   const content = `
-    <div class="modal-body-scroll" style="max-height:calc(82vh - 120px);overflow-y:auto;padding-right:6px;">
-      <div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;padding:12px 16px;margin-bottom:18px;display:flex;align-items:flex-start;gap:10px;">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2" style="flex-shrink:0;margin-top:2px;">
-          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-        </svg>
-        <div>
-          <strong style="color:#0f766e;font-size:13.5px;display:block;margin-bottom:2px;">Step 1: Role Creation & Access Matrix</strong>
-          <span style="color:#134e4a;font-size:12.5px;">Configure the role identity, access scope, and all module permissions. Once created, you will immediately add staff users for this role.</span>
-        </div>
-      </div>
-
+    <div style="padding-bottom:12px;">
       <div class="ur-grid-2">
         <div class="ur-form-group">
           <label class="ur-label">Role Name *</label>
@@ -3520,17 +3510,6 @@ function viewUsersAndRoles() {
   // STEP 1: ROLES & CONFIGURATION HTML
   // ==========================================
   const rolesTabHtml = `
-    <!-- Step 1 Information Callout -->
-    <div class="ur-step-callout step1">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-top:2px;">
-        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-      </svg>
-      <div>
-        <strong style="color:#0f766e;font-size:14px;display:block;margin-bottom:3px;">Step 1: Role Creation & Access Matrix</strong>
-        <span style="color:#134e4a;font-size:13px;">First create or customize a role by specifying its identity, patient access scope, and all module permissions. Once the role is saved, you will immediately add users for it.</span>
-      </div>
-    </div>
-
     <div class="users-roles-grid">
       <!-- Left Column: Roles list & Staff assigned to this role -->
       <div>
@@ -6142,7 +6121,7 @@ function viewNewRegistration() {
                 <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
                   <div class="input-currency-wrap" style="position:relative;width:200px;display:inline-flex;align-items:center;">
                     <span class="currency-prefix" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);font-weight:700;color:#64748b;font-size:15px;pointer-events:none;z-index:2;line-height:1;">₹</span>
-                    <input type="number" id="reg-fee" class="input-currency" name="registration_fee" value="${d.registration_fee !== undefined && d.registration_fee !== null ? d.registration_fee : '500'}" min="0" step="50" placeholder="0" style="width:100% !important;padding-left:32px !important;padding-right:12px !important;border-radius:4px;border:1px solid #cbd5e1;font-size:15px !important;font-weight:700 !important;color:#0f172a;">
+                    <input type="number" id="reg-fee" class="input-currency" name="registration_fee" value="${d.registration_fee !== undefined && d.registration_fee !== null ? d.registration_fee : '500'}" min="0" step="50" placeholder="0" style="width:100% !important;padding-left:36px !important;padding-right:12px !important;border-radius:4px;border:1px solid #cbd5e1;font-size:15px !important;font-weight:700 !important;color:#0f172a;box-sizing:border-box !important;">
                   </div>
                   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                     <span style="font-size:12px;color:#64748b;font-weight:600;">Quick Presets:</span>
