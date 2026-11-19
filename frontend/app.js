@@ -4136,14 +4136,14 @@ function viewPatientDirectory() {
           <table class="dir-table">
             <thead>
               <tr>
-                <th style="min-width: 220px;">Patient</th>
-                <th style="min-width: 140px;">Contact</th>
-                <th style="min-width: 180px;">Primary condition</th>
-                <th style="min-width: 110px;">Care setting</th>
-                <th style="min-width: 150px;">Next visit</th>
-                <th style="min-width: 110px; text-align: right;">Balance</th>
-                <th style="min-width: 100px;">Status</th>
-                <th style="min-width: 140px; text-align: right;">Actions</th>
+                <th class="col-patient" style="min-width: 220px;">Patient</th>
+                <th class="col-contact" style="min-width: 130px;">Contact</th>
+                <th class="col-condition" style="min-width: 180px;">Primary condition</th>
+                <th class="col-setting" style="min-width: 100px;">Care setting</th>
+                <th class="col-visit" style="min-width: 160px;">Next visit</th>
+                <th class="col-balance" style="min-width: 100px;">Balance</th>
+                <th class="col-status" style="min-width: 100px;">Status</th>
+                <th class="col-actions" style="min-width: 130px;">Actions</th>
               </tr>
             </thead>
             <tbody id="dir-patient-tbody">
@@ -4200,7 +4200,7 @@ function renderPatientDirRow(r) {
   return `
     <tr class="dir-row-item" data-id="${esc(r.id)}">
       <!-- 1. Patient Column -->
-      <td>
+      <td class="col-patient">
         <div class="dir-pt-cell">
           <div class="dir-pt-info">
             <div class="dir-pt-primary-row">
@@ -4215,40 +4215,41 @@ function renderPatientDirRow(r) {
       </td>
 
       <!-- 2. Contact Column -->
-      <td>
+      <td class="col-contact">
         <div class="dir-phone">${esc(r.phone || '—')}</div>
       </td>
 
       <!-- 3. Primary Condition Column -->
-      <td>
+      <td class="col-condition">
         <div class="dir-condition-cell" title="${esc(r.diagnosis)}">
           <span class="dir-condition-text">${esc(r.diagnosis)}</span>
         </div>
       </td>
 
       <!-- 4. Care Setting Column -->
-      <td>
+      <td class="col-setting">
         <span class="dir-setting-badge ${r.setCls}">${esc(r.settingLabel)}</span>
       </td>
 
       <!-- 5. Next Visit Column -->
-      <td>
+      <td class="col-visit">
         ${r.hasAppt ? `
           <div class="dir-next-visit">
-            <span class="dir-visit-date">${esc(r.nextVisitDate)}</span>
-            <span class="dir-visit-time">${esc(r.nextVisitTime)}</span>
-            ${r.nextVisitTherapist ? `<span class="dir-visit-therapist">with ${r.nextVisitTherapist}</span>` : ''}
+            <div class="dir-visit-primary">
+              <span class="dir-visit-date">${esc(r.nextVisitDate)}</span><span class="dir-visit-sep">, </span><span class="dir-visit-time">${esc(r.nextVisitTime)}</span>
+            </div>
+            ${r.nextVisitTherapist ? `<div class="dir-visit-therapist" title="with ${esc(r.nextVisitTherapist)}">with ${esc(r.nextVisitTherapist)}</div>` : ''}
           </div>
         ` : `
           <div class="dir-not-scheduled">
-            <span>Not scheduled</span>
+            <span class="dir-not-scheduled-label">Not scheduled</span>
             <button type="button" class="dir-link-schedule" data-action="book" data-value="${esc(r.id)}">+ Schedule</button>
           </div>
         `}
       </td>
 
       <!-- 6. Balance Column -->
-      <td style="text-align: right;">
+      <td class="col-balance">
         <div class="dir-balance-cell">
           ${r.isBalanceDue ? `
             <span class="dir-balance-amber">₹${(r.netBal / 100).toLocaleString('en-IN')}</span>
@@ -4259,7 +4260,7 @@ function renderPatientDirRow(r) {
       </td>
 
       <!-- 7. Status Column -->
-      <td>
+      <td class="col-status">
         <div class="dir-status-cell">
           <span class="dir-status-dot ${r.isDischarged ? 'discharged' : 'active'}"></span>
           <span class="dir-status-text ${r.isDischarged ? 'discharged' : 'active'}">${esc(r.status)}</span>
@@ -4267,7 +4268,7 @@ function renderPatientDirRow(r) {
       </td>
 
       <!-- 8. Actions Column -->
-      <td style="text-align: right;">
+      <td class="col-actions">
         <div class="dir-actions-cell">
           <button type="button" class="dir-action-link" data-action="patient-open" data-value="${esc(r.id)}">
             View profile

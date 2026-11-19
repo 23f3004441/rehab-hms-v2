@@ -6105,12 +6105,13 @@ button.danger-solid:hover {
 
 .dir-table th {
   padding: 12px 16px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #758395;
-  text-transform: none;
-  letter-spacing: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
   white-space: nowrap;
+  text-align: left;
 }
 
 .dir-table tbody tr {
@@ -6128,14 +6129,20 @@ button.danger-solid:hover {
   vertical-align: middle;
   font-size: 13.5px;
   color: #111B2E;
+  text-align: left;
 }
+
+/* Explicit Column Alignments and Widths */
+.dir-table th.col-patient, .dir-table td.col-patient { text-align: left !important; min-width: 220px !important; }
+.dir-table th.col-contact, .dir-table td.col-contact { text-align: left !important; min-width: 130px !important; }
+.dir-table th.col-condition, .dir-table td.col-condition { text-align: left !important; min-width: 180px !important; max-width: 230px !important; }
+.dir-table th.col-setting, .dir-table td.col-setting { text-align: left !important; min-width: 100px !important; }
+.dir-table th.col-visit, .dir-table td.col-visit { text-align: left !important; min-width: 160px !important; }
+.dir-table th.col-balance, .dir-table td.col-balance { text-align: left !important; min-width: 100px !important; }
+.dir-table th.col-status, .dir-table td.col-status { text-align: left !important; min-width: 100px !important; }
+.dir-table th.col-actions, .dir-table td.col-actions { text-align: left !important; min-width: 130px !important; }
 
 /* Patient Column */
-.dir-table th:first-child,
-.dir-table td:first-child {
-  min-width: 220px !important;
-}
-
 .dir-pt-cell {
   display: flex;
   align-items: center;
@@ -6253,7 +6260,16 @@ button.danger-solid:hover {
 .dir-next-visit {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
   gap: 2px;
+}
+
+.dir-visit-primary {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  white-space: nowrap;
 }
 
 .dir-visit-date {
@@ -6262,38 +6278,72 @@ button.danger-solid:hover {
   color: #111B2E;
 }
 
-.dir-visit-time {
-  font-size: 11.5px;
+.dir-visit-sep {
+  font-size: 12px;
   color: #758395;
+}
+
+.dir-visit-time {
+  font-size: 12px;
+  font-weight: 500;
+  color: #64748B;
+}
+
+.dir-visit-therapist {
+  font-size: 11.5px;
+  color: #64748B;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 170px;
 }
 
 .dir-not-scheduled {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  font-size: 12.5px;
-  color: #94A3B8;
-}
-
-.dir-link-schedule {
-  background: transparent;
-  border: none;
-  padding: 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: #168F88;
-  cursor: pointer;
+  align-items: flex-start;
   text-align: left;
+  gap: 3px;
 }
 
+.dir-not-scheduled-label {
+  font-size: 12px;
+  color: #94A3B8;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+button.dir-link-schedule,
+.dir-link-schedule {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  min-height: 0 !important;
+  height: auto !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: #168F88 !important;
+  cursor: pointer !important;
+  text-align: left !important;
+  box-shadow: none !important;
+  line-height: 1.2 !important;
+}
+
+button.dir-link-schedule:hover,
 .dir-link-schedule:hover {
-  text-decoration: underline;
+  color: #11736E !important;
+  text-decoration: underline !important;
 }
 
 /* Balance Column */
 .dir-balance-cell {
-  text-align: right;
-  font-weight: 600;
+  text-align: left !important;
+  display: flex !important;
+  align-items: center !important;
 }
 
 .dir-balance-neutral {
@@ -6308,8 +6358,8 @@ button.danger-solid:hover {
   color: #A86405;
   font-size: 12.5px;
   font-weight: 700;
-  padding: 3px 8px;
-  border-radius: 6px;
+  padding: 2px 7px;
+  border-radius: 4px;
 }
 
 /* Status Column */
@@ -6346,38 +6396,63 @@ button.danger-solid:hover {
 
 /* Actions Column */
 .dir-actions-cell {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  width: 100%;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 8px !important;
+  width: auto !important;
 }
 
 .dir-action-link {
-  background: transparent;
-  border: none;
-  font-size: 13px;
-  font-weight: 600;
-  color: #168F88;
-  cursor: pointer;
-  padding: 4px 6px;
-  border-radius: 4px;
-  transition: all 0.15s ease;
-  white-space: nowrap;
+  background: transparent !important;
+  border: none !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: #168F88 !important;
+  cursor: pointer !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  min-height: 0 !important;
+  height: auto !important;
+  line-height: 1.2 !important;
+  box-shadow: none !important;
+  white-space: nowrap !important;
+  text-decoration: none !important;
 }
 
 .dir-action-link:hover {
-  color: #11736E;
-  text-decoration: underline;
+  color: #11736E !important;
+  text-decoration: underline !important;
 }
 
 .dir-kebab-wrap {
   position: relative;
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
 }
 
 .dir-kebab-btn {
-  background: transparent;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  border-radius: 4px !important;
+  width: 26px !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  color: #758395 !important;
+  cursor: pointer !important;
+  box-shadow: none !important;
+  transition: all 0.15s ease;
+}
+
+.dir-kebab-btn:hover {
+  background: #F1F5F9 !important;
+  border-color: #CBD5E1 !important;
+  color: #111B2E !important;
+}
   border: 1px solid transparent;
   border-radius: 6px;
   width: 30px;
@@ -10718,7 +10793,7 @@ input[type="radio"] {
 }
 
 /* 8. Global Action Buttons */
-button:not(aside button):not(.nav):not(.nav-group-header):not(.nav-sub-item):not(.icon):not(.close-btn):not(.btn-subcard-close):not(.modal-dash-form-close):not(.pw-toggle-btn):not(.dir-search-clear):not(.header-notif):not(.login-pw-toggle):not(.login-btn-primary):not(.po-combo-clear):not(.smart-step-btn):not(.smart-btn-trash):not(.smart-cat-pill):not(.smart-tab-btn):not(.ts-chip):not(.smart-btn-add),
+button:not(aside button):not(.nav):not(.nav-group-header):not(.nav-sub-item):not(.icon):not(.close-btn):not(.btn-subcard-close):not(.modal-dash-form-close):not(.pw-toggle-btn):not(.dir-search-clear):not(.header-notif):not(.login-pw-toggle):not(.login-btn-primary):not(.po-combo-clear):not(.smart-step-btn):not(.smart-btn-trash):not(.smart-cat-pill):not(.smart-tab-btn):not(.ts-chip):not(.smart-btn-add):not(.dir-link-schedule):not(.dir-action-link):not(.dir-kebab-btn),
 .btn,
 .btn-primary,
 .btn-secondary,
