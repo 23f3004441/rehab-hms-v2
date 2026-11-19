@@ -1,5 +1,6 @@
 search-paths = [
     "backend",
+    ".venv/Lib/site-packages",
     "C:/Users/vanga/AppData/Local/Programs/Python/Python310/Lib/site-packages",
     "C:/Users/vanga/AppData/Local/Programs/Python/Python312/Lib/site-packages",
     "C:/Python314/Lib/site-packages",

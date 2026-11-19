@@ -6,7 +6,7 @@ and extracts structured patient registration data for zero-typing intake.
 import base64
 from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, HTTPException
-from pydantic import BaseModel
+from pydantic.main import BaseModel
 from sqlalchemy.orm import Session
 
 from ...core.doc_extractor import (

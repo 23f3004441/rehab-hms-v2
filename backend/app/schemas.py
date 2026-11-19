@@ -2,7 +2,8 @@ import re
 import unicodedata
 from datetime import date, date as DateType, time
 from typing import Literal, Annotated
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, ConfigDict, Field, field_validator, model_validator
+from pydantic.main import BaseModel
 
 Text = Annotated[str, Field(min_length=1, max_length=5000)]
 Short = Annotated[str, Field(min_length=1, max_length=200)]
