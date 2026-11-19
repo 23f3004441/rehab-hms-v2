@@ -131,6 +131,16 @@ class PatientInput(Input):
     safety_fever: bool = False
     safety_pregnant: bool = False
     pain_score: int = Field(default=0, ge=0, le=10)
+    # Baseline Intake Vitals (Clinical Triage)
+    bp: str = Field(default='', max_length=50)
+    pulse: str = Field(default='', max_length=20)
+    spo2: str = Field(default='', max_length=20)
+    temperature: str = Field(default='', max_length=20)
+    respiratory_rate: str = Field(default='', max_length=20)
+    height: str = Field(default='', max_length=20)
+    weight: str = Field(default='', max_length=20)
+    bmi: str = Field(default='', max_length=50)
+    vitals: dict = Field(default_factory=dict)
     # Payer
     payer_type: Literal['Self-pay', 'Insurance', 'Corporate', 'Government scheme'] = 'Self-pay'
     insurance_provider: str = Field(default='', max_length=100)
@@ -235,6 +245,16 @@ class PatientUpdateInput(PatientRef):
     known_conditions: list[str] | None = None
     current_medications: str | None = Field(default=None, max_length=1000)
     past_surgeries: str | None = Field(default=None, max_length=1000)
+    # Baseline Intake Vitals
+    bp: str | None = Field(default=None, max_length=50)
+    pulse: str | None = Field(default=None, max_length=20)
+    spo2: str | None = Field(default=None, max_length=20)
+    temperature: str | None = Field(default=None, max_length=20)
+    respiratory_rate: str | None = Field(default=None, max_length=20)
+    height: str | None = Field(default=None, max_length=20)
+    weight: str | None = Field(default=None, max_length=20)
+    bmi: str | None = Field(default=None, max_length=50)
+    vitals: dict | None = None
     documents: list[dict] | None = None
     consents: list[dict] | None = None
 
@@ -284,6 +304,10 @@ class AssessmentInput(PatientRef):
     spo2: str = Field(default='', max_length=50)
     temperature: str = Field(default='', max_length=50)
     weight: str = Field(default='', max_length=50)
+    height: str = Field(default='', max_length=50)
+    bmi: str = Field(default='', max_length=50)
+    respiratory_rate: str = Field(default='', max_length=50)
+    vitals: dict = Field(default_factory=dict)
     rom_table: list[dict] = Field(default_factory=list)
     strength: str = Field(default='', max_length=2000)
     strength_grades: dict | str = Field(default_factory=dict)

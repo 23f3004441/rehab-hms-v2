@@ -4486,6 +4486,16 @@ function getDefaultRegDraft() {
     payment_option: 'Paid now',
     payment_reference: '',
     concern: '',
+    // Baseline Intake Vitals (Clinical Triage)
+    bp: '',
+    pulse: '',
+    spo2: '',
+    temperature: '',
+    respiratory_rate: '',
+    height: '',
+    weight: '',
+    bmi: '',
+    pain_score: '0',
     preferred_date: C.today(),
     preferred_time: '',
     preferred_therapist: '',
@@ -5474,6 +5484,54 @@ async function handleSmartDocumentExtract(inputData, isText = false) {
   }
 }
 
+function calcRegBmi() {
+  const h = parseFloat(document.getElementById('reg-height')?.value) / 100;
+  const w = parseFloat(document.getElementById('reg-weight')?.value);
+  const bmiEl = document.getElementById('reg-bmi');
+  if (bmiEl) {
+    if (h > 0 && w > 0) {
+      const bmi = (w / (h * h)).toFixed(1);
+      let cat = '';
+      if (bmi < 18.5) cat = 'Underweight';
+      else if (bmi < 25) cat = 'Normal';
+      else if (bmi < 30) cat = 'Overweight';
+      else cat = 'Obese';
+      bmiEl.value = `${bmi} (${cat})`;
+      if (typeof regDraft === 'object' && regDraft) {
+        regDraft.bmi = `${bmi} (${cat})`;
+        regDraft.height = document.getElementById('reg-height')?.value || '';
+        regDraft.weight = document.getElementById('reg-weight')?.value || '';
+      }
+    } else {
+      bmiEl.value = '';
+    }
+  }
+}
+
+function calcAstBmi() {
+  const h = parseFloat(document.getElementById('ast-height')?.value) / 100;
+  const w = parseFloat(document.getElementById('ast-weight')?.value);
+  const bmiEl = document.getElementById('ast-bmi');
+  if (bmiEl) {
+    if (h > 0 && w > 0) {
+      const bmi = (w / (h * h)).toFixed(1);
+      let cat = '';
+      if (bmi < 18.5) cat = 'Underweight';
+      else if (bmi < 25) cat = 'Normal';
+      else if (bmi < 30) cat = 'Overweight';
+      else cat = 'Obese';
+      bmiEl.value = `${bmi} (${cat})`;
+      if (typeof astDraft === 'object' && astDraft) {
+        astDraft.bmi = `${bmi} (${cat})`;
+        astDraft.height = document.getElementById('ast-height')?.value || '';
+        astDraft.weight = document.getElementById('ast-weight')?.value || '';
+      }
+    } else {
+      bmiEl.value = '';
+    }
+  }
+}
+
 function viewNewRegistration() {
   if (regSuccessPatient) {
     return viewRegistrationSuccess(regSuccessPatient);
@@ -5854,6 +5912,55 @@ function viewNewRegistration() {
                       + ${c}
                     </button>
                   `).join('')}
+                </div>
+              </div>
+
+              <!-- Baseline Intake Vitals (Clinical Triage) -->
+              <div style="background:#f8fafc;padding:16px;border-radius:10px;border:1px solid #cbd5e1;margin-bottom:18px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span style="font-size:16px;">🩺</span>
+                    <strong style="font-size:14px;color:#0f172a;">Baseline Intake Vitals (Clinical Triage)</strong>
+                    <span style="font-size:12px;color:#64748b;">(Optional on intake — pre-populates doctor's Clinical Assessment)</span>
+                  </div>
+                  <span class="badge" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-size:11px;font-weight:600;padding:3px 10px;border-radius:12px;">
+                    Auto-flows to Doctor Assessment
+                  </span>
+                </div>
+
+                <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:12px;margin-bottom:10px;">
+                  <div>
+                    <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Blood Pressure</label>
+                    <input type="text" id="reg-bp" name="bp" value="${esc(d.bp || '')}" placeholder="e.g. 120/80" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;">
+                  </div>
+                  <div>
+                    <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Pulse (bpm)</label>
+                    <input type="number" id="reg-pulse" name="pulse" value="${esc(d.pulse || '')}" min="30" max="250" placeholder="e.g. 72" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;">
+                  </div>
+                  <div>
+                    <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">SpO2 (%)</label>
+                    <input type="number" id="reg-spo2" name="spo2" value="${esc(d.spo2 || '')}" min="50" max="100" placeholder="e.g. 98" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;">
+                  </div>
+                  <div>
+                    <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Temp (°F)</label>
+                    <input type="text" id="reg-temp" name="temperature" value="${esc(d.temperature || '')}" placeholder="e.g. 98.6" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;">
+                  </div>
+                  <div>
+                    <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Resp. Rate (/min)</label>
+                    <input type="number" id="reg-resp" name="respiratory_rate" value="${esc(d.respiratory_rate || '')}" min="6" max="60" placeholder="e.g. 16" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;">
+                  </div>
+                  <div>
+                    <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Height (cm)</label>
+                    <input type="number" id="reg-height" name="height" value="${esc(d.height || '')}" min="30" max="250" placeholder="e.g. 170" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;" oninput="calcRegBmi()">
+                  </div>
+                  <div>
+                    <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Weight (kg)</label>
+                    <input type="number" id="reg-weight" name="weight" value="${esc(d.weight || '')}" min="1" max="300" step="0.1" placeholder="e.g. 68" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;" oninput="calcRegBmi()">
+                  </div>
+                  <div>
+                    <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Calculated BMI</label>
+                    <input type="text" id="reg-bmi" name="bmi" value="${esc(d.bmi || '')}" readonly placeholder="—" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #e2e8f0;background:#f1f5f9;font-size:13px;font-weight:600;color:#334155;">
+                  </div>
                 </div>
               </div>
 
@@ -6494,6 +6601,40 @@ function renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone,
               </div>
             </div>
           </div>
+
+          <!-- Box 4: Baseline Intake Vitals (if recorded) -->
+          ${(() => {
+            const pV = pData.vitals || {};
+            const bp = pData.bp || pV.bp;
+            const pulse = pData.pulse || pV.pulse;
+            const spo2 = pData.spo2 || pV.spo2;
+            const temp = pData.temperature || pV.temperature;
+            const rr = pData.respiratory_rate || pV.respiratory_rate;
+            const ht = pData.height || pV.height;
+            const wt = pData.weight || pV.weight;
+            const bmi = pData.bmi || pV.bmi;
+            if (!bp && !pulse && !spo2 && !temp && !wt) return '';
+            return `
+              <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                  <span style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;display:flex;align-items:center;gap:5px;">
+                    <span>🩺</span> Baseline Intake Vitals
+                  </span>
+                  <span style="font-size:11px;color:#0f766e;font-weight:600;">Recorded at Registration</span>
+                </div>
+                <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12.5px;color:#0f172a;">
+                  ${bp ? `<span>BP: <b>${esc(bp)}</b></span>` : ''}
+                  ${pulse ? `<span>Pulse: <b>${esc(pulse)} bpm</b></span>` : ''}
+                  ${spo2 ? `<span>SpO2: <b>${esc(spo2)}%</b></span>` : ''}
+                  ${temp ? `<span>Temp: <b>${esc(temp)}°F</b></span>` : ''}
+                  ${rr ? `<span>RR: <b>${esc(rr)}/min</b></span>` : ''}
+                  ${ht ? `<span>Ht: <b>${esc(ht)} cm</b></span>` : ''}
+                  ${wt ? `<span>Wt: <b>${esc(wt)} kg</b></span>` : ''}
+                  ${bmi ? `<span>BMI: <b>${esc(bmi)}</b></span>` : ''}
+                </div>
+              </div>
+            `;
+          })()}
         </div>
 
       </div>
@@ -8949,27 +9090,42 @@ function viewNewAssessment() {
 
   // Initialize draft data if empty or switching
   if (!astDraft || astDraft.patientId !== p.id) {
+    const regV = pData.vitals || {};
+    const intakeBp = aData.bp || pData.bp || regV.bp || '';
+    const intakePulse = aData.pulse || pData.pulse || regV.pulse || '';
+    const intakeSpo2 = aData.spo2 || pData.spo2 || regV.spo2 || '';
+    const intakeTemp = aData.temperature || pData.temperature || regV.temperature || '';
+    const intakeResp = aData.respiratory_rate || pData.respiratory_rate || regV.respiratory_rate || '';
+    const intakeHeight = aData.height || pData.height || regV.height || '';
+    const intakeWeight = aData.weight || pData.weight || regV.weight || '';
+    const intakeBmi = aData.bmi || pData.bmi || regV.bmi || '';
+    const hasRegVitals = Boolean(pData.bp || regV.bp || pData.pulse || regV.pulse || pData.spo2 || regV.spo2 || pData.temperature || regV.temperature || pData.weight || regV.weight || pData.height || regV.height);
+
     astDraft = {
       patientId: p.id,
       astId: curAst ? curAst.id : null,
       status: curAst ? (curAst.status || aData.status || 'Draft') : 'Draft',
       chief_complaint: aData.chief_complaint || curAst?.history || pData.concern || '',
       onset_duration: aData.onset_duration || '2 weeks ago, gradual onset',
-      past_history: aData.past_history || pData.medical_history || 'No prior surgeries; sedentary desk posture.',
-      medications: aData.medications || pData.medications || 'NSAIDs as needed',
+      past_history: aData.past_history || pData.medical_history || pData.past_surgeries || 'No prior surgeries; sedentary desk posture.',
+      medications: aData.medications || pData.medications || pData.current_medications || 'NSAIDs as needed',
       allergies: aData.allergies || pData.allergies || 'NKDA (No known drug allergies)',
-      pain_now: aData.pain_now !== undefined ? aData.pain_now : 5,
+      pain_now: aData.pain_now !== undefined ? aData.pain_now : (pData.pain_score !== undefined ? pData.pain_score : (regV.pain_score !== undefined ? regV.pain_score : 5)),
       pain_worst: aData.pain_worst !== undefined ? aData.pain_worst : 7,
       pain_locations: aData.pain_locations || ['Lower Back'],
       aggravating_factors: aData.aggravating_factors || 'Prolonged sitting (>30 mins), forward flexion',
       relieving_factors: aData.relieving_factors || 'Supine lying with knees bent, gentle walking',
       functional_score: aData.functional_score !== undefined ? aData.functional_score : 54,
       activity_limitations: aData.activity_limitations || 'Unable to lift >5kg; difficulty driving beyond 20km.',
-      bp: aData.bp || '120/80',
-      pulse: aData.pulse || '74',
-      spo2: aData.spo2 || '98',
-      temperature: aData.temperature || '98.4',
-      weight: aData.weight || pData.weight || '68',
+      bp: intakeBp || '120/80',
+      pulse: intakePulse || '74',
+      spo2: intakeSpo2 || '98',
+      temperature: intakeTemp || '98.4',
+      respiratory_rate: intakeResp || '16',
+      height: intakeHeight || '',
+      weight: intakeWeight || pData.weight || '68',
+      bmi: intakeBmi || '',
+      has_imported_vitals: hasRegVitals,
       rom_table: aData.rom_table || JSON.parse(JSON.stringify(STANDARD_ROM_NORMS)).map(r => ({ ...r, left: r.normal - 15, right: r.normal - 10 })),
       strength_grades: aData.strength_grades || curAst?.strength_grades || {},
       posture_gait: aData.posture_gait || ['Antalgic Gait', 'Reduced Lumbar Lordosis'],
@@ -9093,6 +9249,29 @@ function viewNewAssessment() {
         <h3 style="margin:0 0 16px;font-size:15px;color:#0f172a;display:flex;align-items:center;gap:8px;">
           <span>📝</span> Patient History & Subjective Intake
         </h3>
+
+        ${(astDraft.bp || astDraft.pulse || astDraft.spo2 || astDraft.temperature || astDraft.weight || astDraft.height) ? `
+          <div style="background:#f0fdfa;border:1px solid #ccfbf1;border-radius:8px;padding:12px 16px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span style="font-size:16px;">🩺</span>
+              <strong style="font-size:12.5px;color:#0f766e;">Registration Intake Vitals:</strong>
+              <span style="font-size:12.5px;color:#334155;display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                ${astDraft.bp ? `<span>BP: <b>${esc(astDraft.bp)}</b></span>` : ''} 
+                ${astDraft.pulse ? `<span>• Pulse: <b>${esc(astDraft.pulse)} bpm</b></span>` : ''} 
+                ${astDraft.spo2 ? `<span>• SpO2: <b>${esc(astDraft.spo2)}%</b></span>` : ''} 
+                ${astDraft.temperature ? `<span>• Temp: <b>${esc(astDraft.temperature)}°F</b></span>` : ''} 
+                ${astDraft.respiratory_rate ? `<span>• RR: <b>${esc(astDraft.respiratory_rate)}/min</b></span>` : ''} 
+                ${astDraft.height ? `<span>• Ht: <b>${esc(astDraft.height)} cm</b></span>` : ''}
+                ${astDraft.weight ? `<span>• Wt: <b>${esc(astDraft.weight)} kg</b></span>` : ''} 
+                ${astDraft.bmi ? `<span>• BMI: <b>${esc(astDraft.bmi)}</b></span>` : ''}
+              </span>
+            </div>
+            <span style="font-size:11px;background:#14b8a6;color:#ffffff;padding:3px 10px;border-radius:12px;font-weight:600;">
+              Recorded at Registration
+            </span>
+          </div>
+        ` : ''}
+
         <div class="form-grid" style="grid-template-columns:1fr 1fr;gap:16px;">
           <div style="grid-column:1 / -1;">
             <label style="font-size:13px;font-weight:600;display:block;margin-bottom:4px;">Chief Complaint *</label>
@@ -9202,26 +9381,50 @@ function viewNewAssessment() {
         </h3>
 
         <!-- Vitals Bar -->
-        <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:20px;background:#f8fafc;padding:14px;border-radius:8px;border:1px solid #e2e8f0;">
-          <div>
-            <label style="font-size:11.5px;font-weight:600;color:#64748b;display:block;margin-bottom:2px;">Blood Pressure</label>
-            <input type="text" id="ast-bp" value="${esc(astDraft.bp)}" ${isSigned ? 'disabled' : ''} placeholder="120/80" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
+        <div style="background:#f8fafc;padding:16px;border-radius:10px;border:1px solid #e2e8f0;margin-bottom:20px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+            <div style="font-size:12.5px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:6px;">
+              <span>🩺</span> Objective Patient Vitals
+            </div>
+            ${astDraft.has_imported_vitals ? `
+              <span class="badge" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-size:11px;font-weight:600;padding:3px 10px;border-radius:12px;">
+                ✓ Pre-filled from Patient Registration Intake
+              </span>
+            ` : ''}
           </div>
-          <div>
-            <label style="font-size:11.5px;font-weight:600;color:#64748b;display:block;margin-bottom:2px;">Pulse (bpm)</label>
-            <input type="number" id="ast-pulse" value="${esc(astDraft.pulse)}" ${isSigned ? 'disabled' : ''} placeholder="72" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
-          </div>
-          <div>
-            <label style="font-size:11.5px;font-weight:600;color:#64748b;display:block;margin-bottom:2px;">SpO2 (%)</label>
-            <input type="number" id="ast-spo2" value="${esc(astDraft.spo2)}" ${isSigned ? 'disabled' : ''} placeholder="98" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
-          </div>
-          <div>
-            <label style="font-size:11.5px;font-weight:600;color:#64748b;display:block;margin-bottom:2px;">Temp (°F)</label>
-            <input type="text" id="ast-temp" value="${esc(astDraft.temperature)}" ${isSigned ? 'disabled' : ''} placeholder="98.6" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
-          </div>
-          <div>
-            <label style="font-size:11.5px;font-weight:600;color:#64748b;display:block;margin-bottom:2px;">Weight (kg)</label>
-            <input type="number" id="ast-weight" value="${esc(astDraft.weight)}" ${isSigned ? 'disabled' : ''} placeholder="70" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(115px, 1fr));gap:12px;">
+            <div>
+              <label style="font-size:11.5px;font-weight:600;color:#64748b;display:block;margin-bottom:2px;">Blood Pressure</label>
+              <input type="text" id="ast-bp" value="${esc(astDraft.bp)}" ${isSigned ? 'disabled' : ''} placeholder="120/80" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:600;color:#64748b;display:block;margin-bottom:2px;">Pulse (bpm)</label>
+              <input type="number" id="ast-pulse" value="${esc(astDraft.pulse)}" ${isSigned ? 'disabled' : ''} placeholder="72" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:600;color:#64748b;display:block;margin-bottom:2px;">SpO2 (%)</label>
+              <input type="number" id="ast-spo2" value="${esc(astDraft.spo2)}" ${isSigned ? 'disabled' : ''} placeholder="98" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:600;color:#64748b;display:block;margin-bottom:2px;">Temp (°F)</label>
+              <input type="text" id="ast-temp" value="${esc(astDraft.temperature)}" ${isSigned ? 'disabled' : ''} placeholder="98.6" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:600;color:#64748b;display:block;margin-bottom:2px;">Resp. Rate (/min)</label>
+              <input type="number" id="ast-resp-rate" value="${esc(astDraft.respiratory_rate)}" ${isSigned ? 'disabled' : ''} placeholder="16" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:600;color:#64748b;display:block;margin-bottom:2px;">Height (cm)</label>
+              <input type="number" id="ast-height" value="${esc(astDraft.height)}" ${isSigned ? 'disabled' : ''} placeholder="170" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;" oninput="calcAstBmi()">
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:600;color:#64748b;display:block;margin-bottom:2px;">Weight (kg)</label>
+              <input type="number" id="ast-weight" value="${esc(astDraft.weight)}" ${isSigned ? 'disabled' : ''} placeholder="70" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;" oninput="calcAstBmi()">
+            </div>
+            <div>
+              <label style="font-size:11.5px;font-weight:600;color:#64748b;display:block;margin-bottom:2px;">BMI</label>
+              <input type="text" id="ast-bmi" value="${esc(astDraft.bmi)}" readonly placeholder="—" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #e2e8f0;border-radius:6px;background:#f1f5f9;font-weight:600;color:#334155;">
+            </div>
           </div>
         </div>
 
@@ -11383,7 +11586,10 @@ document.addEventListener('click', async e => {
         const pulse = $('#ast-pulse')?.value || astDraft?.pulse || '72';
         const spo2 = $('#ast-spo2')?.value || astDraft?.spo2 || '98';
         const temp = $('#ast-temp')?.value || astDraft?.temperature || '98.6';
+        const respRate = $('#ast-resp-rate')?.value || astDraft?.respiratory_rate || '16';
+        const height = $('#ast-height')?.value || astDraft?.height || '';
         const weight = $('#ast-weight')?.value || astDraft?.weight || '70';
+        const bmi = $('#ast-bmi')?.value || astDraft?.bmi || '';
         const diag = $('#ast-provisional-diagnosis')?.value || astDraft?.provisional_diagnosis || 'Musculoskeletal impairment';
         const icd = $('#ast-icd-select')?.value || astDraft?.icd_code || '';
         const careSetting = $('#ast-care-setting')?.value || astDraft?.recommended_care_setting || 'Outpatient';
@@ -11392,7 +11598,7 @@ document.addEventListener('click', async e => {
         const payload = {
           patient: pId,
           history: chiefComplaint,
-          baseline: `BP: ${bp}, Pulse: ${pulse}, Temp: ${temp}°F, SpO2: ${spo2}%, Weight: ${weight}kg`,
+          baseline: `BP: ${bp}, Pulse: ${pulse}, Temp: ${temp}°F, SpO2: ${spo2}%, Weight: ${weight}kg${height ? `, Height: ${height}cm` : ''}${bmi ? `, BMI: ${bmi}` : ''}`,
           pain: parseInt(astDraft?.pain_now) || 4,
           rom: 'Measured in ROM Table',
           strength: 'Evaluated MMT',
@@ -11411,6 +11617,7 @@ document.addEventListener('click', async e => {
           relieving_factors: relieving,
           functional_score: parseInt(astDraft?.functional_score) || 54,
           bp: bp, pulse: pulse, spo2: spo2, temperature: temp, weight: weight,
+          respiratory_rate: respRate, height: height, bmi: bmi,
           rom_table: astDraft?.rom_table || [],
           strength_grades: astDraft?.strength_grades || {},
           special_tests: astDraft?.special_tests || {},
@@ -12941,7 +13148,28 @@ document.addEventListener('click', async e => {
         assessment_date: willBookAssessment ? (regDraft.assessment_date || null) : null,
         assessment_time: willBookAssessment ? (regDraft.assessment_time || '') : '',
         assessment_therapist: willBookAssessment ? (regDraft.assessment_therapist || '') : '',
-        assessment_room: willBookAssessment ? (regDraft.assessment_room || '') : ''
+        assessment_room: willBookAssessment ? (regDraft.assessment_room || '') : '',
+        bp: regDraft.bp || '',
+        pulse: regDraft.pulse || '',
+        spo2: regDraft.spo2 || '',
+        temperature: regDraft.temperature || '',
+        respiratory_rate: regDraft.respiratory_rate || '',
+        height: regDraft.height || '',
+        weight: regDraft.weight || '',
+        bmi: regDraft.bmi || '',
+        pain_score: parseInt(regDraft.pain_score, 10) || 0,
+        vitals: {
+          bp: regDraft.bp || '',
+          pulse: regDraft.pulse || '',
+          spo2: regDraft.spo2 || '',
+          temperature: regDraft.temperature || '',
+          respiratory_rate: regDraft.respiratory_rate || '',
+          height: regDraft.height || '',
+          weight: regDraft.weight || '',
+          bmi: regDraft.bmi || '',
+          pain_score: parseInt(regDraft.pain_score, 10) || 0,
+          recorded_at: new Date().toISOString()
+        }
       };
       delete payload.whatsapp_opt_in;   // WhatsApp permission is never recorded at registration
       // preferred_time is a part of day (Morning / Afternoon / Evening); a clock time such as
