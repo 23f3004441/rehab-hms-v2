@@ -23,3 +23,7 @@ argon2-cffi>=23.1.0
 # Testing & HTTP Client (Optional for dev/test)
 httpx>=0.27.0
 pytest>=8.0.0
+
+# Document AI & QR Code Utilities
+qrcode[pil]>=8.0.0
+pymupdf>=1.24.0

@@ -1,0 +1,7 @@
+search-paths = [
+    "backend",
+    "C:/Users/vanga/AppData/Local/Programs/Python/Python310/Lib/site-packages",
+    "C:/Users/vanga/AppData/Local/Programs/Python/Python312/Lib/site-packages",
+    "C:/Python314/Lib/site-packages",
+    "C:/Users/vanga/AppData/Roaming/Python/Python314/site-packages"
+]
