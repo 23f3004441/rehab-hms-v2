@@ -2384,6 +2384,7 @@ def apply(db, action: str, x, actor: User):
         if x.role == 'super_admin' and actor.role != 'super_admin':
             raise HTTPException(403, 'Only Super Admin can create Super Admin accounts.')
         entity = User(
+            id=uid(),
             username=x.username.lower(),
             name=x.name,
             role=x.role,
@@ -2391,7 +2392,6 @@ def apply(db, action: str, x, actor: User):
             must_change_password=x.must_change_password,
             active=getattr(x, 'active', True)
         )
-        db.add(Audit(actor=actor.id, action='user_create', entity_id=entity.id))
 
     elif action == 'userUpdate':
         target = db.get(User, x.user_id)

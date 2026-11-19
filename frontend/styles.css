@@ -11265,7 +11265,34 @@ dialog::backdrop {
   flex: 1 1 auto !important;
   overflow-y: auto !important;
   overflow-x: hidden !important;
-  padding-right: 4px !important;
+  padding-right: 6px !important;
+  max-height: calc(88vh - 140px) !important;
+}
+
+dialog[open] {
+  display: flex !important;
+  flex-direction: column !important;
+  max-height: 90vh !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}
+
+dialog[open] > form {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+dialog[open] .form-grid,
+dialog[open] .modal-body-scroll,
+dialog[open] .wa-dialog-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  padding-right: 6px !important;
   max-height: calc(88vh - 140px) !important;
 }
 

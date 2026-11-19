@@ -672,9 +672,11 @@ function openCreateRoleModal(baseR = null) {
       </div>
       <button type="button" class="icon" data-action="dismiss">×</button>
     </div>
-    <form id="form" data-form="roleCreateCustomWithPerms">
-      ${content}
-      <p id="error" role="alert"></p>
+    <form id="form" data-form="roleCreateCustomWithPerms" style="display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden;">
+      <div class="modal-body-scroll" style="flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;max-height:calc(88vh - 150px);padding-right:6px;">
+        ${content}
+      </div>
+      <p id="error" role="alert" style="margin:4px 0 0;"></p>
       <div class="modal-foot">
         <button type="button" class="btn-modal-cancel" data-action="dismiss">Cancel</button>
         <button type="submit" class="primary btn-modal-submit" style="font-weight:700;">
