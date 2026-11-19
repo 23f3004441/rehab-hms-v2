@@ -2468,7 +2468,7 @@ def apply(db, action: str, x, actor: User):
 
     elif action == 'roleCreate':
         require(not db.get(RoleDefinition, x.id.lower()), 'Role ID already exists.')
-        if actor.role != 'super_admin':
+        if actor.role not in ('super_admin', 'admin'):
             actor_rd = db.get(RoleDefinition, actor.role)
             actor_perms = actor_rd.permissions if actor_rd else {}
             if x.permissions:
@@ -2493,7 +2493,7 @@ def apply(db, action: str, x, actor: User):
         require(role_def is not None, 'Role not found.', 404)
         if role_def.id == 'super_admin' and actor.role != 'super_admin':
             raise HTTPException(403, 'Only Super Admin can modify the Super Admin role.')
-        if actor.role != 'super_admin':
+        if actor.role not in ('super_admin', 'admin'):
             actor_rd = db.get(RoleDefinition, actor.role)
             actor_perms = actor_rd.permissions if actor_rd else {}
             if x.permissions:
