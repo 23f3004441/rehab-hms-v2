@@ -117,7 +117,7 @@ def create_backup(engine=None) -> BackupResult:
     """
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     timestamp = now_tz().strftime("%Y%m%d_%H%M%S")
-    db_url = settings.DATABASE_URL or "sqlite:///./restore.db"
+    db_url = settings.DATABASE_URL or "postgresql+psycopg://restore:7f151e640b9b2c2b790e233fbd5c3505@127.0.0.1:5435/restore"
     
     cloud_uploaded = False
 

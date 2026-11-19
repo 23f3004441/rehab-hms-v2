@@ -23,10 +23,10 @@ class Settings:
     # Environment: 'development', 'test', 'production'
     APP_ENV: str = os.getenv("APP_ENV", "development").lower()
     
-    # Database URL
+    # Database URL: Standardized strictly on PostgreSQL 16
     DATABASE_URL: str = os.getenv(
         "DATABASE_URL", 
-        "sqlite:///./restore.db" if APP_ENV != "production" else ""
+        "postgresql+psycopg://restore:7f151e640b9b2c2b790e233fbd5c3505@127.0.0.1:5435/restore"
     )
     
     # Server host and port

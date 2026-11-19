@@ -11,53 +11,38 @@ from ..models import Base, Settings as CentreSettings, Bed, User, InventoryItem,
 from .security import hasher
 
 def make_engine(url: str | None = None):
-    """Creates and configures the SQLAlchemy engine with high-concurrency pooling & WAL mode."""
+    """Creates and configures the production SQLAlchemy engine with thread-safe QueuePool for PostgreSQL."""
     db_url = url or settings.DATABASE_URL
     if not db_url:
-        if settings.is_production and not os.getenv("ALLOW_SQLITE_IN_PROD", "false").lower() == "true":
-            raise RuntimeError("DATABASE_URL must be set in production mode.")
-        db_url = "sqlite:///./restore.db"
+        db_url = "postgresql+psycopg://restore:7f151e640b9b2c2b790e233fbd5c3505@127.0.0.1:5435/restore"
 
     # Normalize Heroku / Railway postgres:// to postgresql://
     if db_url.startswith("postgres://"):
         db_url = db_url.replace("postgres://", "postgresql://", 1)
 
-    if not db_url.startswith("postgresql") and settings.is_production and not os.getenv("ALLOW_SQLITE_IN_PROD", "false").lower() == "true":
-        raise RuntimeError("Production requires PostgreSQL database (set ALLOW_SQLITE_IN_PROD=true to bypass).")
+    if not db_url.startswith("postgresql"):
+        # Support in-memory sqlite strictly for fast unit tests if explicitly passed
+        if db_url.startswith("sqlite"):
+            from sqlalchemy.pool import StaticPool
+            return create_engine(
+                db_url,
+                poolclass=StaticPool,
+                connect_args={"check_same_thread": False}
+            )
+        raise RuntimeError(f"HospAI is standardized exclusively on PostgreSQL. Invalid database URL: {db_url}")
 
-    is_sqlite = db_url.startswith("sqlite")
-    
-    if is_sqlite:
-        engine = create_engine(
-            db_url,
-            pool_pre_ping=True,
-            connect_args={"check_same_thread": False, "timeout": 30.0}
-        )
-
-        @event.listens_for(engine, "connect")
-        def configure_sqlite_pragmas(conn, _):
-            """Optimizes SQLite for high concurrency (WAL mode, non-blocking reads)."""
-            cursor = conn.cursor()
-            cursor.execute("PRAGMA journal_mode=WAL")
-            cursor.execute("PRAGMA synchronous=NORMAL")
-            cursor.execute("PRAGMA busy_timeout=30000")
-            cursor.execute("PRAGMA foreign_keys=ON")
-            cursor.execute("PRAGMA temp_store=MEMORY")
-            cursor.execute("PRAGMA mmap_size=268435456")
-            cursor.close()
-    else:
-        from sqlalchemy.pool import QueuePool
-        pool_size = int(os.getenv("DB_POOL_SIZE", "20"))
-        max_overflow = int(os.getenv("DB_MAX_OVERFLOW", "10"))
-        engine = create_engine(
-            db_url,
-            poolclass=QueuePool,
-            pool_size=pool_size,
-            max_overflow=max_overflow,
-            pool_timeout=30,
-            pool_recycle=1800,
-            pool_pre_ping=True
-        )
+    from sqlalchemy.pool import QueuePool
+    pool_size = int(os.getenv("DB_POOL_SIZE", "20"))
+    max_overflow = int(os.getenv("DB_MAX_OVERFLOW", "10"))
+    engine = create_engine(
+        db_url,
+        poolclass=QueuePool,
+        pool_size=pool_size,
+        max_overflow=max_overflow,
+        pool_timeout=30,
+        pool_recycle=1800,
+        pool_pre_ping=True
+    )
 
     return engine
 
@@ -77,16 +62,26 @@ def init_db(engine) -> None:
     """
     Base.metadata.create_all(engine)
 
-    # For SQLite environments, ensure any newly added optional columns on existing tables are present
-    if engine.dialect.name == "sqlite":
-        with engine.connect() as conn:
-            for table in Base.metadata.sorted_tables:
+    # Ensure newly added optional model columns on existing tables are present in PostgreSQL
+    with engine.connect() as conn:
+        for table in Base.metadata.sorted_tables:
+            if engine.dialect.name == "postgresql":
+                res = conn.execute(text(
+                    f"SELECT column_name FROM information_schema.columns WHERE table_name = '{table.name}'"
+                )).fetchall()
+                existing_cols = {r[0] for r in res}
+                if existing_cols:
+                    for col in table.columns:
+                        if col.name not in existing_cols:
+                            type_str = col.type.compile(engine.dialect)
+                            conn.execute(text(f"ALTER TABLE {table.name} ADD COLUMN {col.name} {type_str}"))
+            elif engine.dialect.name == "sqlite":
                 existing_cols = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table.name})").fetchall()}
                 for col in table.columns:
                     if col.name not in existing_cols:
                         type_str = col.type.compile(engine.dialect)
                         conn.exec_driver_sql(f"ALTER TABLE {table.name} ADD COLUMN {col.name} {type_str}")
-            conn.commit()
+        conn.commit()
 
     session_factory = factory(engine)
     
