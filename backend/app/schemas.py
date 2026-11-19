@@ -20,6 +20,10 @@ ReferralSource = Literal[
     'Self / Walk-in', 'Doctor referral', 'Walk-in', 'Online', 'Orthopaedic Surgeon',
     'Neurologist', 'General Practitioner', 'Hospital Discharge', 'Physiotherapist', 'Other',
 ]
+CareSetting = Literal[
+    'Outpatient', 'Inpatient', 'Day Care', 'Home Visit',
+    'OPD', 'IPD', 'Home', 'Home Rehab', ''
+]
 def _rule(regex: str, message: str, allow_blank: bool):
     pattern = re.compile(regex)
     def check(v: str) -> str:
@@ -114,7 +118,7 @@ class PatientInput(Input):
     referring_doctor: str = Field(default='', max_length=200)
     referral_center: str = Field(default='', max_length=200)
     referral_date: date | None = None
-    care_setting: Literal['Outpatient', 'Inpatient', 'Day Care', 'Home Visit'] = 'Outpatient'
+    care_setting: CareSetting = 'Outpatient'
     priority: Literal['Routine', 'Urgent'] = 'Routine'
     reminders_opt_in: bool = False
     preferred_language: str = Field(default='', max_length=50)
@@ -227,7 +231,7 @@ class PatientUpdateInput(PatientRef):
     referring_doctor: str | None = Field(default=None, max_length=200)
     referral_center: str | None = Field(default=None, max_length=200)
     referral_date: date | None = None
-    care_setting: Literal['Outpatient', 'Inpatient', 'Day Care', 'Home Visit'] | None = None
+    care_setting: CareSetting | None = None
     reminders_opt_in: bool | None = None
     preferred_language: str | None = Field(default=None, max_length=50)
     contact_method: str | None = Field(default=None, max_length=50)
@@ -317,8 +321,8 @@ class AssessmentInput(PatientRef):
     icd_code: str = Field(default='', max_length=50)
     icd_name: str = Field(default='', max_length=500)
     red_flags: list[str] = Field(default_factory=list)
-    care_setting: Literal['OPD', 'IPD', 'Home'] = 'OPD'
-    recommended_care_setting: Literal['OPD', 'IPD', 'Home'] = 'OPD'
+    care_setting: CareSetting = 'OPD'
+    recommended_care_setting: CareSetting = 'OPD'
     recommended_sessions: int = Field(default=12, ge=1, le=100)
     sessions_per_week: int = Field(default=3, ge=1, le=7)
     attachments: list[dict] = Field(default_factory=list)
@@ -337,7 +341,7 @@ class PlanInput(PatientRef):
     model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
     plan_id: str | None = Field(default=None, max_length=50)
     assessment_id: str | None = None
-    care_setting: Literal['OPD', 'IPD', 'Home'] = 'OPD'
+    care_setting: CareSetting = 'OPD'
     diagnosis: str = Field(default='', max_length=2000)
     goal: str = Field(default='', max_length=5000)
     short_term_goals: str = Field(default='', max_length=5000)
@@ -373,7 +377,7 @@ class PlanInput(PatientRef):
 class AdmitInput(PatientRef):
     model_config = ConfigDict(extra='ignore')
     bed: Short
-    start: date
+    start: date = Field(default_factory=date.today)
     rate: Money = 250000
     admitting_doctor: Short | None = None
     reason: str = ''
@@ -383,6 +387,8 @@ class AdmitInput(PatientRef):
     deposit: int = 500000
     insurance_preauth: str = ''
 
+    _blank_start = field_validator('start', mode='before')(lambda v: date.today() if not v else v)
+
 class BookInput(PatientRef):
     plan: Short = 'auto'
     date: date
@@ -390,7 +396,7 @@ class BookInput(PatientRef):
     duration: int = Field(ge=15, le=120)
     therapist: Short
     room: Literal['Therapy 1', 'Therapy 2', 'Neuro gym', 'Bedside', 'Home visit']
-    care_setting: Literal['OPD', 'IPD', 'Home'] = 'OPD'
+    care_setting: CareSetting = 'OPD'
     purpose: Literal['Therapy session', 'Initial assessment', 'Doctor consultation', 'Re-evaluation'] = 'Therapy session'
 
 class StatusInput(PatientRef):
@@ -491,7 +497,7 @@ class GoalReviewInput(Input):
 
 class OutcomeReviewInput(PatientRef):
     plan: Short
-    review_date: date
+    review_date: date = Field(default_factory=date.today)
     review_status: Literal['Draft', 'Signed'] = 'Draft'
     observations: list[ObservationInput] = Field(default_factory=list, max_length=100)
     goal_reviews: list[GoalReviewInput] = Field(default_factory=list, max_length=50)
@@ -500,6 +506,7 @@ class OutcomeReviewInput(PatientRef):
     next_review: date | None = None
     attest: bool = False
 
+    _blank_review_date = field_validator('review_date', mode='before')(lambda v: date.today() if not v else v)
     _blank_dates = field_validator('next_review', mode='before')(blank_to_none)
 
 class OutcomeReviewUpdateInput(OutcomeReviewInput):
@@ -539,8 +546,8 @@ class DischargeInput(PatientRef):
     end: DateType | None = None
     discharge_date: DateType | None = None
     reason: str = 'Goals met'
-    summary: Text = ''
-    followup: Text = ''
+    summary: str = Field(default='', max_length=5000)
+    followup: str = Field(default='', max_length=5000)
     final_diagnosis: str = ''
     condition_at_discharge: str = ''
     treatment_outcome: str = ''
@@ -556,6 +563,8 @@ class DischargeInput(PatientRef):
     schedule_2wk_followup: bool = True
     schedule_6wk_followup: bool = True
     reminder_channels: str = 'WhatsApp, SMS'
+
+    _blank_dates = field_validator('end', 'discharge_date', mode='before')(blank_to_none)
 
 
 class TransferBedInput(PatientRef):
@@ -708,11 +717,11 @@ class LoginInput(Input):
 
 class SignNoteInput(PatientRef):
     note: Short
-    attest: Literal[True]
+    attest: bool = True
 
 class AmendNoteInput(SignNoteInput):
     reason: Text
-    correction: Text
+    correction: str = Field(default='', max_length=5000)
 
 class ReopenDayInput(Input):
     close: Short

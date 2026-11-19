@@ -758,13 +758,16 @@ async function handleCreateRoleSubmit(btnElement = null) {
     usersRolesTab = 'roles';
     localRoleDraft = null;
     $('#dialog').close();
-    toast(`Role "${roleName}" created successfully!`);
+    toast(`Role "${roleName}" created and configured successfully!`, 'success');
     await refresh();
     render();
 
     setTimeout(() => {
-      openCreateUserModal(roleId);
-    }, 150);
+      const activeCard = document.querySelector(`.role-card-item[data-value="${roleId}"]`);
+      if (activeCard) {
+        activeCard.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+    }, 100);
   } catch (err) {
     if (errEl) errEl.textContent = err.message || 'Failed to create role.';
     toast(err.message || 'Failed to create role.', 'error');
@@ -3583,7 +3586,11 @@ function viewUsersAndRoles() {
             <div style="text-align:center;padding:26px 14px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:8px;">
               <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.8" style="margin-bottom:8px;"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
               <p style="font-size:13px;font-weight:600;color:#334155;margin:0 0 4px;">No users created for this role yet</p>
-              <p style="font-size:11.5px;color:#64748b;margin:0;">Use <b>+ Add Staff User</b> in the top bar to create accounts for ${esc(activeRole.name)}.</p>
+              <p style="font-size:11.5px;color:#64748b;margin:0 0 10px;">Use <b>+ Add Staff User</b> to create accounts for ${esc(activeRole.name)}.</p>
+              <button type="button" class="primary small" data-action="open-create-user-modal" data-value="${esc(activeRole.id)}" style="font-size:12px;padding:6px 14px;border-radius:6px;display:inline-flex;align-items:center;gap:6px;">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                <span>Add User to this Role</span>
+              </button>
             </div>
           `}
         </div>
