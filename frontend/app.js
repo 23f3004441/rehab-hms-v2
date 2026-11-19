@@ -1354,10 +1354,10 @@ function render() {
           <div class="header-centre-name">${esc(s?.settings?.name || 'Restore Physiotherapy & Rehab')}</div>
         </div>
         <div class="header-right">
-          <div class="header-search" data-action="open-global-search" style="cursor:pointer;" title="Search patients, sessions, or records (Ctrl+K)">
+          <div class="header-search" data-action="open-global-search" role="button" tabindex="0" style="cursor:pointer;" title="Search patients, sessions, or records (Ctrl+K)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#758395" stroke-width="2" style="pointer-events:none;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input type="text" id="header-search-preview" readonly placeholder="Search patients, sessions, or records…" data-action="open-global-search" style="cursor:pointer;">
-            <span class="search-kbd" data-action="open-global-search" style="pointer-events:none;">Ctrl+K</span>
+            <span class="header-search-preview" style="font-size:13px;color:#758395;flex:1;user-select:none;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Search patients, sessions, or records…</span>
+            <span class="search-kbd" style="pointer-events:none;">Ctrl+K</span>
           </div>
           <button type="button" class="header-notif" data-action="open-notif-center" title="Notifications" aria-label="Notifications">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#758395" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
@@ -11243,7 +11243,13 @@ function modal(title, body, form = '', extra = {}, submitLabel = 'Save record', 
       </form>` : body}
   `;
   $('#dialog').dataset.extra = JSON.stringify(extra);
-  $('#dialog').showModal();
+  if (!$('#dialog').open) {
+    try {
+      $('#dialog').showModal();
+    } catch (_) {
+      $('#dialog').setAttribute('open', '');
+    }
+  }
 }
 
 async function transact(action, data, key) {
@@ -20027,9 +20033,12 @@ function openGlobalSearch() {
   }, 100);
 }
 
-// Global Keyboard Listener for Ctrl+K
+// Global Keyboard Listener for Ctrl+K and header search trigger
 window.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    openGlobalSearch();
+  } else if ((e.key === 'Enter' || e.key === ' ') && document.activeElement && document.activeElement.classList.contains('header-search')) {
     e.preventDefault();
     openGlobalSearch();
   }

@@ -428,16 +428,21 @@ header {
   gap: 8px;
   background: #f8fafc;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 4px;
   padding: 6px 12px;
   width: 320px;
   transition: all .15s ease;
+  cursor: pointer;
+  user-select: none;
 }
 
-.header-search:focus-within {
+.header-search:hover,
+.header-search:focus-within,
+.header-search:focus {
   background: #ffffff;
   border-color: var(--primary);
   box-shadow: 0 0 0 2px var(--primary-soft);
+  outline: none;
 }
 
 .header-search input {
@@ -5823,38 +5828,46 @@ button.danger-solid:hover {
   align-items: center;
   justify-content: space-between;
   border-bottom: 1px solid #E2E8E7;
-  padding: 0 20px;
+  padding: 12px 20px;
+  background: #FFFFFF;
 }
 
 .dir-tabs {
   display: flex;
-  gap: 24px;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
 }
 
 .dir-tab {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 14px 2px;
-  background: transparent;
-  border: none;
-  border-bottom: 2.5px solid transparent;
-  font-size: 14px;
-  font-weight: 500;
-  color: #758395;
+  padding: 7px 14px;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1 !important;
+  border-radius: 4px !important;
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
   cursor: pointer;
   transition: all 0.15s ease;
-  position: relative;
+  min-height: 34px;
+  line-height: 1.2;
 }
 
 .dir-tab:hover {
-  color: #111B2E;
+  background: #F8FAFC;
+  color: #0F172A;
+  border-color: #94A3B8 !important;
 }
 
 .dir-tab.active {
-  color: #111B2E;
+  background: #12877F !important;
+  border-color: #12877F !important;
+  color: #FFFFFF !important;
   font-weight: 600;
-  border-bottom-color: #168F88;
+  box-shadow: 0 1px 3px rgba(18, 135, 127, 0.25);
 }
 
 .dir-tab-badge {
@@ -5862,16 +5875,22 @@ button.danger-solid:hover {
   align-items: center;
   justify-content: center;
   padding: 2px 7px;
-  border-radius: 10px;
-  font-size: 11.5px;
-  font-weight: 600;
-  background: #F1F5F9;
-  color: #475569;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #E2E8F0;
+  color: #334155;
+  transition: all 0.15s ease;
+}
+
+.dir-tab:hover .dir-tab-badge {
+  background: #CBD5E1;
+  color: #0F172A;
 }
 
 .dir-tab.active .dir-tab-badge {
-  background: #EAF4EC;
-  color: #2E683E;
+  background: rgba(255, 255, 255, 0.25) !important;
+  color: #FFFFFF !important;
 }
 
 /* TOOLBAR */
@@ -11088,6 +11107,7 @@ th.text-center, td.text-center {
 .date-pill,
 .reg-chip,
 .queue-tab-btn,
+.dir-tab,
 .pharmacy-tab-btn,
 .diag-tab-btn,
 .hrms-tab-btn {
@@ -11125,6 +11145,7 @@ th.text-center, td.text-center {
 .sub-tab-btn.active,
 .nav-tab.active,
 .queue-tab-btn.active,
+.dir-tab.active,
 .filter-pills button.active,
 .dash-filter-btn.active,
 .date-pill.active,
@@ -11137,6 +11158,12 @@ th.text-center, td.text-center {
   border-color: #12877F !important;
   color: #FFFFFF !important;
   font-weight: 600 !important;
+}
+
+.dir-tab.active .dir-tab-badge,
+.queue-tab-btn.active .queue-tab-count {
+  background: rgba(255, 255, 255, 0.25) !important;
+  color: #FFFFFF !important;
 }
 
 .filter-bar,
