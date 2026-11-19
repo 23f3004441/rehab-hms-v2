@@ -3473,8 +3473,10 @@ function viewUsersAndRoles() {
                     </div>
                   </div>
                   <div style="display:flex;align-items:center;gap:8px;">
-                    <span class="role-badge-count">${count} ${count === 1 ? 'user' : 'users'}</span>
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="${isSelected ? '#0d9488' : '#94a3b8'}" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+                    <button type="button" class="role-badge-count-link" data-action="view-role-users" data-value="${r.id}" title="Click to view all ${count} user records in Step 2">
+                      <span>${count} ${count === 1 ? 'user' : 'users'}</span>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+                    </button>
                   </div>
                 </div>
               `;
@@ -3543,6 +3545,73 @@ function viewUsersAndRoles() {
               </button>
             ` : ''}
           </div>
+        </div>
+
+        <!-- Assigned Staff Users for this Role (Directly Visible in Step 1) -->
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:16px;margin-bottom:20px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h4 style="margin:0;font-size:14.5px;color:#0f172a;font-weight:700;display:flex;align-items:center;gap:8px;">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                Assigned Staff Records (${roleStaff.length} ${roleStaff.length === 1 ? 'user' : 'users'})
+              </h4>
+              <span style="font-size:12px;color:#64748b;">Staff accounts currently active with the <b>${esc(curRole.name)}</b> role</span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button type="button" class="small primary" data-action="open-create-user-modal" data-value="${curRole.id}" style="font-size:12px;padding:6px 14px;display:flex;align-items:center;gap:5px;font-weight:600;">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                + Add Staff User
+              </button>
+              <button type="button" class="small light" data-action="view-role-users" data-value="${curRole.id}" style="font-size:12px;padding:6px 14px;display:flex;align-items:center;gap:5px;font-weight:600;color:#0f766e;border-color:#99f6e4;background:#f0fdfa;">
+                View in Step 2 Directory →
+              </button>
+            </div>
+          </div>
+
+          ${roleStaff.length > 0 ? `
+            <div style="overflow-x:auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;">
+              <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+                <thead>
+                  <tr style="background:#f1f5f9;border-bottom:1px solid #e2e8f0;">
+                    <th style="padding:10px 14px;text-align:left;color:#475569;font-weight:600;width:35%;">Staff Member</th>
+                    <th style="padding:10px 14px;text-align:left;color:#475569;font-weight:600;width:25%;">Username</th>
+                    <th style="padding:10px 14px;text-align:center;color:#475569;font-weight:600;width:15%;">Status</th>
+                    <th style="padding:10px 14px;text-align:right;color:#475569;font-weight:600;width:25%;">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${roleStaff.map(u => `
+                    <tr style="border-bottom:1px solid #f1f5f9;">
+                      <td style="padding:10px 14px;">
+                        <div style="display:flex;align-items:center;gap:8px;">
+                          <div style="width:28px;height:28px;border-radius:50%;background:#e0f2fe;color:#0369a1;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:11px;flex-shrink:0;">
+                            ${esc((u.name || 'U').split(' ').map(n=>n[0]).slice(0,2).join('').toUpperCase())}
+                          </div>
+                          <b style="color:#0f172a;font-size:13px;">${esc(u.name)}</b>
+                        </div>
+                      </td>
+                      <td style="padding:10px 14px;font-family:monospace;color:#475569;">@${esc(u.username)}</td>
+                      <td style="padding:10px 14px;text-align:center;">
+                        <span class="badge ${u.active !== false ? 'teal' : 'inactive'}" style="font-size:10.5px;padding:2px 8px;">
+                          ${u.active !== false ? 'Active' : 'Inactive'}
+                        </span>
+                      </td>
+                      <td style="padding:10px 14px;text-align:right;">
+                        <button type="button" class="small light" data-action="edit-user" data-value="${u.id}" style="font-size:11.5px;padding:3px 10px;border-radius:5px;">Edit</button>
+                        <button type="button" class="small light" data-action="user-reset" data-value="${u.id}" style="font-size:11.5px;padding:3px 10px;border-radius:5px;margin-left:4px;">Reset PW</button>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : `
+            <div style="text-align:center;padding:20px;background:#ffffff;border:1px dashed #cbd5e1;border-radius:8px;">
+              <p style="font-size:13px;font-weight:600;color:#334155;margin:0 0 4px;">No staff accounts created for ${esc(curRole.name)} yet</p>
+              <p style="font-size:12px;color:#64748b;margin:0 0 10px;">Click below to add a staff account with this role.</p>
+              <button type="button" class="small primary" data-action="open-create-user-modal" data-value="${curRole.id}" style="font-size:12px;padding:6px 14px;">+ Add Staff User</button>
+            </div>
+          `}
         </div>
 
         <!-- Role Metadata Fields -->
@@ -3682,8 +3751,8 @@ function viewUsersAndRoles() {
       <button type="button" class="ur-step-tab ${usersRolesTab === 'users' ? 'active' : ''}" data-action="set-users-roles-tab" data-value="users">
         <span class="step-num">2</span>
         <span class="step-text">
-          <strong>Step 2: Staff Accounts & Assignments</strong>
-          <small>Create users and assign them to configured roles</small>
+          <strong>Step 2: Staff Accounts & Assignments (${staff.length} Users)</strong>
+          <small>View, create and manage all staff accounts and role assignments</small>
         </span>
       </button>
     </div>
@@ -14392,33 +14461,7 @@ document.addEventListener('click', async e => {
       toast('Bed ' + v + ' released and marked Ready');
     }
     else if (a === 'open-create-user-modal' || a === 'create-user') {
-      const rawRoles = s?.roles || [];
-      const rolesList = rawRoles.length
-        ? rawRoles.map(r => [r.id, roleLabels[r.id] || r.name])
-        : [
-            ['clinical_lead', 'Doctor / Clinical Lead'],
-            ['therapist', 'Physiotherapist'],
-            ['nurse', 'Nurse'],
-            ['reception', 'Receptionist'],
-            ['accounts', 'Accounts & Billing'],
-            ['admin', 'Administrator']
-          ];
-      modal('Add User', `
-        ${input('Full Name *', 'name', 'text', '', true, 'placeholder="Dr. Sneha Roy"')}
-        ${input('Username *', 'username', 'text', '', true, 'placeholder="dr_sneha" pattern="^[a-z0-9_.\\-]{3,80}$"')}
-        ${select('Role *', 'role', rolesList, 'clinical_lead', true)}
-        <label class="wide" style="font-size:12px;font-weight:600;color:#475569;">
-          Password *
-          <div class="pw-toggle-wrap" style="margin-top:4px;">
-            <input type="password" id="modal-user-pw" name="password" required minlength="6" placeholder="Set an initial password">
-            <button type="button" class="pw-toggle-btn" data-action="toggle-pw-visibility" data-target="modal-user-pw" title="Show/Hide Password">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-            </button>
-          </div>
-        </label>
-        <input type="hidden" name="active" value="true">
-        <input type="hidden" name="must_change_password" value="false">
-      `, 'user', {}, 'Add User', 'primary');
+      openCreateUserModal(v || selectedRoleConfigId);
     }
     else if (a === 'view-effective-perms') {
       const u = (s?.staff || []).find(x => x.id === v);
@@ -14576,6 +14619,11 @@ document.addEventListener('click', async e => {
     }
     else if (a === 'set-users-roles-tab') {
       usersRolesTab = v;
+      render();
+    }
+    else if (a === 'view-role-users') {
+      usersRolesTab = 'users';
+      if (v) userRoleFilter = v;
       render();
     }
     else if (a === 'user-reset') {
@@ -14846,6 +14894,8 @@ document.addEventListener('click', async e => {
       }
     }
     else if (a === 'toggle-pw-visibility') {
+      e.preventDefault();
+      e.stopPropagation();
       const btnEl = b;
       const targetId = b.dataset.target || b.closest('[data-target]')?.dataset.target || v;
       const el = (targetId ? document.getElementById(targetId) : null) || b.parentElement?.querySelector('input') || b.closest('.pw-toggle-wrap, .login-field')?.querySelector('input');
@@ -15387,6 +15437,8 @@ document.addEventListener('submit', async e => {
   if (form.dataset.form === 'settings') data.bedPolicyConfirmed = !!data.bedPolicyConfirmed;
   if (form.dataset.form === 'user') {
     usersRolesTab = 'users';
+    userRoleFilter = data.role || 'All';
+    selectedRoleConfigId = data.role || selectedRoleConfigId;
     data.must_change_password = (data.must_change_password === 'true' || data.must_change_password === true);
     if ('active' in data) data.active = data.active === 'true' || data.active === true;
     else data.active = true;
@@ -15605,7 +15657,10 @@ document.addEventListener('submit', async e => {
   try {
     await transact(formAction, data, form.dataset.key);
     $('#dialog').close();
-    if (form.dataset.form === 'userDelete') toast('Staff account deleted successfully.');
+    if (form.dataset.form === 'user') {
+      toast(`Staff account @${data.username} (${data.name}) created successfully!`);
+    }
+    else if (form.dataset.form === 'userDelete') toast('Staff account deleted successfully.');
     else if (form.dataset.form === 'roleDelete') {
       selectedRoleConfigId = 'therapist';
       localRoleDraft = null;
@@ -15628,13 +15683,11 @@ document.addEventListener('submit', async e => {
         ptObj.data.assigned_therapist = data.staff;
         ptObj.data.primary_therapist = data.staff;
       }
-      render();
     }
     else if (form.dataset.form === 'book') {
       toast(data.purpose === 'Initial assessment' ? 'Initial assessment booked.' : 'Appointment booked successfully with conflict protection.');
       if (regSuccessPatient && data.patient === regSuccessPatient.id && data.purpose === 'Initial assessment') {
         successAssessmentBooked = true;
-        render();
       }
     }
     else if (form.dataset.form === 'admit') {
@@ -15652,6 +15705,7 @@ document.addEventListener('submit', async e => {
       toast(data.stage === 'Lost' ? 'Enquiry lead marked as Lost.' : `Enquiry moved to ${data.stage}.`);
     }
     else toast('Saved to database');
+    render();
   } catch (err) {
     const el = $('#error');
     if (el) el.textContent = err.message;
