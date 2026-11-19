@@ -148,14 +148,11 @@ class PatientInput(Input):
     insurance_validity: str = Field(default='', max_length=50)
     insurance_tpa: str = Field(default='', max_length=100)
     corporate_company: str = Field(default='', max_length=100)
-    registration_fee: float = 0.0
-    payment_mode: str = 'Cash'
-    payment_option: str = 'Paid now'
-    payment_reference: str = ''
     corporate_employee_id: str = Field(default='', max_length=100)
     registration_fee: float = 0.0
-    payment_option: Literal['Pay at billing', 'Paid now'] = 'Pay at billing'
-    payment_mode: str = Field(default='', max_length=50)
+    payment_option: Literal['Pay at billing', 'Paid now'] = 'Paid now'
+    payment_mode: str = Field(default='Cash', max_length=50)
+    payment_reference: str = Field(default='', max_length=100)
     # Preferred appointment
     preferred_date: date | None = None
     preferred_time: Literal['Morning', 'Afternoon', 'Evening', ''] = ''

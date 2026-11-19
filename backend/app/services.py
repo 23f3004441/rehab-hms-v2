@@ -266,15 +266,17 @@ def ensure_default_roles(db):
                 obj = existing_roles[r['id']]
                 perms = dict(obj.permissions or {})
                 changed = False
-                for mod_k, mod_v in r['permissions'].items():
-                    if mod_k not in perms:
-                        perms[mod_k] = dict(mod_v)
-                        changed = True
-                    else:
-                        for act_k, act_v in mod_v.items():
-                            if act_k not in perms[mod_k]:
-                                perms[mod_k][act_k] = act_v
-                                changed = True
+                r_perms = r.get('permissions')
+                if isinstance(r_perms, dict):
+                    for mod_k, mod_v in r_perms.items():
+                        if mod_k not in perms:
+                            perms[mod_k] = dict(mod_v) if isinstance(mod_v, dict) else mod_v
+                            changed = True
+                        elif isinstance(mod_v, dict) and isinstance(perms[mod_k], dict):
+                            for act_k, act_v in mod_v.items():
+                                if act_k not in perms[mod_k]:
+                                    perms[mod_k][act_k] = act_v
+                                    changed = True
                 if changed:
                     obj.permissions = perms
         db.flush()
@@ -423,18 +425,19 @@ def _validate_review_payload(db, pid, plan, x):
         require(tm.plan == plan.id, 'That measure belongs to a different care episode.', 409)
         require(tm.status == 'Active', f'{OM.measure_label(tm)} is retired; it cannot take new results.', 409)
         defn = OM.definition(tm.measure_id)
-        require(defn is not None and defn['version'] == tm.measure_version and defn['unit'] == tm.unit,
-                f'{OM.measure_label(tm)}: definition/version mismatch.', 409)
+        if defn is None or defn['version'] != tm.measure_version or defn['unit'] != tm.unit:
+            raise HTTPException(409, f'{OM.measure_label(tm)}: definition/version mismatch.')
         value = None
         if ob.status == 'Recorded':
-            require(ob.value is not None, f"{defn['short']}: enter a value, or choose why it was not assessed.", 422)
+            if ob.value is None:
+                raise HTTPException(422, f"{defn['short']}: enter a value, or choose why it was not assessed.")
             try:
                 value = OM.validate_value(defn, ob.value)
             except ValueError as e:
-                require(False, str(e), 422)
+                raise HTTPException(422, str(e))
         else:
-            require(ob.status not in OM.STATUSES_NEEDING_REASON or (ob.reason or '').strip(),
-                    f"{defn['short']}: give a reason for \"{ob.status}\".", 422)
+            if ob.status in OM.STATUSES_NEEDING_REASON and not (ob.reason or '').strip():
+                raise HTTPException(422, f"{defn['short']}: give a reason for \"{ob.status}\".")
         rows_out.append((tm, ob, value))
     plan_goals = OM.parse_goals(plan)
     for g in x.goal_reviews:
@@ -474,7 +477,8 @@ def apply_outcome_action(db, action, x, data, actor):
     if action == 'measureTrack':
         plan = _episode(db, pid, x.plan)
         defn = OM.definition(x.measure_id)
-        require(defn is not None, 'This measure is not in the supported catalogue.', 422)
+        if defn is None:
+            raise HTTPException(422, 'This measure is not in the supported catalogue.')
         cfg = {}
         for field, rule_key, options, label in (('body_region', 'region', OM.REGIONS, 'Body region'),
                                                  ('side', 'side', OM.SIDES, 'Side')):
@@ -524,8 +528,8 @@ def apply_outcome_action(db, action, x, data, actor):
                     'This care episode is linked to a different assessment.', 409)
             ad = ast.data or {}
             value = _assessment_value(defn, ad)
-            require(value is not None,
-                    f"The selected assessment has no {defn['short']} value that maps unambiguously to this measure.", 409)
+            if value is None:
+                raise HTTPException(409, f"The selected assessment has no {defn['short']} value that maps unambiguously to this measure.")
             recorded_on = str(ad.get('assessment_date') or ad.get('date') or ast.created_at.date().isoformat())[:10]
             code = ast.assessment_code or ad.get('assessment_code') or ast.id[:8]
             obs = MeasureObservation(
@@ -542,6 +546,8 @@ def apply_outcome_action(db, action, x, data, actor):
         tm = _tracked(db, pid, x.tracked_measure)
         require(tm.status == 'Active', 'Retired measures cannot be changed.', 409)
         defn = OM.definition(tm.measure_id)
+        if defn is None:
+            raise HTTPException(404, 'Measure definition not found in catalogue.')
         if x.is_primary is not None:
             if x.is_primary and not tm.is_primary:
                 require(_primary_count(db, tm.plan) < MAX_SUMMARY_MEASURES,
@@ -639,7 +645,7 @@ def apply_outcome_action(db, action, x, data, actor):
         was_signed = rd.get('review_status') == 'Signed'
         if was_signed:
             require(x.review_status == 'Signed', 'A signed review cannot return to draft.', 409)
-            require((x.amendment_reason or '').strip(), 'Give a reason for amending a signed review.', 422)
+            require(bool((x.amendment_reason or '').strip()), 'Give a reason for amending a signed review.', 422)
             require(x.review_date.isoformat() == rd.get('review_date'), 'The date of a signed review cannot change.', 409)
         rows_in = _validate_review_payload(db, pid, plan, x)
         review_date = x.review_date.isoformat()
@@ -807,7 +813,8 @@ def apply_messaging_action(db, action, x, data, actor):
     cc = WA.config()['country_code']
     if action == 'messagingPermission':
         rec = WA.recipients(patient, cc).get(x.recipient_type)
-        require(rec is not None, 'No caregiver contact is recorded for this patient.', 409)
+        if rec is None:
+            raise HTTPException(409, 'No caregiver contact is recorded for this patient.')
         require(bool(rec['phone']), 'A valid mobile number is required before recording messaging permission.', 422)
         perm = MessagingPermission(clinic=WA.CLINIC_ID, patient=pid, recipient_type=x.recipient_type, recipient_name=rec['name'],
                                    relationship=rec['relationship'], phone=rec['phone'], status=x.status, source=x.source,
@@ -1054,14 +1061,15 @@ def apply_pharmacy_action(db, action: str, x, data: dict, actor: User):
             pay_status = 'Due'
 
         today_compact = today_str.replace('-', '')
-        bill_rand = str(uuid.uuid4().hex[:6]).upper()
+        bill_rand = uuid.uuid4().hex[:6].upper()
         bill_no = f"RXB-{today_compact}-{bill_rand}"
 
         serialized_items = []
         for v in validated_items:
             m = v['med_obj']
-            m.quantity -= v['quantity']
-            m.updated_at = now_dt
+            if isinstance(m, PharmacyMedicine):
+                m.quantity -= v['quantity']
+                m.updated_at = now_dt
             serialized_items.append({
                 'medicine_id': v['medicine_id'],
                 'medicine_name': v['medicine_name'],
@@ -1322,8 +1330,8 @@ def apply(db, action: str, x, actor: User):
             inv_code = f"INV-{inv_count + 1:04d}"
             paid_amt = reg_fee if pay_opt == 'Paid now' else 0.0
             inv_status = 'Paid' if paid_amt >= reg_fee else 'Unpaid'
-            reg_fee_paise = int(round(reg_fee * 100))
-            paid_amt_paise = int(round(paid_amt * 100))
+            reg_fee_paise = round(reg_fee * 100)
+            paid_amt_paise = round(paid_amt * 100)
             inv_items = [{
                 'source': 'registration_fee',
                 'description': 'Patient Registration Fee',
@@ -2202,7 +2210,7 @@ def apply(db, action: str, x, actor: User):
         raw_end = getattr(x, 'end', None) or getattr(x, 'date', None) or data.get('end') or data.get('date')
         if raw_end:
             try:
-                end_d = date.fromisoformat(str(raw_end)) if isinstance(raw_end, str) else raw_end
+                end_d = date.fromisoformat(raw_end) if isinstance(raw_end, str) else raw_end
             except Exception:
                 end_d = date.today()
         else:
@@ -2227,7 +2235,7 @@ def apply(db, action: str, x, actor: User):
             b_obj = db.get(Bed, a.bed)
             if b_obj:
                 b_obj.status = 'Cleaning'
-            charge(db, pid, days * (a.data.get('rate') or 250000), f'Inpatient stay charges • {days} day(s)', 'admission:' + a.id, actor, end_d.isoformat())
+            charge(db, pid, days * int(a.data.get('rate') or 250000), f'Inpatient stay charges • {days} day(s)', 'admission:' + a.id, actor, end_d.isoformat())
 
         # 3. Create clinical discharge summary record
         entity = Discharge(
@@ -2842,7 +2850,7 @@ def state(db, actor: User, active_only: bool = False, recent_days: int | None = 
                 elif key == 'nursingTasks':
                     raw_objs = [o for o in raw_objs if o.ward in nurse_wards]
                 elif key == 'nursingObservations':
-                    raw_objs = [o for o in raw_objs if o.patient in scoped_patient_ids]
+                    raw_objs = [o for o in raw_objs if scoped_patient_ids is None or o.patient in scoped_patient_ids]
             output[key] = [serialize(o) for o in raw_objs]
             continue
 
@@ -2853,7 +2861,7 @@ def state(db, actor: User, active_only: bool = False, recent_days: int | None = 
                 continue
             raw_objs = rows(db, cls)
             if actor.role == 'therapist':
-                raw_objs = [o for o in raw_objs if o.staff == actor.id or (scoped_patient_ids and o.patient in scoped_patient_ids)]
+                raw_objs = [o for o in raw_objs if o.staff == actor.id or (scoped_patient_ids is not None and o.patient in scoped_patient_ids)]
             output[key] = [serialize(o) for o in raw_objs]
             continue
 

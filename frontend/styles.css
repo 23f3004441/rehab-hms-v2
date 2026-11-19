@@ -6248,6 +6248,7 @@ button.danger-solid:hover {
   font-weight: 500;
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   line-height: 1.35;
@@ -6474,23 +6475,6 @@ button.dir-link-schedule:hover,
   background: #F1F5F9 !important;
   border-color: #CBD5E1 !important;
   color: #111B2E !important;
-}
-  border: 1px solid transparent;
-  border-radius: 6px;
-  width: 30px;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #758395;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.dir-kebab-btn:hover {
-  background: #F1F5F9;
-  border-color: #E2E8E7;
-  color: #111B2E;
 }
 
 .dir-kebab-menu {
@@ -7448,6 +7432,7 @@ aside :focus-visible {
 .po-clamp {
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -8007,6 +7992,7 @@ aside {
 .po-clamp {
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
