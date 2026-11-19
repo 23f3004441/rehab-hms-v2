@@ -10308,7 +10308,7 @@ input[type="search"]:not([id*="search" i]):not([class*="search"]),
 input[type="date"],
 input[type="time"],
 input[type="email"],
-input[type="tel"],
+input[type="tel"]:not(#reg-phone):not(.phone-prefix-input),
 input[type="password"]:not(.login-field input):not(#login-password-inp),
 select,
 textarea,
@@ -10331,7 +10331,7 @@ input[type="search"],
 input[type="date"],
 input[type="time"],
 input[type="email"],
-input[type="tel"],
+input[type="tel"]:not(#reg-phone):not(.phone-prefix-input),
 input[type="password"]:not(.login-field input):not(#login-password-inp),
 select {
   height: 38px !important;
@@ -10346,6 +10346,29 @@ input.input-currency {
   font-size: 15px !important;
   font-weight: 700 !important;
   box-sizing: border-box !important;
+}
+
+#reg-phone,
+input#reg-phone,
+.phone-prefix-input,
+input.phone-prefix-input {
+  padding-left: 48px !important;
+  padding-right: 12px !important;
+  box-sizing: border-box !important;
+}
+
+.phone-prefix {
+  position: absolute !important;
+  left: 12px !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: #64748B !important;
+  pointer-events: none !important;
+  z-index: 2 !important;
+  line-height: 1 !important;
+  user-select: none !important;
 }
 
 textarea {

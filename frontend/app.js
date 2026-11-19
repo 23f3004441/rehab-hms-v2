@@ -5828,8 +5828,8 @@ function viewNewRegistration() {
                 <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Primary Mobile *</label>
                   <div style="position:relative;display:flex;align-items:center;">
-                    <span style="position:absolute;left:10px;font-size:13px;color:#64748b;font-weight:600;">+91</span>
-                    <input type="tel" id="reg-phone" name="phone" value="${esc(d.phone)}" maxlength="10" placeholder="" required style="width:100%;padding:9px 12px 9px 42px;border-radius:6px;border:1px solid ${/^[6-9]\d{9}$/.test((d.phone||'').replace(/\D/g,'')) ? '#10b981' : '#cbd5e1'};">
+                    <span class="phone-prefix" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);font-size:13px;color:#64748b;font-weight:600;pointer-events:none;z-index:2;user-select:none;line-height:1;">+91</span>
+                    <input type="tel" id="reg-phone" name="phone" class="phone-prefix-input" value="${esc(d.phone)}" maxlength="10" placeholder="" required style="width:100%;padding:8px 12px 8px 48px !important;border-radius:4px;border:1px solid ${/^[6-9]\d{9}$/.test((d.phone||'').replace(/\D/g,'')) ? '#10b981' : '#cbd5e1'};">
                   </div>
                   ${d.phone && !/^[6-9]\d{9}$/.test(d.phone.replace(/\D/g,'')) ? '<span style="font-size:11.5px;color:#ef4444;">Must be 10 digits starting with 6-9</span>' : ''}
                 </div>
