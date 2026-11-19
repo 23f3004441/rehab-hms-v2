@@ -20,11 +20,7 @@ from .diagnostics_services import (
 
 log = logging.getLogger("hospai.services")
 
-def today() -> str:
-    return datetime.now(ZoneInfo('Asia/Kolkata')).date().isoformat()
-
-def now() -> datetime:
-    return datetime.now(ZoneInfo('Asia/Kolkata'))
+from .core.timezones import today_str as today, now_tz as now
 
 def require(ok: bool, message: str, status: int = 409):
     if not ok:
@@ -2746,7 +2742,7 @@ def serialize(obj):
         result[key] = value.isoformat() if isinstance(value, datetime) else value
     return result
 
-def state(db, actor: User):
+def state(db, actor: User, active_only: bool = False, recent_days: int | None = None):
     setting = db.get(Settings, 1)
 
     ensure_default_roles(db)

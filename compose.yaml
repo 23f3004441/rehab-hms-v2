@@ -5,6 +5,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5435:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -16,7 +18,7 @@ services:
   api:
     build: .
     environment:
-      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql+psycopg://restore:7f151e640b9b2c2b790e233fbd5c3505@db:5432/restore}
       APP_ENV: ${APP_ENV:-development}
     ports:
       - "127.0.0.1:8000:8000"

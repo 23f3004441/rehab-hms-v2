@@ -12,6 +12,9 @@ from .routes.document_ai import router as document_ai_router
 from .routes.patient_qr import router as patient_qr_router
 from .routes.outcomes import router as outcomes_router
 from .routes.whatsapp import router as whatsapp_router
+from .routes.storage import router as storage_router
+from .routes.paginated import router as paginated_router
+from .routes.backup import router as backup_router
 
 api_router = APIRouter(prefix="/api")
 api_router.include_router(health_router)
@@ -23,4 +26,7 @@ api_router.include_router(document_ai_router)
 api_router.include_router(patient_qr_router)
 api_router.include_router(outcomes_router)
 api_router.include_router(whatsapp_router)
+api_router.include_router(storage_router)
+api_router.include_router(paginated_router)
+api_router.include_router(backup_router)
 

@@ -35,9 +35,19 @@ def create_app(engine=None):
             from .messaging import Dispatcher
             dispatcher = Dispatcher(sessions)
             dispatcher.start()
+
+        # Automated daily point-in-time disaster recovery backup scheduler
+        backup_scheduler = None
+        if not settings.is_test and os.getenv('AUTOMATED_BACKUPS_ENABLED', 'true').lower() != 'false':
+            from .core.backup import BackupScheduler
+            backup_scheduler = BackupScheduler()
+            backup_scheduler.start()
+
         yield
         if dispatcher:
             dispatcher.stop()
+        if backup_scheduler:
+            backup_scheduler.stop()
 
     app = FastAPI(
         title=settings.PROJECT_NAME,
@@ -49,7 +59,20 @@ def create_app(engine=None):
     )
 
     app.state.engine = engine
+    sessions = sessions
     app.state.sessions = sessions
+
+    # -------------------------------------------------------------------------
+    # Reverse Proxy & Proxy Headers Middleware (Nginx / Caddy / Cloudflare / ALB)
+    # Unpacks X-Forwarded-Proto, X-Forwarded-For, and X-Forwarded-Host accurately
+    # -------------------------------------------------------------------------
+    try:
+        from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+        trusted_hosts = os.getenv("FORWARDED_ALLOW_IPS", "*").split(",")
+        trusted_hosts = [h.strip() for h in trusted_hosts if h.strip()]
+        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_hosts)
+    except Exception:
+        pass
 
     # -------------------------------------------------------------------------
     # Security Headers Middleware
@@ -65,6 +88,11 @@ def create_app(engine=None):
             "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
             "base-uri 'self'; form-action 'self'"
         )
+
+        is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+        if is_https or settings.is_production:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
+
         if request.url.path.startswith("/api") or request.url.path.startswith("/assets") or request.url.path.endswith((".js", ".css", ".html")) or request.url.path == "/":
             response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate, max-age=0"
             response.headers["Pragma"] = "no-cache"

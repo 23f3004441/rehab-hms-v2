@@ -2,6 +2,7 @@
 Authentication API Routes
 HttpOnly cookie sessions with CSRF tokens and database-backed login throttling.
 """
+import os
 from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import func, select
@@ -50,13 +51,14 @@ def login_cookie(body: LoginInput, request: Request, response: Response, db: Ses
     if invalid:
         raise HTTPException(401, "Invalid username or password.")
 
-    secure_cookie = settings.is_production
+    is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+    secure_cookie = settings.is_production or is_https or os.getenv("FORCE_SECURE_COOKIE", "false").lower() == "true"
     response.set_cookie(
         "restore_session",
         token,
         httponly=True,
         secure=secure_cookie,
-        samesite="strict",
+        samesite="lax",
         max_age=28800,
         path="/"
     )

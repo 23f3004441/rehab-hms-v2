@@ -2,6 +2,7 @@
 Database Connection & Auto-Initialization Layer
 Manages SQLAlchemy engine, session maker, and startup database seeding.
 """
+import os
 from datetime import date, timedelta
 from sqlalchemy import create_engine, event, text, select
 from sqlalchemy.orm import sessionmaker
@@ -10,30 +11,54 @@ from ..models import Base, Settings as CentreSettings, Bed, User, InventoryItem,
 from .security import hasher
 
 def make_engine(url: str | None = None):
-    """Creates and configures the SQLAlchemy engine."""
+    """Creates and configures the SQLAlchemy engine with high-concurrency pooling & WAL mode."""
     db_url = url or settings.DATABASE_URL
     if not db_url:
-        if settings.is_production:
+        if settings.is_production and not os.getenv("ALLOW_SQLITE_IN_PROD", "false").lower() == "true":
             raise RuntimeError("DATABASE_URL must be set in production mode.")
         db_url = "sqlite:///./restore.db"
-        
-    if not db_url.startswith("postgresql") and settings.is_production:
-        raise RuntimeError("Production requires PostgreSQL database.")
-        
+
+    # Normalize Heroku / Railway postgres:// to postgresql://
+    if db_url.startswith("postgres://"):
+        db_url = db_url.replace("postgres://", "postgresql://", 1)
+
+    if not db_url.startswith("postgresql") and settings.is_production and not os.getenv("ALLOW_SQLITE_IN_PROD", "false").lower() == "true":
+        raise RuntimeError("Production requires PostgreSQL database (set ALLOW_SQLITE_IN_PROD=true to bypass).")
+
     is_sqlite = db_url.startswith("sqlite")
-    engine = create_engine(
-        db_url,
-        pool_pre_ping=True,
-        connect_args={"check_same_thread": False} if is_sqlite else {}
-    )
     
     if is_sqlite:
+        engine = create_engine(
+            db_url,
+            pool_pre_ping=True,
+            connect_args={"check_same_thread": False, "timeout": 30.0}
+        )
+
         @event.listens_for(engine, "connect")
-        def enable_sqlite_foreign_keys(conn, _):
+        def configure_sqlite_pragmas(conn, _):
+            """Optimizes SQLite for high concurrency (WAL mode, non-blocking reads)."""
             cursor = conn.cursor()
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.execute("PRAGMA busy_timeout=30000")
             cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA temp_store=MEMORY")
+            cursor.execute("PRAGMA mmap_size=268435456")
             cursor.close()
-            
+    else:
+        from sqlalchemy.pool import QueuePool
+        pool_size = int(os.getenv("DB_POOL_SIZE", "20"))
+        max_overflow = int(os.getenv("DB_MAX_OVERFLOW", "10"))
+        engine = create_engine(
+            db_url,
+            poolclass=QueuePool,
+            pool_size=pool_size,
+            max_overflow=max_overflow,
+            pool_timeout=30,
+            pool_recycle=1800,
+            pool_pre_ping=True
+        )
+
     return engine
 
 def factory(engine):

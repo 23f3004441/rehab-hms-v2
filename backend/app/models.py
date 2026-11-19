@@ -9,8 +9,7 @@ def uid():
     return str(uuid4())
 
 
-def now():
-    return datetime.now(timezone.utc)
+from .core.timezones import now_tz as now
 
 
 class Base(DeclarativeBase):
