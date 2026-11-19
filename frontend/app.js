@@ -11379,6 +11379,11 @@ document.addEventListener('click', async e => {
       render();
       return;
     }
+    else if (a === 'todays-sessions-set-date') {
+      todaysSessionsDate = v || 'today';
+      render();
+      return;
+    }
     else if (a === 'open-global-search' || a === 'header-search') {
       openGlobalSearch();
       return;
@@ -16772,7 +16777,7 @@ function renderSmartTodaysRoster() {
           <h3 style="margin:0 0 6px;color:#0f172a;font-size:16px;">No sessions found for this view</h3>
           <p style="margin:0 0 16px;color:#64748b;font-size:13px;">There are no therapy appointments matching ${todaysSessionsDate === 'today' ? "today's schedule" : "the selected date/filter"}.</p>
           <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
-            <button type="button" class="primary" data-action="nav" data-value="Scheduling" style="font-size:12.5px;padding:7px 16px;">
+            <button type="button" class="primary" data-action="book" style="font-size:12.5px;padding:7px 16px;">
               + Schedule New Appointment
             </button>
             <button type="button" class="light" data-action="todays-sessions-set-date" data-value="all" style="font-size:12.5px;padding:7px 16px;">
@@ -18930,7 +18935,10 @@ function poEpisodeContext({ p, plans, plan, sm }) {
       </div>
       <div class="po-field po-episode-field">
         <div class="po-field-header">
-          <label for="po-plan-select">Care episode</label>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <label for="po-plan-select">Care episode</label>
+            ${plan ? `<span class="badge ${statusClass}" style="font-size:11px;padding:2px 8px;font-weight:600;">${esc(plan.status || '—')}</span>` : ''}
+          </div>
           ${plans.length > 1 ? `<span class="po-episode-count-pill">${plans.length} episodes on file</span>` : ''}
         </div>
         <div class="po-episode-select-wrap">
@@ -18938,7 +18946,6 @@ function poEpisodeContext({ p, plans, plan, sm }) {
         </div>
         ${poAutoNote ? `<span class="po-field-hint po-auto-note" role="status">${esc(poAutoNote)}</span>` : ''}
       </div>
-      ${plan ? `<span class="badge po-status-badge ${statusClass}">${esc(plan.status || '—')}</span>` : ''}
     </div>`;
   if (!plan || !sm) return `<section class="card po-context" aria-label="Patient and care episode">${row1}</section>`;
   const complaint = p.concern || p.data?.concern || ast?.chief_complaint || ast?.data?.chief_complaint || '';
@@ -18947,7 +18954,7 @@ function poEpisodeContext({ p, plans, plan, sm }) {
   return `
     <section class="card po-context" aria-label="Patient and care episode">
       ${row1}
-      <dl class="po-strip">
+      <dl class="po-strip" style="${sm.confirmed_by && sm.confirmed_by.length ? '' : 'grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) !important;'}">
         <div class="po-strip-item po-strip-wide"><dt>Chief complaint</dt><dd>${complaint ? `<span class="po-clamp" id="po-complaint">${esc(complaint)}</span>${complaint.length > 90 ? ` <button type="button" class="small text po-inline-link" data-action="po-toggle-clamp" data-value="po-complaint" aria-controls="po-complaint" aria-expanded="false">View details</button>` : ''}` : '<span class="po-missing">Not recorded</span>'}</dd></div>
         <div class="po-strip-item"><dt>Last review</dt><dd>${lr ? `${poFmtDate(lr.date)}${lr.by ? ' · ' + esc(lr.by) : ''}${lr.status === 'Draft' ? ' (draft)' : ''}` : 'None yet'}</dd></div>
         <div class="po-strip-item"><dt>Sessions</dt><dd title="From therapy-session records; attendance is not a measure of recovery.">${att.completed}${att.planned ? ` / ${att.planned}` : ' completed'}</dd></div>

@@ -7394,9 +7394,9 @@ aside :focus-visible {
 
 .po-context-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-  gap: 12px 16px;
-  align-items: end;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px 20px;
+  align-items: start;
 }
 
 .po-field {
@@ -7465,39 +7465,44 @@ aside :focus-visible {
   color: var(--text-primary);
 }
 
-/* ProgressTabs: 40px, underline drawn inside the box (no negative margins → no overflow) */
+/* ProgressTabs: rectangular tabs with active color matching global tab design */
 .po-tabs {
   display: flex;
-  gap: 2px;
-  box-shadow: inset 0 -1px 0 var(--border);
+  gap: 8px;
+  align-items: center;
+  margin: 18px 0 16px 0;
+  padding-bottom: 2px;
   overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: thin;
+  border-bottom: 1px solid #CBD5E1;
 }
 
 .po-tab {
   flex: none;
-  height: 40px;
-  padding: 0 14px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  white-space: nowrap;
+  min-height: 34px;
+  padding: 6px 14px;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1 !important;
+  border-radius: 4px !important;
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  line-height: 1.2;
 }
 
 .po-tab:hover {
-  background: transparent;
-  color: var(--text-primary);
+  background: #F8FAFC;
+  color: #0F172A;
+  border-color: #94A3B8 !important;
 }
 
 .po-tab.is-active {
-  color: var(--primary);
-  border-bottom-color: var(--primary);
+  background: #12877F !important;
+  border-color: #12877F !important;
+  color: #FFFFFF !important;
   font-weight: 600;
+  box-shadow: 0 1px 3px rgba(18, 135, 127, 0.25);
 }
 
 .po-tab:focus-visible {
@@ -8063,19 +8068,20 @@ aside {
 .po-stat {
   min-width: 0;
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  align-items: center;
+  gap: 14px;
   background: #fff;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 14px 16px;
+  border: 1px solid #CBD5E1 !important;
+  border-radius: 4px !important;
+  padding: 14px 18px;
+  box-sizing: border-box;
 }
 
 .po-stat-icon {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   flex: none;
-  border-radius: 8px;
+  border-radius: 4px !important;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -8271,8 +8277,23 @@ aside {
 .po-field-header {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 4px;
+  align-items: center;
+  min-height: 24px;
+  margin-bottom: 6px;
+}
+
+.po-episode-select-wrap select,
+#po-plan-select {
+  height: 38px !important;
+  width: 100% !important;
+  border-radius: 4px !important;
+  border: 1px solid #CBD5E1 !important;
+  padding: 6px 12px !important;
+  font-size: 13.5px !important;
+  color: #0F172A !important;
+  background: #FFFFFF !important;
+  box-sizing: border-box !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
 }
 
 .po-field-header label {
