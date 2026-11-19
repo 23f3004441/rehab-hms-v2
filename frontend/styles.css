@@ -6133,27 +6133,12 @@ button.danger-solid:hover {
 /* Patient Column */
 .dir-table th:first-child,
 .dir-table td:first-child {
-  min-width: 270px !important;
+  min-width: 220px !important;
 }
 
 .dir-pt-cell {
   display: flex;
   align-items: center;
-  gap: 12px;
-}
-
-.dir-avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: #EAF4EC;
-  color: #11736E;
-  font-weight: 600;
-  font-size: 13px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
 }
 
 .dir-pt-info {
@@ -6185,17 +6170,10 @@ button.danger-solid:hover {
   text-decoration: underline;
 }
 
-.dir-pt-demographics {
-  font-size: 12px;
-  font-weight: 500;
-  color: #64748B;
-  white-space: nowrap;
-}
-
 .dir-pt-secondary-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: nowrap;
   margin-top: 2px;
 }
@@ -6203,10 +6181,10 @@ button.danger-solid:hover {
 .dir-id-badge {
   display: inline-flex;
   align-items: center;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  color: #475569;
+  color: #334155;
   background: #F1F5F9;
   border: 1px solid #CBD5E1;
   border-radius: 4px;
@@ -6216,35 +6194,10 @@ button.danger-solid:hover {
   letter-spacing: 0.2px;
 }
 
-.dir-aadhaar-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  color: #0F766E;
-  background: #F0FDFA;
-  border: 1px solid #CCFBF1;
-  border-radius: 4px;
-  padding: 1px 7px;
-  line-height: 1.4;
-  white-space: nowrap;
-  letter-spacing: 0.3px;
-}
-
-.dir-aadhaar-svg {
-  display: block;
-  flex-shrink: 0;
-  color: #0D9488;
-}
-
-.dir-pt-sub {
+.dir-pt-demographics {
   font-size: 12px;
-  color: #758395;
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  font-weight: 500;
+  color: #64748B;
   white-space: nowrap;
 }
 
