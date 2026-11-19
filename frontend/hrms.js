@@ -344,12 +344,9 @@
               ${list.length > 0 ? list.map(e => `
                 <tr>
                   <td>
-                    <div style="display:flex;align-items:center;gap:10px;">
-                      <div class="dir-avatar" style="width:34px;height:34px;font-size:12px;background:#e6f4f2;color:#168f88;font-weight:700;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">${esc(initials(e.name))}</div>
-                      <div>
-                        <a href="#" style="font-weight:700;font-size:13px;color:var(--text-primary);text-decoration:none;display:block;" data-action="hrms-modal-view-emp" data-value="${esc(e.id)}">${esc(e.name)}</a>
-                        <div style="font-family:monospace;font-size:11px;color:var(--text-secondary);margin-top:2px;">${esc(e.emp_code)}</div>
-                      </div>
+                    <div style="display:flex;flex-direction:column;gap:2px;">
+                      <a href="#" style="font-weight:700;font-size:13px;color:var(--text-primary);text-decoration:none;display:block;" data-action="hrms-modal-view-emp" data-value="${esc(e.id)}">${esc(e.name)}</a>
+                      <div style="font-family:monospace;font-size:11px;color:var(--text-secondary);">${esc(e.emp_code)}</div>
                     </div>
                   </td>
                   <td style="font-size:12.5px;font-weight:600;color:#334155;">${esc(e.designation || '—')}</td>
@@ -490,12 +487,9 @@
               <div style="display:flex;flex-direction:column;gap:8px;">
                 ${members.map(m => `
                   <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;" data-action="hrms-view-emp" data-value="${m.id}">
-                    <div style="display:flex;align-items:center;gap:10px;">
-                      <div class="dir-avatar" style="width:32px;height:32px;font-size:12px;">${esc(initials(m.name))}</div>
-                      <div>
-                        <div style="font-weight:600;font-size:13px;color:var(--text-primary);">${esc(m.name)}</div>
-                        <div style="font-size:11.5px;color:var(--text-secondary);">${esc(m.emp_code)} · ${esc(empTab === 'dept' ? m.designation : m.department)}</div>
-                      </div>
+                    <div>
+                      <div style="font-weight:600;font-size:13px;color:var(--text-primary);">${esc(m.name)}</div>
+                      <div style="font-size:11.5px;color:var(--text-secondary);">${esc(m.emp_code)} · ${esc(empTab === 'dept' ? m.designation : m.department)}</div>
                     </div>
                     <span class="hrms-badge ${statusClass(m.status)}">${esc(m.status)}</span>
                   </div>
@@ -601,12 +595,9 @@
                   <tr>
                     <td style="font-family:monospace;font-weight:600;color:var(--text-secondary);">${esc(e.emp_code)}</td>
                     <td>
-                      <div class="dir-pt-cell">
-                        <div class="dir-avatar">${esc(initials(e.name))}</div>
-                        <div class="dir-pt-info">
-                          <a href="#" class="dir-pt-name" data-action="hrms-view-emp" data-value="${e.id}">${esc(e.name)}</a>
-                          <div class="dir-pt-sub">${esc(e.employment_type || 'Full-time')}${e.phone ? ' · ' + esc(e.phone) : ''}</div>
-                        </div>
+                      <div class="dir-pt-info" style="display:flex;flex-direction:column;gap:2px;">
+                        <a href="#" class="dir-pt-name" data-action="hrms-view-emp" data-value="${e.id}" style="font-weight:700;font-size:13.5px;color:#0f172a;text-decoration:none;display:block;">${esc(e.name)}</a>
+                        <div class="dir-pt-sub" style="font-size:12px;color:#64748b;">${esc(e.employment_type || 'Full-time')}${e.phone ? ' · ' + esc(e.phone) : ''}</div>
                       </div>
                     </td>
                     <td>${esc(e.designation || '—')}</td>
@@ -718,9 +709,9 @@
                     <tr>
                       <td style="font-family:monospace;color:var(--text-secondary);">${esc(e.emp_code)}</td>
                       <td>
-                        <div class="dir-pt-cell">
-                          <div class="dir-avatar">${esc(initials(e.name))}</div>
-                          <div><b style="font-size:13.5px;">${esc(e.name)}</b><div style="font-size:11.5px;color:var(--text-secondary);">${esc(e.designation)}</div></div>
+                        <div style="display:flex;flex-direction:column;gap:2px;">
+                          <b style="font-size:13.5px;color:#0f172a;">${esc(e.name)}</b>
+                          <div style="font-size:12px;color:#64748b;">${esc(e.designation)}</div>
                         </div>
                       </td>
                       <td>${esc(e.department)}</td>
@@ -1076,9 +1067,9 @@
                   ${filteredEmps.map(e => `
                     <tr>
                       <td>
-                        <div class="dir-pt-cell">
-                          <div class="dir-avatar" style="width:32px;height:32px;font-size:12px;">${esc(initials(e.name))}</div>
-                          <div><b style="font-size:13px;">${esc(e.name)}</b><div style="font-size:11px;color:var(--text-secondary);">${esc(e.designation)}</div></div>
+                        <div style="display:flex;flex-direction:column;gap:2px;">
+                          <b style="font-size:13px;color:#0f172a;">${esc(e.name)}</b>
+                          <div style="font-size:11px;color:var(--text-secondary);">${esc(e.designation)}</div>
                         </div>
                       </td>
                       ${weekDates.map(d => {
