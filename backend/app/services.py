@@ -1855,6 +1855,20 @@ def apply(db, action: str, x, actor: User):
         appt_dict = {k: v for k, v in data.items() if k in {'patient', 'plan', 'therapist', 'date', 'duration', 'room', 'purpose'}}
         entity = Appointment(**appt_dict, time=t_val.strftime('%H:%M'), status='Scheduled')
 
+        # Auto-assign clinician to patient care team if patient has no active assignment
+        has_asg = db.scalar(select(PatientAssignment).where(
+            PatientAssignment.patient == pid,
+            or_(PatientAssignment.end_date == None, PatientAssignment.end_date >= data['date'])
+        ))
+        if not has_asg:
+            db.add(PatientAssignment(
+                patient=pid,
+                staff=x.therapist,
+                role=therapist.role,
+                start_date=data['date'],
+                assigned_by=actor.id
+            ))
+
     elif action in {'status', 'complete'}:
         a = db.get(Appointment, x.appointment)
         require(a is not None, 'Appointment not found.')
@@ -2548,10 +2562,10 @@ def apply(db, action: str, x, actor: User):
         staff = db.get(User, x.staff)
         require(staff and staff.active and staff.role in {'therapist', 'clinical_lead'}, 'Select an active therapist or clinical lead.')
         # "Assign / change": the new person REPLACES whoever currently holds this role for the patient.
-        start = data['start_date']
+        start = data.get('start_date') or today()
         day_before = (date.fromisoformat(start) - timedelta(days=1)).isoformat()
         current = list(db.scalars(select(PatientAssignment).where(
-            PatientAssignment.patient == x.patient, PatientAssignment.role == x.role,
+            PatientAssignment.patient == x.patient,
             or_(PatientAssignment.end_date == None, PatientAssignment.end_date >= start))))
         already = next((a for a in current if a.staff == x.staff), None)
         if x.reassign_upcoming:
@@ -2577,11 +2591,22 @@ def apply(db, action: str, x, actor: User):
             entity = PatientAssignment(
                 patient=x.patient,
                 staff=x.staff,
-                role=x.role,
+                role=staff.role,
                 start_date=start,
                 end_date=data.get('end_date'),
                 assigned_by=actor.id
             )
+            db.add(entity)
+
+        # Directly store assigned & primary therapist on the patient record
+        patient_obj = db.get(Patient, x.patient)
+        if patient_obj:
+            p_data = dict(patient_obj.data or {})
+            p_data['assigned_therapist'] = x.staff
+            p_data['primary_therapist'] = x.staff
+            patient_obj.data = p_data
+            from sqlalchemy.orm.attributes import flag_modified
+            flag_modified(patient_obj, 'data')
 
     elif action == 'unassignPatient':
         assign = db.get(PatientAssignment, x.assignment_id)
@@ -2827,7 +2852,7 @@ def state(db, actor: User):
 
         # D. Assignments
         if key == 'patientAssignments':
-            if actor.role not in {'admin', 'clinical_lead', 'therapist'}:
+            if actor.role not in {'super_admin', 'SUPER_ADMIN', 'admin', 'clinical_lead', 'reception', 'therapist'}:
                 output[key] = []
                 continue
             raw_objs = rows(db, cls)

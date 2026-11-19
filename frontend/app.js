@@ -5945,9 +5945,9 @@ function viewNewRegistration() {
               <div style="margin-bottom:18px;">
                 <label style="font-size:13px;font-weight:600;display:block;margin-bottom:6px;">Consultation / Registration Fee (₹)</label>
                 <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
-                  <div style="position:relative;width:200px;">
-                    <span style="position:absolute;left:12px;top:50%;transform:translateY(-50%);font-weight:700;color:#64748b;font-size:14px;">₹</span>
-                    <input type="number" id="reg-fee" name="registration_fee" value="${d.registration_fee !== undefined && d.registration_fee !== null ? d.registration_fee : '500'}" min="0" step="50" placeholder="0" style="width:100%;padding:9px 12px 9px 28px;border-radius:6px;border:1px solid #cbd5e1;font-size:15px;font-weight:700;color:#0f172a;">
+                  <div class="input-currency-wrap" style="position:relative;width:200px;display:inline-flex;align-items:center;">
+                    <span class="currency-prefix" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);font-weight:700;color:#64748b;font-size:15px;pointer-events:none;z-index:2;line-height:1;">₹</span>
+                    <input type="number" id="reg-fee" class="input-currency" name="registration_fee" value="${d.registration_fee !== undefined && d.registration_fee !== null ? d.registration_fee : '500'}" min="0" step="50" placeholder="0" style="width:100% !important;padding-left:32px !important;padding-right:12px !important;border-radius:4px;border:1px solid #cbd5e1;font-size:15px !important;font-weight:700 !important;color:#0f172a;">
                   </div>
                   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                     <span style="font-size:12px;color:#64748b;font-weight:600;">Quick Presets:</span>
@@ -6263,11 +6263,13 @@ function viewPatientProfile() {
   const totalSessions = activePlan?.total_sessions || 10;
   const sessionPct = Math.min(100, Math.round((sessionsDone / Math.max(1, totalSessions)) * 100));
 
-  // Next Appointment
-  const upcoming = (s?.appointments || [])
-    .filter(a => a.patient === p.id && a.date >= C.today() && !['Cancelled', 'Completed', 'No-show'].includes(a.status))
+  // Next Appointment & Active/Pending Sessions
+  const ptAppts = (s?.appointments || []).filter(a => a.patient === p.id && !['Cancelled', 'No-show'].includes(a.status));
+  const upcoming = ptAppts
+    .filter(a => a.date >= C.today() && a.status !== 'Completed')
     .sort((a, b) => (a.date + ' ' + a.time).localeCompare(b.date + ' ' + b.time));
   const nextAppt = upcoming[0] || null;
+  const pendingOverdueAppt = !nextAppt ? ptAppts.filter(a => a.status === 'Scheduled').sort((a, b) => (b.date + ' ' + b.time).localeCompare(a.date + ' ' + a.time))[0] : null;
 
   // Financial Snapshot
   const fin = getPatientFinancials(p.id);
@@ -6370,6 +6372,14 @@ function viewPatientProfile() {
 // Sub-tab 1: Overview
 function renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone, totalSessions, sessionPct, nextAppt, charges, payments, balance, docs, fin) {
   fin = fin || getPatientFinancials(p.id);
+  // Real-time patient appointments
+  const ptAppts = (s?.appointments || []).filter(a => a.patient === p.id && !['Cancelled', 'No-show'].includes(a.status));
+  const upcoming = ptAppts
+    .filter(a => a.date >= C.today() && a.status !== 'Completed')
+    .sort((a, b) => (a.date + ' ' + a.time).localeCompare(b.date + ' ' + b.time));
+  nextAppt = upcoming[0] || null;
+  const pendingOverdueAppt = !nextAppt ? ptAppts.filter(a => a.status === 'Scheduled').sort((a, b) => (b.date + ' ' + b.time).localeCompare(a.date + ' ' + a.time))[0] : null;
+
   // Only Admin and Accounts can see charges/payments; for other roles the amounts below would be a misleading ₹0.
   const canSeeBilling = (s?.financeAccess !== undefined) ? !!s.financeAccess : ['admin', 'accounts'].includes(user?.role);
   const relPhone = pData.emergency_phone || pData.caregiver_phone || p.phone || '';
@@ -6415,23 +6425,70 @@ function renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone,
           </div>
 
           <!-- Box 3: Assigned Therapist & Next Appointment -->
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
-            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;">
-              <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;">
-                👨‍⚕️ Assigned Therapist
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+            <!-- Box 3A: Assigned Therapist -->
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;min-height:98px;">
+              <div>
+                <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;display:flex;align-items:center;gap:5px;">
+                  <span>👨‍⚕️</span> Assigned Therapist
+                </div>
+                <div style="font-size:13.5px;font-weight:700;color:#0f172a;line-height:1.3;">
+                  ${(() => {
+                    const at = assignedTherapistOf(p);
+                    if (!at) return '<span style="color:#64748b;font-weight:600;">Not assigned yet</span>';
+                    const staff = staffMember(at.id);
+                    const nameStr = staff?.name || at.id;
+                    const roleSuffix = staff?.role === 'clinical_lead' ? ' (Clinical Lead)' : (staff?.role === 'therapist' ? ' (Therapist)' : '');
+                    return esc(nameStr + roleSuffix);
+                  })()}
+                </div>
+                ${(() => {
+                  const at = assignedTherapistOf(p);
+                  return at ? `<div class="wa-muted" style="font-size:11.5px;margin-top:3px;color:#64748b;">${esc(at.source)}</div>` : '';
+                })()}
               </div>
-              <div style="font-size:13.5px;font-weight:700;color:#0f172a;">
-                ${(() => { const at = assignedTherapistOf(p); return at ? esc(staffMember(at.id)?.name || 'Unknown staff') : '<span style="color:#64748b;font-weight:600;">Not assigned yet</span>'; })()}
+              <div style="margin-top:8px;">
+                ${['clinical_lead', 'admin', 'reception', 'super_admin', 'SUPER_ADMIN'].includes(user?.role) ? `
+                  <button type="button" class="light" data-action="open-assign-therapist" data-value="${esc(p.id)}" style="font-size:11px;font-weight:600;padding:3px 9px;border-radius:4px;cursor:pointer;">
+                    ${assignedTherapistOf(p) ? 'Assign / change' : '+ Assign therapist'}
+                  </button>
+                ` : ''}
               </div>
-              ${(() => { const at = assignedTherapistOf(p); return at ? `<div class="wa-muted" style="font-size:11.5px;margin-top:2px;">${esc(at.source)}</div>` : ''; })()}
-              ${['clinical_lead', 'admin'].includes(user?.role) ? `<button type="button" class="light" data-action="open-assign-therapist" data-value="${esc(p.id)}" style="font-size:11.5px;padding:3px 10px;margin-top:6px;">Assign / change</button>` : ''}
             </div>
-            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;">
-              <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;">
-                📅 Next Appointment
+
+            <!-- Box 3B: Next Appointment -->
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;min-height:98px;">
+              <div>
+                <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;display:flex;align-items:center;gap:5px;">
+                  <span>📅</span> Next Appointment
+                </div>
+                ${nextAppt ? `
+                  <div style="font-size:13.5px;font-weight:700;color:#168F88;line-height:1.3;">
+                    ${esc(nextAppt.date)} · ${esc(nextAppt.time)}
+                  </div>
+                  <div style="font-size:11.5px;color:#64748b;margin-top:3px;">
+                    with ${esc(staffMember(nextAppt.therapist)?.name || nextAppt.therapist || 'Clinician')}${nextAppt.room ? ` · ${esc(nextAppt.room)}` : ''}
+                  </div>
+                ` : (pendingOverdueAppt ? `
+                  <div style="font-size:13.5px;font-weight:700;color:#D97706;line-height:1.3;">
+                    ${esc(pendingOverdueAppt.date)} · ${esc(pendingOverdueAppt.time)}
+                  </div>
+                  <div style="font-size:11.5px;color:#B45309;margin-top:3px;">
+                    Pending session · with ${esc(staffMember(pendingOverdueAppt.therapist)?.name || pendingOverdueAppt.therapist)}
+                  </div>
+                ` : `
+                  <div style="font-size:13px;font-weight:600;color:#64748b;line-height:1.3;">
+                    None scheduled
+                  </div>
+                  <div style="font-size:11px;color:#94a3b8;margin-top:3px;">
+                    No upcoming sessions booked
+                  </div>
+                `)}
               </div>
-              <div style="font-size:13.5px;font-weight:700;color:#168F88;">
-                ${nextAppt ? `${nextAppt.date} · ${nextAppt.time}` : 'None scheduled'}
+              <div style="margin-top:8px;">
+                <button type="button" class="light" data-action="book" data-value="${esc(p.id)}" style="font-size:11px;font-weight:600;padding:3px 9px;border-radius:4px;cursor:pointer;color:#168F88;">
+                  ${nextAppt ? '+ Reschedule / New' : '+ Schedule appointment'}
+                </button>
               </div>
             </div>
           </div>
@@ -14559,16 +14616,16 @@ document.addEventListener('click', async e => {
       }
     }
     else if (a === 'toggle-pw-visibility') {
-      const targetId = target.dataset.target || target.closest('[data-target]')?.dataset.target || v;
-      const el = document.getElementById(targetId);
-      const btnEl = target.closest('button') || target;
+      const btnEl = b;
+      const targetId = b.dataset.target || b.closest('[data-target]')?.dataset.target || v;
+      const el = (targetId ? document.getElementById(targetId) : null) || b.parentElement?.querySelector('input') || b.closest('.pw-toggle-wrap, .login-field')?.querySelector('input');
       if (el) {
         const isPw = el.type === 'password';
         el.type = isPw ? 'text' : 'password';
         btnEl.setAttribute('aria-pressed', isPw ? 'true' : 'false');
         btnEl.innerHTML = isPw
           ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`
-          : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+          : `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
       }
     }
     else if (a === 'fill-demo-login') {
@@ -15334,7 +15391,14 @@ document.addEventListener('submit', async e => {
       toast('Payment received and credited to patient ledger.');
     }
     else if (form.dataset.form === 'assignPatient') {
-      toast(data.reassign_upcoming ? 'Therapist changed and upcoming appointments moved.' : 'Therapist changed.');
+      toast(data.reassign_upcoming ? 'Therapist changed and upcoming appointments moved.' : 'Therapist changed successfully.');
+      const ptObj = (s?.patients || []).find(p => p.id === data.patient);
+      if (ptObj) {
+        ptObj.data = ptObj.data || {};
+        ptObj.data.assigned_therapist = data.staff;
+        ptObj.data.primary_therapist = data.staff;
+      }
+      render();
     }
     else if (form.dataset.form === 'book') {
       toast(data.purpose === 'Initial assessment' ? 'Initial assessment booked.' : 'Appointment booked successfully with conflict protection.');
@@ -20788,19 +20852,52 @@ function waRetryBtn(n) {
   return `<button type="button" class="light wa-retry-btn" data-action="wa-retry" data-value="${esc(n.id)}" data-status="${esc(n.status)}" data-patient="${esc(n.patient)}">Retry</button>`;
 }
 
-// Assigned therapist from saved records only: an active care-team assignment, else the next upcoming
-// appointment, else the most recent one. Never a placeholder name.
+// Assigned therapist from saved records only: an active care-team assignment, patient record,
+// active care plan, or appointments. Never a placeholder name.
 function assignedTherapistOf(p) {
+  if (!p) return null;
+  const pt = typeof p === 'string' ? (s?.patients || []).find(x => x.id === p) : p;
+  if (!pt) return null;
+  const ptId = pt.id;
   const today = C.today();
+
+  // 1. Active care-team assignment
   const asg = (s?.patientAssignments || [])
-    .filter(a => a.patient === p.id && a.start_date <= today && (!a.end_date || a.end_date >= today))
+    .filter(a => a.patient === ptId && a.start_date <= today && (!a.end_date || a.end_date >= today))
     .sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)) || String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
-  if (asg) return { id: asg.staff, source: 'Care team' };
-  const appts = (s?.appointments || []).filter(a => a.patient === p.id && !['Cancelled', 'No-show'].includes(a.status));
+  if (asg) return { id: asg.staff, source: 'Care team assignment' };
+
+  // 2. Open care-team assignment regardless of date
+  const anyAsg = (s?.patientAssignments || [])
+    .filter(a => a.patient === ptId && (!a.end_date || a.end_date >= today))
+    .sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)))[0];
+  if (anyAsg) return { id: anyAsg.staff, source: 'Care team assignment' };
+
+  // 3. Direct property in patient record (from intake / registration)
+  const pData = pt.data || {};
+  const directId = pData.assigned_therapist || pData.primary_therapist || pt.assigned_therapist || pt.primary_therapist;
+  if (directId) return { id: directId, source: 'Primary Clinician' };
+
+  // 4. Active care plan author or assigned clinician
+  const activePlan = (s?.plans || []).find(pl => pl.patient === ptId && pl.status === 'Active');
+  if (activePlan) {
+    const plTherapist = activePlan.data?.therapist || activePlan.data?.author_id || activePlan.author;
+    if (plTherapist && plTherapist !== 'admin') {
+      const staffMemberObj = (s?.staff || []).find(u => u.id === plTherapist);
+      if (staffMemberObj && ['therapist', 'clinical_lead'].includes(staffMemberObj.role)) {
+        return { id: plTherapist, source: 'Care plan clinician' };
+      }
+    }
+  }
+
+  // 5. Next upcoming appointment
+  const appts = (s?.appointments || []).filter(a => a.patient === ptId && !['Cancelled', 'No-show'].includes(a.status));
   const next = appts.filter(a => a.date >= today).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0];
-  if (next) return { id: next.therapist, source: 'Next appointment' };
+  if (next) return { id: next.therapist, source: `Booked session (${next.date})` };
+
+  // 6. Most recent previous appointment
   const last = appts.sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))[0];
-  return last ? { id: last.therapist, source: 'Last appointment' } : null;
+  return last ? { id: last.therapist, source: `Previous visit (${last.date})` } : null;
 }
 
 function waManualFor(patientId) {

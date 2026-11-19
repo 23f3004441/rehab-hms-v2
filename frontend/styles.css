@@ -10324,6 +10324,15 @@ select {
   min-height: 38px !important;
 }
 
+#reg-fee,
+input#reg-fee,
+input.input-currency {
+  padding-left: 34px !important;
+  padding-right: 12px !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+}
+
 textarea {
   min-height: 72px !important;
   line-height: 1.45 !important;
