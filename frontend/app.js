@@ -10350,18 +10350,7 @@ function viewClinicalAssessment() {
             + Conduct New Assessment
           </button>
         </div>
-        <!-- Sub-View Tabs -->
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px;">
-          <button type="button" class="cond-chip" data-action="set-ast-view-mode" data-value="form" style="font-size:13px;padding:7px 16px;border-radius:20px;font-weight:600;">
-            📝 Patient Assessment Form
-          </button>
-          <button type="button" class="cond-chip" data-action="set-ast-view-mode" data-value="queue" style="font-size:13px;padding:7px 16px;border-radius:20px;font-weight:600;">
-            📋 Assessment Records (${(s?.assessments || []).length})
-          </button>
-          <button type="button" class="cond-chip active" data-action="set-ast-view-mode" data-value="review" style="font-size:13px;padding:7px 16px;border-radius:20px;font-weight:600;">
-            🩺 Doctor Review
-          </button>
-        </div>
+
         ${viewDoctorReview()}
       </div>
     `;
@@ -10446,20 +10435,7 @@ function viewClinicalAssessment() {
         </div>
       </div>
 
-      <!-- In-Page Sub-View Tabs -->
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px;">
-        <button type="button" class="cond-chip ${astViewMode === 'form' ? 'active' : ''}" data-action="set-ast-view-mode" data-value="form" style="font-size:13px;padding:7px 16px;border-radius:20px;font-weight:600;">
-          📝 Patient Clinical Assessment Form
-        </button>
-        <button type="button" class="cond-chip ${astViewMode === 'queue' ? 'active' : ''}" data-action="set-ast-view-mode" data-value="queue" style="font-size:13px;padding:7px 16px;border-radius:20px;font-weight:600;">
-          📋 Assessment Records & Queue (${(s?.assessments || []).length})
-        </button>
-        ${(user?.role === 'clinical_lead' || user?.role === 'admin') ? `
-          <button type="button" class="cond-chip ${astViewMode === 'review' ? 'active' : ''}" data-action="set-ast-view-mode" data-value="review" style="font-size:13px;padding:7px 16px;border-radius:20px;font-weight:600;">
-            🩺 Doctor Review Queue
-          </button>
-        ` : ''}
-      </div>
+
 
       <!-- SUCCESS / NEXT STEPS PROMPT BANNER -->
       ${(astSavedSuccess && astSavedSuccess.patientId === pt.id) ? `
