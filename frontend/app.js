@@ -18450,8 +18450,6 @@ function viewExerciseLibrary() {
     </div>
   `;
 }
-  `;
-}
 
 // ----------------------------------------------------------------------------
 // 4. SESSION HISTORY (Per Patient History Timeline)
