@@ -2186,6 +2186,28 @@ def apply(db, action: str, x, actor: User):
             data={**data, 'log_id': f"LOG-{u_count + 1:04d}", 'item_name': itm.name, 'user': actor.name}
         )
 
+    elif action == 'therapyTemplateSave':
+        setting = db.get(Settings, 1)
+        if not setting:
+            setting = Settings(id=1, data={})
+            db.add(setting)
+        s_data = dict(setting.data or {})
+        templates = list(s_data.get('therapyTemplates') or [])
+        tpl_id = f"TPL-{len(templates) + 1:04d}"
+        templates.append({
+            'id': tpl_id,
+            'name': x.name,
+            'description': x.description or '',
+            'treatments': x.treatments or [],
+            'exercises': x.exercises or [],
+            'equipment': x.equipment or [],
+            'created_by': actor.name,
+            'created_at': today()
+        })
+        s_data['therapyTemplates'] = templates
+        setting.data = s_data
+        entity = setting
+
     elif action in ('pay', 'payment'):
         require(x.method in ('Cash', 'Insurance') or x.reference, 'Transaction reference is required.', 422)
         require(not db.scalar(select(DayClose.id).where(DayClose.date == today(), DayClose.status == 'Closed')), 'Today is closed. Ask an administrator to resolve the accounting period before further receipts.')
@@ -2794,6 +2816,7 @@ def state(db, actor: User, active_only: bool = False, recent_days: int | None = 
         'currentUserRole': curr_role_def,
         'assignedWards': list(nurse_wards) if nurse_wards is not None else [],
         'exercises': [serialize(e) for e in rows(db, Exercise)],
+        'therapyTemplates': list((setting.data or {}).get('therapyTemplates') or []) if setting else [],
     }
 
     # Audit list for admin & staff security viewers

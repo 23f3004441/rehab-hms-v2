@@ -16366,11 +16366,11 @@ function getSmartLibraryItems(cat, search) {
 
   // 2. Exercises
   if (cat === 'All' || cat === 'Exercises') {
-    const exList = (s?.exercises && s.exercises.length) ? s.exercises : DEFAULT_EXERCISES;
+    const exList = s?.exercises || [];
     exList.forEach(e => {
-      if (!q || e.name.toLowerCase().includes(q) || (e.body_area || '').toLowerCase().includes(q) || (e.instructions || '').toLowerCase().includes(q)) {
+      if (!q || (e.name || '').toLowerCase().includes(q) || (e.body_area || '').toLowerCase().includes(q) || (e.instructions || '').toLowerCase().includes(q)) {
         items.push({
-          id: 'lib-ex-' + (e.id || e.name.toLowerCase().replace(/[^a-z0-9]/g, '-')),
+          id: 'lib-ex-' + (e.id || (e.name || '').toLowerCase().replace(/[^a-z0-9]/g, '-')),
           type: 'exercise',
           name: e.name,
           category: e.body_area || 'Rehab Exercise',
@@ -16384,11 +16384,11 @@ function getSmartLibraryItems(cat, search) {
 
   // 3. Equipment & Consumables
   if (cat === 'All' || cat === 'Equipment') {
-    const invList = (s?.inventoryItems && s.inventoryItems.length) ? s.inventoryItems : DEFAULT_EQUIPMENT;
+    const invList = s?.inventoryItems || [];
     invList.forEach(eq => {
-      if (!q || eq.name.toLowerCase().includes(q) || (eq.category || '').toLowerCase().includes(q)) {
+      if (!q || (eq.name || '').toLowerCase().includes(q) || (eq.category || '').toLowerCase().includes(q)) {
         items.push({
-          id: 'lib-eq-' + (eq.id || eq.name.toLowerCase().replace(/[^a-z0-9]/g, '-')),
+          id: 'lib-eq-' + (eq.id || (eq.name || '').toLowerCase().replace(/[^a-z0-9]/g, '-')),
           type: 'equipment',
           name: eq.name,
           category: eq.is_consumable || eq.isConsumable || eq.category === 'Consumable' ? 'Consumable' : 'Equipment',
@@ -17075,10 +17075,7 @@ function renderSmartSessionWorkspace(curAppt) {
             <div style="padding:10px 0;">
               <p style="font-size:12.5px;color:#64748b;margin:0 0 14px;">Saved clinical treatment protocols for fast 1-click loading.</p>
               <div style="display:flex;flex-direction:column;gap:10px;">
-                ${(allTemplates.length > 0 ? allTemplates : [
-                  { id: 'tpl-001', name: 'Low Back Pain Protocol', description: 'Lumbar mobilization, IFT electrotherapy, bridging and McKenzie prone extensions', treatments: [1,2], exercises: [1,2] },
-                  { id: 'tpl-002', name: 'Cervical Spondylosis Care', description: 'Mechanical traction, therapeutic ultrasound, chin tucks and scapular retraction', treatments: [1,2], exercises: [1,2] }
-                ]).map(tpl => `
+                ${allTemplates.length > 0 ? allTemplates.map(tpl => `
                   <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
                     <div>
                       <strong style="font-size:13.5px;color:#0f172a;display:block;">${esc(tpl.name)}</strong>
@@ -17091,7 +17088,12 @@ function renderSmartSessionWorkspace(curAppt) {
                       Apply Protocol
                     </button>
                   </div>
-                `).join('')}
+                `).join('') : `
+                  <div style="text-align:center;padding:32px 14px;color:#64748b;font-size:12.5px;line-height:1.5;">
+                    No saved treatment templates yet.<br>
+                    <span style="font-size:11.5px;color:#94a3b8;">Save your customized treatments, exercises and equipment during any session using "Save as Template" below.</span>
+                  </div>
+                `}
               </div>
             </div>
           `}
@@ -18358,15 +18360,15 @@ function viewSessionNotes() {
 // 3. EXERCISE LIBRARY (Library with Add / Edit Form)
 // ----------------------------------------------------------------------------
 function viewExerciseLibrary() {
-  const exercises = (s?.exercises && s.exercises.length) ? s.exercises : DEFAULT_EXERCISES;
+  const exercises = s?.exercises || [];
   const areas = ['All', 'Lumbar Spine', 'Cervical Spine', 'Core & Hip', 'Shoulder & Upper Back', 'Knee & Quadriceps', 'Ankle & Calf'];
 
   const filtered = exercises.filter(ex => {
     if (exerciseAreaFilter !== 'All' && ex.body_area !== exerciseAreaFilter) return false;
     if (exerciseSearch) {
       const q = exerciseSearch.toLowerCase().trim();
-      const match = ex.name.toLowerCase().includes(q) ||
-                    ex.body_area.toLowerCase().includes(q) ||
+      const match = (ex.name || '').toLowerCase().includes(q) ||
+                    (ex.body_area || '').toLowerCase().includes(q) ||
                     (ex.instructions || '').toLowerCase().includes(q);
       if (!match) return false;
     }
@@ -18408,7 +18410,7 @@ function viewExerciseLibrary() {
 
     <!-- Exercise Cards Grid -->
     <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(320px, 1fr));gap:18px;">
-      ${filtered.map(ex => `
+      ${filtered.length > 0 ? filtered.map(ex => `
         <div class="card" style="padding:18px;display:flex;flex-direction:column;justify-content:space-between;border:1px solid #e2e8f0;border-radius:10px;background:#ffffff;box-shadow:0 1px 3px rgba(0,0,0,0.04);">
           <div style="flex:1;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
@@ -18429,8 +18431,25 @@ function viewExerciseLibrary() {
             </div>
           </div>
         </div>
-      `).join('')}
+      `).join('') : (exercises.length === 0 ? `
+        <div class="card" style="padding:48px 24px;text-align:center;grid-column:1/-1;border:1px dashed #cbd5e1;border-radius:10px;">
+          <div style="font-size:36px;margin-bottom:10px;">🏋️‍♂️</div>
+          <h3 style="margin:0 0 6px;font-size:16px;color:#0f172a;font-weight:700;">Exercise Library is Empty</h3>
+          <p style="margin:0 0 16px;color:#64748b;font-size:13px;max-width:440px;margin-inline:auto;line-height:1.5;">
+            No exercises registered yet. Add prescription exercises with target body region, biomechanical instructions, sets, and repetitions.
+          </p>
+          <button type="button" class="primary" data-action="open-add-exercise-modal" style="font-size:13px;padding:8px 18px;font-weight:600;">
+            + Add First Exercise
+          </button>
+        </div>
+      ` : `
+        <div class="card" style="padding:36px 24px;text-align:center;grid-column:1/-1;color:#64748b;font-size:13px;">
+          No exercises match the selected body area or search filter.
+        </div>
+      `)}
     </div>
+  `;
+}
   `;
 }
 
@@ -19825,7 +19844,20 @@ function viewInventory() {
                 </td>
               </tr>
             `;
-          }).join('') : `<tr><td colspan="8" style="text-align:center;padding:36px;color:#64748b;">No inventory items matching filter.</td></tr>`}
+          }).join('') : (allItems.length === 0 ? `
+            <tr>
+              <td colspan="8" style="text-align:center;padding:48px 16px;color:#64748b;">
+                <div style="font-size:32px;margin-bottom:8px;">📦</div>
+                <div style="font-size:15px;font-weight:700;color:#0f172a;margin-bottom:6px;">Inventory is Empty</div>
+                <div style="font-size:12.5px;color:#64748b;margin-bottom:14px;max-width:440px;margin-inline:auto;line-height:1.5;">
+                  No physiotherapy machines or rehabilitation consumables registered yet. Add inventory items to track stock, maintenance schedules, and session usage.
+                </div>
+                <button type="button" class="primary" data-action="open-add-inventory-item" style="font-size:13px;padding:8px 18px;font-weight:600;">
+                  + Add First Inventory Item
+                </button>
+              </td>
+            </tr>
+          ` : `<tr><td colspan="8" style="text-align:center;padding:36px;color:#64748b;">No inventory items matching "${esc(inventoryFilter)}" filter.</td></tr>`)}
         </tbody>
       </table>
     </div>

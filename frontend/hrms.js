@@ -623,9 +623,18 @@
                     </td>
                   </tr>
                 `).join('')}
-                ${pageRows.length === 0 ? `
+                ${pageRows.length === 0 ? (totalCount === 0 ? `
+                  <tr>
+                    <td colspan="7" style="text-align:center;padding:48px 16px;color:var(--text-secondary);">
+                      <div style="font-size:32px;margin-bottom:8px;">👥</div>
+                      <div style="font-size:15px;font-weight:700;color:var(--text-primary);margin-bottom:6px;">No Employee Profiles Yet</div>
+                      <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:14px;max-width:440px;margin-inline:auto;line-height:1.5;">Add your hospital staff members to manage clinical departments, duty rosters, daily attendance, and payroll.</div>
+                      ${acc.isManager ? `<button type="button" class="btn-primary" data-action="hrms-add-emp" style="display:inline-flex;padding:7px 18px;font-size:13px;font-weight:600;">+ Add First Employee</button>` : ''}
+                    </td>
+                  </tr>
+                ` : `
                   <tr><td colspan="7" style="text-align:center;padding:42px;color:var(--text-secondary);">No employee records match your filter criteria.</td></tr>
-                ` : ''}
+                `) : ''}
               </tbody>
             </table>
           </div>
@@ -730,7 +739,16 @@
                     </tr>
                   `;
                 }).join('')}
-                ${visibleEmps.length === 0 ? `<tr><td colspan="9" style="text-align:center;padding:36px;color:var(--text-secondary);">No attendance records visible for your filter.</td></tr>` : ''}
+                ${visibleEmps.length === 0 ? (all.length === 0 ? `
+                  <tr>
+                    <td colspan="9" style="text-align:center;padding:48px 16px;color:var(--text-secondary);">
+                      <div style="font-size:32px;margin-bottom:8px;">📅</div>
+                      <div style="font-size:15px;font-weight:700;color:var(--text-primary);margin-bottom:6px;">No Employees Registered</div>
+                      <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:14px;max-width:440px;margin-inline:auto;line-height:1.5;">Create employee profiles to record daily attendance, punctuality, and shift check-ins.</div>
+                      ${mgr ? `<button type="button" class="btn-primary" data-action="hrms-add-emp" style="display:inline-flex;padding:7px 18px;font-size:13px;font-weight:600;">+ Add First Employee</button>` : ''}
+                    </td>
+                  </tr>
+                ` : `<tr><td colspan="9" style="text-align:center;padding:36px;color:var(--text-secondary);">No attendance records visible for your filter.</td></tr>`) : ''}
               </tbody>
             </table>
           </div>
@@ -1097,7 +1115,16 @@
                       }).join('')}
                     </tr>
                   `).join('')}
-                  ${filteredEmps.length === 0 ? `<tr><td colspan="8" style="text-align:center;padding:36px;color:var(--text-secondary);">No active staff match the selected department filter.</td></tr>` : ''}
+                  ${filteredEmps.length === 0 ? (activeEmps.length === 0 ? `
+                    <tr>
+                      <td colspan="8" style="text-align:center;padding:48px 16px;color:var(--text-secondary);">
+                        <div style="font-size:32px;margin-bottom:8px;">📋</div>
+                        <div style="font-size:15px;font-weight:700;color:var(--text-primary);margin-bottom:6px;">No Active Staff for Scheduling</div>
+                        <div style="font-size:12.5px;color:var(--text-secondary);margin-bottom:14px;max-width:440px;margin-inline:auto;line-height:1.5;">Add employee profiles to configure weekly duty rosters, morning/evening shifts, and weekly offs.</div>
+                        ${mgr ? `<button type="button" class="btn-primary" data-action="hrms-add-emp" style="display:inline-flex;padding:7px 18px;font-size:13px;font-weight:600;">+ Add First Employee</button>` : ''}
+                      </td>
+                    </tr>
+                  ` : `<tr><td colspan="8" style="text-align:center;padding:36px;color:var(--text-secondary);">No active staff match the selected department filter.</td></tr>`) : ''}
                 </tbody>
               </table>
             </div>
@@ -1822,6 +1849,11 @@
     const defCode = mode === 'off' ? 'Off' : (existing?.shift_code || 'A');
     const body = `
       <div class="form-grid">
+        ${activeOnly.length === 0 ? `
+          <div style="grid-column:1/-1;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:10px 14px;font-size:12.5px;color:#92400e;line-height:1.5;">
+            ⚠️ <b>No active employees found.</b> Please add hospital staff in Employee Management first before assigning duty shifts.
+          </div>
+        ` : ''}
         <label>Employee * (Active staff only)
           <select name="employee_id" required>
             <option value="" ${!empId ? 'selected disabled' : ''}>Select Employee</option>
@@ -2205,10 +2237,15 @@
     else if (a === 'hrms-edit-payroll') { openPayrollEditModal(v); }
     else if (a === 'hrms-view-payslip') { openPayslipModal(v); }
     else if (a === 'hrms-generate-payroll') {
+      const activeStaff = emps().filter(e => e.status !== 'Inactive');
+      if (activeStaff.length === 0) {
+        toast('No active employees found to calculate payroll. Add employees first.', 'error');
+        return;
+      }
       try {
         await transact('hrmsPayrollGenerate', { month: payMonth, working_days: 26 });
         toast(`Payroll calculated for ${payMonth} using attendance records.`);
-      } catch (err) { toast(err.message); }
+      } catch (err) { toast(err.message, 'error'); }
     }
     else if (a === 'hrms-process-one') {
       confirmActionModal('Process Salary', 'Mark this monthly payroll entry as Processed?', 'Mark Processed', async () => {

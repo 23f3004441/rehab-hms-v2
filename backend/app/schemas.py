@@ -595,6 +595,14 @@ class ExerciseInput(Input):
     default_sets: int = 3
     default_reps: str = Field(default='10-12', max_length=50)
 
+class TherapyTemplateSaveInput(Input):
+    model_config = ConfigDict(extra='ignore')
+    name: Short
+    description: str = Field(default='', max_length=1000)
+    treatments: list = Field(default_factory=list)
+    exercises: list = Field(default_factory=list)
+    equipment: list = Field(default_factory=list)
+
 class SettingsInput(Input):
     name: Short
     address: str = Field(max_length=1000)
@@ -1327,6 +1335,10 @@ SCHEMAS = dict(
     invoicePay=InvoicePayInput,
     inventoryItem=InventoryItemInput,
     inventoryUsage=InventoryUsageInput,
+    exercise=ExerciseInput,
+    transferBed=TransferBedInput,
+    followupAction=FollowupActionInput,
+    therapyTemplateSave=TherapyTemplateSaveInput,
 
     pharmacyMedicineCreate=PharmacyMedicineInput,
     pharmacyMedicineUpdate=PharmacyMedicineUpdateInput,
@@ -1425,7 +1437,7 @@ ROLES = {
     'hrms_manager': _HRMS_MANAGER | _HRMS_PAYROLL | {'changePassword', 'firstLoginPassword'},
     'reception': {
         'enquiryStage', 'enquiryConvert', 'homeVisitCreate', 'invoiceCreate', 'invoicePay',
-        'patient', 'patientUpdate', 'admit', 'book', 'status', 'bedReady',
+        'patient', 'patientUpdate', 'admit', 'book', 'status', 'bedReady', 'transferBed', 'followupAction',
         'messagingPermission', 'notificationSend', 'notificationRetry', 'notificationManual',
         'changePassword', 'firstLoginPassword', 'pay', 'payment',
         'pharmacySaleCreate', 'pharmacyBillPay',
@@ -1434,6 +1446,7 @@ ROLES = {
     } | _HRMS_SELF_SERVICE,
     'clinical_lead': {
         'enquiryStage', 'enquiryConvert', 'clinicalDischarge', 'homeVisitCreate', 'homeVisitComplete', 'inventoryItem', 'inventoryUsage',
+        'exercise', 'transferBed', 'followupAction', 'therapyTemplateSave',
         'patientUpdate', 'assessment', 'plan', 'book', 'status', 'complete', 'review', 'discharge',
         'messagingPermission', 'notificationSend', 'notificationRetry', 'notificationManual',
         'signNote', 'amendNote', 'assignPatient', 'unassignPatient',
@@ -1443,6 +1456,7 @@ ROLES = {
     } | _HRMS_MANAGER | _DIAGNOSTIC_ACTIONS,
     'therapist': {
         'clinicalDischarge', 'homeVisitCreate', 'homeVisitComplete', 'inventoryUsage',
+        'exercise', 'followupAction', 'therapyTemplateSave',
         'assessment', 'book', 'status', 'complete', 'review',
         'signNote', 'amendNote',
         'measureTrack', 'measureUpdate', 'measureRetire', 'measureReorder', 'measureSuggestionDismiss', 'outcomeReview', 'outcomeReviewUpdate',
@@ -1450,7 +1464,7 @@ ROLES = {
         'changePassword', 'firstLoginPassword',
     } | _HRMS_SELF_SERVICE,
     'nurse': {
-        'clinicalDischarge', 'inventoryUsage',
+        'clinicalDischarge', 'inventoryUsage', 'transferBed',
         'nursingObservation', 'nursingTaskCreate', 'nursingTaskComplete',
         'shiftHandoverCreate', 'shiftHandoverAck',
         'changePassword', 'firstLoginPassword',
