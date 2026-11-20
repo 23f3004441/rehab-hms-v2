@@ -1257,8 +1257,7 @@ def apply(db, action: str, x, actor: User):
             require(len(clean_aadhaar) == 12, 'Aadhaar number must be exactly 12 digits.', 422)
             dup_aadhaar = db.scalar(
                 select(Patient).where(
-                    (Patient.aadhaar_number == clean_aadhaar) |
-                    (func.json_extract(Patient.data, '$.aadhaar_number') == clean_aadhaar)
+                    Patient.aadhaar_number == clean_aadhaar
                 ).limit(1)
             )
             if dup_aadhaar:
@@ -1458,10 +1457,7 @@ def apply(db, action: str, x, actor: User):
                 dup_aadhaar = db.scalar(
                     select(Patient).where(
                         Patient.id != pid,
-                        (
-                            (Patient.aadhaar_number == up_clean_aadhaar) |
-                            (func.json_extract(Patient.data, '$.aadhaar_number') == up_clean_aadhaar)
-                        )
+                        Patient.aadhaar_number == up_clean_aadhaar
                     ).limit(1)
                 )
                 if dup_aadhaar:
@@ -2221,7 +2217,7 @@ def apply(db, action: str, x, actor: User):
 
         if unpaid_balance > 0:
             if not data.get('admin_override'):
-                bal_inr = unpaid_balance / 100
+                bal_inr = unpaid_balance
                 require(False, f"Discharge blocked: Patient has an unpaid invoice balance of ₹{bal_inr:,.0f}. Settle balance in Billing or have an Administrator enter an override.")
             else:
                 require(actor.role == 'admin', "Only an Administrator can authorize a discharge override with unpaid balance.", 403)
