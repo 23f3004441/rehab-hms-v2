@@ -4771,6 +4771,7 @@ function openRegistrationFormModal(p) {
 
 function viewRegistrationSuccess(p) {
   const pData = p.data || {};
+  const journey = getPatientJourney(p);
   const patientCode = pData.patient_id || p.id.slice(0, 8);
   const staffList = s?.staff || s?.users || [];
   const therapistList = staffList.filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
@@ -4829,14 +4830,19 @@ function viewRegistrationSuccess(p) {
           </div>
         </div>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-          <button type="button" class="primary" data-action="success-start-assessment" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 18px;font-weight:700;background:#168F88;color:#FFFFFF;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(22,143,136,0.3);">
-            ▶ Start Initial Assessment →
+          <button type="button" class="primary" data-action="journey-step" data-step="1" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 18px;font-weight:700;background:#0d9488;color:#FFFFFF;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(13,148,136,0.3);">
+            🗺️ Patient Journey Dashboard →
           </button>
-          ${canSendWA() ? `<button type="button" class="light wa-action-btn" data-action="wa-open" data-value="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;">${WA_ICON} Send details on WhatsApp</button>` : ''}
+          <button type="button" class="light" data-action="success-start-assessment" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;">
+            🩺 Clinical Assessment
+          </button>
+          ${canSendWA() ? `<button type="button" class="light wa-action-btn" data-action="wa-open" data-value="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;">${WA_ICON} WhatsApp Card</button>` : ''}
           <button type="button" class="light" data-action="success-reset-reg" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;">+ Register Another</button>
-          <button type="button" class="light" data-action="success-open-profile" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;">Full Profile</button>
         </div>
       </div>
+
+      <!-- Real-Time Patient Journey Stepper Header -->
+      ${renderPatientJourneyStepper(journey, p)}
 
       <!-- Two Column Success Layout -->
       <div class="split-aside">
@@ -4933,64 +4939,125 @@ function viewRegistrationSuccess(p) {
             </div>
           </div>
 
-          <!-- Book First Assessment Card -->
-          <div class="card" style="padding:22px;border-left:4px solid #168F88;">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
-              <div>
-                <h3 style="margin:0 0 4px;font-size:16px;">Book the First Clinical Assessment</h3>
-                <p style="margin:0;font-size:13px;color:#64748b;">${hasBookedAssessment ? 'Initial assessment booked.' : 'Not booked yet. Preferences below are not a confirmed appointment.'}</p>
+          <!-- CARE SETTING ADAPTIVE ACTION CARD -->
+          ${['Inpatient', 'IPD'].includes(pData.care_setting || p.care_setting) ? `
+            <!-- INPATIENT WARD ALLOCATION CARD -->
+            <div class="card" style="padding:22px;border-left:4px solid #3b82f6;">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
+                <div>
+                  <h3 style="margin:0 0 4px;font-size:16px;color:#0f172a;">Allocate Inpatient Ward Bed</h3>
+                  <p style="margin:0;font-size:13px;color:#64748b;">Patient registered for Inpatient Rehabilitation. Assign a ward bed and record admission deposit.</p>
+                </div>
+                <span class="badge" style="background:#dbeafe;color:#1e40af;font-weight:700;">Stage 3 (IPD)</span>
               </div>
-              <span class="badge" style="background:#ccfbf1;color:#0f766e;font-weight:600;">Step 1 of 8</span>
-            </div>
 
-            ${hasBookedAssessment ? `
-            <div style="background:#ecfdf5;padding:14px;border-radius:8px;border:1px solid #a7f3d0;margin-bottom:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;">
-              <div><span style="font-size:11px;color:#047857;text-transform:uppercase;font-weight:600;">Date &amp; time</span><div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(asmtWhen)}</div></div>
-              <div><span style="font-size:11px;color:#047857;text-transform:uppercase;font-weight:600;">Physiotherapist</span><div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(asmtTherapistName || '—')}</div></div>
-              <div><span style="font-size:11px;color:#047857;text-transform:uppercase;font-weight:600;">Room</span><div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(asmtAppt.room || '—')}</div></div>
-            </div>` : `
-            <div style="background:#f8fafc;padding:14px;border-radius:8px;border:1px solid #e2e8f0;margin-bottom:16px;display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
-              <div>
-                <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Preferred Date</span>
-                <div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(pData.preferred_date || 'Not specified')}</div>
+              <!-- Available Beds Summary -->
+              <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:16px;">
+                <div style="font-size:11.5px;font-weight:700;color:#64748b;text-transform:uppercase;margin-bottom:8px;">Currently Available Ward Beds:</div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  ${((s?.beds || []).filter(b => b.status === 'Ready' || b.status === 'Available')).map(b => `
+                    <span style="font-size:12px;font-weight:700;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;padding:4px 10px;border-radius:6px;">
+                      🛏️ ${esc(b.id)} (${esc(b.room || 'General Ward')})
+                    </span>
+                  `).join('') || '<span style="font-size:12px;color:#94a3b8;font-style:italic;">No beds currently in Ready status. Check Bed Board for turnover.</span>'}
+                </div>
               </div>
-              <div>
-                <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Preferred Slot</span>
-                <div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(pData.preferred_time || 'Not specified')}</div>
-              </div>
-              <div>
-                <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Preferred Clinician</span>
-                <div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(preferredTherapistName)}</div>
-              </div>
-            </div>
 
-            <div style="font-size:12.5px;font-weight:600;color:#334155;margin-bottom:8px;">Suggested slots (you confirm therapist and room when booking):</div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
-              ${evalSlots.map(sl => `
-                <button type="button" class="cond-chip ${sl.id === activeSlotId ? 'active' : ''}" data-action="success-select-slot" data-slot="${sl.id}" style="font-size:13px;padding:8px 14px;cursor:pointer;border-radius:20px;">
-                  ${esc(sl.label)}
+              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+                <button type="button" class="primary" data-action="nav" data-value="Bed Board" style="font-size:13.5px;padding:9px 20px;font-weight:700;background:#2563eb;color:#FFFFFF;border:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+                  🛏️ Allocate Bed & Admit Now →
                 </button>
-              `).join('')}
-            </div>`}
+                <button type="button" class="light" data-action="journey-step" data-step="1" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;">
+                  🗺️ Patient Journey Dashboard
+                </button>
+              </div>
+            </div>
+          ` : (['Home Visit', 'Home', 'Home Care', 'Home Rehab'].includes(pData.care_setting || p.care_setting) ? `
+            <!-- HOME CARE DISPATCH CARD -->
+            <div class="card" style="padding:22px;border-left:4px solid #f59e0b;">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
+                <div>
+                  <h3 style="margin:0 0 4px;font-size:16px;color:#0f172a;">Schedule Domiciliary Home Visit</h3>
+                  <p style="margin:0;font-size:13px;color:#64748b;">Patient registered for Home-Based Care. Assign field therapist and schedule travel window.</p>
+                </div>
+                <span class="badge" style="background:#fef3c7;color:#92400e;font-weight:700;">Stage 3 (Home)</span>
+              </div>
 
-            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-              <button type="button" class="primary" data-action="success-start-assessment" data-patient="${esc(p.id)}" style="font-size:13.5px;padding:9px 20px;font-weight:700;background:#168F88;color:#FFFFFF;border:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(22,143,136,0.3);">
-                ▶ Conduct Initial Assessment Now →
-              </button>
+              <!-- Address & Caregiver Info -->
+              <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:12px 14px;margin-bottom:16px;font-size:13px;color:#78350f;">
+                <div>📍 <b>Address on file:</b> ${esc(pData.address || 'Address pending verification')}</div>
+                <div style="margin-top:4px;">📞 <b>Caregiver Contact:</b> ${esc(pData.caregiver_phone || pData.emergency_phone || p.phone)}</div>
+              </div>
+
+              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+                <button type="button" class="primary" data-action="nav" data-value="Home Visits" style="font-size:13.5px;padding:9px 20px;font-weight:700;background:#d97706;color:#FFFFFF;border:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+                  🚗 Dispatch Field Therapist →
+                </button>
+                <button type="button" class="light" data-action="journey-step" data-step="1" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;">
+                  🗺️ Patient Journey Dashboard
+                </button>
+              </div>
+            </div>
+          ` : `
+            <!-- OUTPATIENT CONSULTATION & REGISTRATION FEE CARD -->
+            <div class="card" style="padding:22px;border-left:4px solid #168F88;">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
+                <div>
+                  <h3 style="margin:0 0 4px;font-size:16px;">Outpatient Consultation & Intake Fee</h3>
+                  <p style="margin:0;font-size:13px;color:#64748b;">${hasBookedAssessment ? 'Initial assessment booked.' : 'Confirm evaluation slot and collect ₹500 intake registration fee.'}</p>
+                </div>
+                <span class="badge" style="background:#ccfbf1;color:#0f766e;font-weight:600;">Stage 3 (OPD)</span>
+              </div>
+
               ${hasBookedAssessment ? `
-                <button type="button" class="btn-outline-primary" data-action="success-open-scheduling" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;font-weight:600;border:1.5px solid #10b981;color:#047857;background:#ecfdf5;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
-                  ✓ Booked (${esc(asmtWhen)}) • View Calendar
+              <div style="background:#ecfdf5;padding:14px;border-radius:8px;border:1px solid #a7f3d0;margin-bottom:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;">
+                <div><span style="font-size:11px;color:#047857;text-transform:uppercase;font-weight:600;">Date &amp; time</span><div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(asmtWhen)}</div></div>
+                <div><span style="font-size:11px;color:#047857;text-transform:uppercase;font-weight:600;">Physiotherapist</span><div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(asmtTherapistName || '—')}</div></div>
+                <div><span style="font-size:11px;color:#047857;text-transform:uppercase;font-weight:600;">Room</span><div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(asmtAppt.room || '—')}</div></div>
+              </div>` : `
+              <div style="background:#f8fafc;padding:14px;border-radius:8px;border:1px solid #e2e8f0;margin-bottom:16px;display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
+                <div>
+                  <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Preferred Date</span>
+                  <div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(pData.preferred_date || 'Not specified')}</div>
+                </div>
+                <div>
+                  <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Preferred Slot</span>
+                  <div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(pData.preferred_time || 'Not specified')}</div>
+                </div>
+                <div>
+                  <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Preferred Clinician</span>
+                  <div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(preferredTherapistName)}</div>
+                </div>
+              </div>
+
+              <div style="font-size:12.5px;font-weight:600;color:#334155;margin-bottom:8px;">Suggested slots:</div>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
+                ${evalSlots.map(sl => `
+                  <button type="button" class="cond-chip ${sl.id === activeSlotId ? 'active' : ''}" data-action="success-select-slot" data-slot="${sl.id}" style="font-size:13px;padding:8px 14px;cursor:pointer;border-radius:20px;">
+                    ${esc(sl.label)}
+                  </button>
+                `).join('')}
+              </div>`}
+
+              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+                <button type="button" class="primary" data-action="success-start-assessment" data-patient="${esc(p.id)}" style="font-size:13.5px;padding:9px 20px;font-weight:700;background:#168F88;color:#FFFFFF;border:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(22,143,136,0.3);">
+                  ▶ Conduct Initial Assessment Now →
                 </button>
-              ` : `
-                <button type="button" class="btn-outline-primary" data-action="success-confirm-assessment" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;font-weight:600;border:1.5px solid #168F88;color:#168F88;background:#fff;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
-                  📅 Book Slot for Later (${esc(activeSlot.timeDisplay)})
+                ${hasBookedAssessment ? `
+                  <button type="button" class="btn-outline-primary" data-action="success-open-scheduling" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;font-weight:600;border:1.5px solid #10b981;color:#047857;background:#ecfdf5;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+                    ✓ Booked (${esc(asmtWhen)}) • View Calendar
+                  </button>
+                ` : `
+                  <button type="button" class="btn-outline-primary" data-action="success-confirm-assessment" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;font-weight:600;border:1.5px solid #168F88;color:#168F88;background:#fff;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+                    📅 Book Slot (${esc(activeSlot.timeDisplay)})
+                  </button>
+                `}
+                <button type="button" class="light" data-action="open-create-invoice" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 14px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;">
+                  💳 Collect Registration Fee
                 </button>
-              `}
-              <button type="button" class="light" data-action="success-open-scheduling" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 14px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;">
-                Calendar
-              </button>
+              </div>
             </div>
-          </div>
+          `)}
 
           <!-- Flags Carried to Profile -->
           <div class="card" style="padding:20px;">
@@ -6396,6 +6463,440 @@ function renderEnquiryCard(e) {
 
 
 // ----------------------------------------------------------------------------
+
+
+// ============================================================================
+// CENTRAL PATIENT JOURNEY ENGINE & LIFECYCLE EVALUATOR
+// Evaluates real database records to compute the 10-Stage Patient Lifecycle.
+// ============================================================================
+function getPatientJourney(p) {
+  if (!p) return { stages: [], overallPct: 0, completedCount: 0, totalCount: 10, activeStage: null, careSetting: 'Outpatient' };
+  const pid = p.id;
+  const pData = p.data || {};
+  const setting = (pData.care_setting || p.care_setting || 'Outpatient').trim();
+
+  // 1. REGISTRATION & INTAKE
+  const regDate = (p.created_at || '').split('T')[0] || (pData.registration_date) || C.today();
+  const st1 = {
+    id: 1,
+    title: 'Patient Registration',
+    key: 'registration',
+    badge: 'Stage 1',
+    status: 'Completed',
+    date: regDate,
+    staff: pData.registered_by || 'Reception Desk',
+    summary: `Registered as ${setting} • Code: ${p.patient_code || pData.patient_id || pid.slice(0, 8)}`,
+    details: `Demographics, contact info, and mandatory consent recorded on file.`,
+    actionText: 'View Registration Profile',
+    actionKey: 'registration',
+    icon: '👤'
+  };
+
+  // 2. TRIAGE & CARE SETTING
+  const triageDone = !!(pData.concern || p.concern);
+  const priority = p.priority || pData.priority || 'Routine';
+  const st2 = {
+    id: 2,
+    title: 'Triage & Care Setting',
+    key: 'triage',
+    badge: 'Stage 2',
+    status: triageDone ? 'Completed' : 'In Progress',
+    date: regDate,
+    staff: 'Triage Nurse / Reception',
+    summary: `Care Setting: ${setting} • Priority: ${priority}`,
+    details: `Chief Complaint: ${pData.concern || p.concern || 'Awaiting clinical triage notes'}`,
+    actionText: triageDone ? 'Review Triage Info' : 'Complete Triage',
+    actionKey: 'triage',
+    icon: '🏥'
+  };
+
+  // 3. APPOINTMENT OR ADMISSION
+  let st3 = null;
+  if (['Inpatient', 'IPD'].includes(setting)) {
+    const adm = (s?.admissions || []).find(a => a.patient === pid && a.status !== 'Discharged') || (s?.admissions || []).find(a => a.patient === pid);
+    const isAdmitted = adm && adm.status !== 'Discharged';
+    st3 = {
+      id: 3,
+      title: 'Inpatient Bed Admission',
+      key: 'admission',
+      badge: 'Stage 3 (IPD)',
+      status: adm ? 'Completed' : 'Pending',
+      date: (adm?.data?.admitted_date) || (adm?.created_at || '').split('T')[0] || null,
+      staff: (adm?.data?.primary_therapist) || 'Ward Incharge',
+      summary: adm ? `Admitted to Bed ${adm.bed} (Status: ${adm.status || 'Active'})` : 'No inpatient bed allocated yet.',
+      details: adm ? `Ward admission active. Initial admission deposit recorded.` : 'Select available bed and record admission deposit.',
+      actionText: adm ? 'View Ward Bed Board' : 'Assign Bed Now',
+      actionKey: 'admission',
+      icon: '🛏️'
+    };
+  } else if (['Home Visit', 'Home', 'Home Care', 'Home Rehab'].includes(setting)) {
+    const hv = (s?.homeVisits || []).find(h => h.patient === pid);
+    st3 = {
+      id: 3,
+      title: 'Home Care Dispatch',
+      key: 'home_visit',
+      badge: 'Stage 3 (Home)',
+      status: hv ? (hv.status === 'Completed' ? 'Completed' : 'In Progress') : 'Pending',
+      date: hv?.date || null,
+      staff: staffName(hv?.therapist) || 'Field Coordinator',
+      summary: hv ? `Visit ${hv.status} at ${hv.address || pData.address || 'Address on file'}` : 'Domiciliary visit scheduling pending.',
+      details: hv ? `Visiting Therapist: ${staffName(hv.therapist)} • Travel: ${hv.travel_time || '30 mins'}` : 'Assign field therapist and schedule travel departure window.',
+      actionText: hv ? 'View Home Visit' : 'Schedule Home Visit',
+      actionKey: 'home_visit',
+      icon: '🚗'
+    };
+  } else {
+    // OPD
+    const appts = (s?.appointments || []).filter(a => a.patient === pid);
+    const evalAppt = appts.find(a => a.purpose === 'Initial assessment' || a.purpose === 'Doctor consultation') || appts[0];
+    const isDone = evalAppt && evalAppt.status === 'Completed';
+    const isInProg = evalAppt && ['Scheduled', 'Booked', 'In session', 'Confirmed'].includes(evalAppt.status);
+    st3 = {
+      id: 3,
+      title: 'Consultation Booking',
+      key: 'appointment',
+      badge: 'Stage 3 (OPD)',
+      status: isDone ? 'Completed' : (isInProg ? 'In Progress' : 'Pending'),
+      date: evalAppt ? `${evalAppt.date} ${fmtTime12(evalAppt.time)}` : null,
+      staff: staffName(evalAppt?.therapist) || 'Front Desk',
+      summary: evalAppt ? `${evalAppt.purpose} in ${evalAppt.room || 'Therapy Room'} (${evalAppt.status})` : 'Initial evaluation consultation slot pending.',
+      details: evalAppt ? `Therapist: ${staffName(evalAppt.therapist)} • Duration: ${evalAppt.duration || 45} mins` : 'Book a 45-min outpatient clinical evaluation slot.',
+      actionText: evalAppt ? 'View Appointment' : 'Book Consultation Slot',
+      actionKey: 'appointment',
+      icon: '📅'
+    };
+  }
+
+  // 4. CLINICAL ASSESSMENT
+  const asts = (s?.assessments || []).filter(a => a.patient === pid);
+  const signedAst = asts.find(a => a.status === 'Signed' || (a.data || {}).status === 'Signed');
+  const draftAst = asts.find(a => a.status !== 'Signed' && (a.data || {}).status !== 'Signed');
+  const st4 = {
+    id: 4,
+    title: 'Clinical Assessment',
+    key: 'assessment',
+    badge: 'Stage 4',
+    status: signedAst ? 'Completed' : (draftAst ? 'In Progress' : 'Pending'),
+    date: signedAst ? (signedAst.created_at || '').split('T')[0] : (draftAst ? (draftAst.created_at || '').split('T')[0] : null),
+    staff: staffName(signedAst?.author || draftAst?.author) || 'Clinical Lead / Physio',
+    summary: signedAst ? `Signed Diagnosis: ${signedAst.diagnosis || (signedAst.data || {}).diagnosis || 'Assessment Finalized'}` : (draftAst ? 'Draft assessment recorded; awaiting clinical lead signature.' : 'Full clinical evaluation & musculoskeletal examination pending.'),
+    details: signedAst ? `Assessment finalized and signed. Ready for Rehabilitation Care Plan.` : (draftAst ? 'Review findings, pain scores, and finalize physician signature.' : 'Perform physical exam, baseline pain scale, and clinical findings.'),
+    actionText: signedAst ? 'View Assessment' : (draftAst ? 'Review & Sign Assessment' : 'Start Clinical Assessment'),
+    actionKey: 'assessment',
+    icon: '🩺'
+  };
+
+  // 5. CARE PLANNING
+  const plans = (s?.plans || []).filter(p => p.patient === pid);
+  const activePlan = plans.find(p => p.status === 'Active');
+  const draftPlan = plans.find(p => p.status !== 'Active');
+  const st5 = {
+    id: 5,
+    title: 'Rehabilitation Care Plan',
+    key: 'plan',
+    badge: 'Stage 5',
+    status: activePlan ? 'Completed' : (draftPlan ? 'In Progress' : (signedAst ? 'Pending' : 'Blocked')),
+    date: activePlan ? (activePlan.created_at || '').split('T')[0] : null,
+    staff: staffName(activePlan?.author || draftPlan?.author) || 'Physiotherapist',
+    summary: activePlan ? `Active Plan: ${activePlan.total_sessions || 10} sessions (${(activePlan.data || {}).goal || 'Functional recovery'})` : (signedAst ? 'Ready for plan formulation based on signed assessment.' : 'Prerequisite: Signed Clinical Assessment required before plan formulation.'),
+    details: activePlan ? `Therapies: ${(activePlan.data || {}).therapies || 'Physiotherapy'} • Est. Total: ₹${(activePlan.data || {}).estimated_total || 0}` : (signedAst ? 'Formulate individualized rehabilitation goals, modalities, and frequency.' : 'Assessment must be signed before Care Plan can be approved.'),
+    actionText: activePlan ? 'View Active Care Plan' : (draftPlan ? 'Activate Care Plan' : 'Create Care Plan'),
+    actionKey: 'plan',
+    icon: '📋'
+  };
+
+  // 6. TREATMENT EXECUTION
+  const notes = (s?.notes || []).filter(n => n.patient === pid);
+  const totSessions = activePlan ? (activePlan.total_sessions || 10) : 10;
+  const sessionsDone = activePlan?.sessions_done || notes.length;
+  const allSessionsDone = sessionsDone >= totSessions && totSessions > 0;
+  const st6 = {
+    id: 6,
+    title: 'Treatment Execution',
+    key: 'treatment',
+    badge: 'Stage 6',
+    status: allSessionsDone ? 'Completed' : (sessionsDone > 0 ? 'In Progress' : (activePlan ? 'In Progress' : 'Blocked')),
+    date: notes.length ? (notes[notes.length - 1].created_at || '').split('T')[0] : null,
+    staff: 'Rehab Multidisciplinary Team',
+    summary: activePlan ? `${sessionsDone} of ${totSessions} prescribed sessions documented (${Math.round((sessionsDone / Math.max(1, totSessions)) * 100)}%).` : 'Prerequisite: Approved Care Plan required to deliver treatment.',
+    details: activePlan ? `Latest SOAP Note: ${notes.length ? (notes[notes.length - 1].data?.treatment || 'Treatment documented') : 'No therapy notes recorded yet'}` : 'Approved Care Plan establishes authorized treatment modalities.',
+    actionText: 'Open Session Notes',
+    actionKey: 'treatment',
+    icon: '⚡'
+  };
+
+  // 7. PROGRESS REVIEW & OUTCOMES
+  const reviews = (s?.reviews || []).filter(r => r.patient === pid);
+  const latestReview = reviews[reviews.length - 1];
+  const midPointDue = sessionsDone >= Math.max(2, Math.floor(totSessions / 2));
+  const st7 = {
+    id: 7,
+    title: 'Progress Review & Outcomes',
+    key: 'review',
+    badge: 'Stage 7',
+    status: reviews.length > 0 ? 'Completed' : (midPointDue ? 'In Progress' : 'Pending'),
+    date: latestReview ? (latestReview.created_at || '').split('T')[0] : null,
+    staff: staffName(latestReview?.author) || 'Clinical Lead',
+    summary: latestReview ? `Outcome Score: ${latestReview.functional_score || 'N/A'} • Decision: ${latestReview.decision || 'Continue Treatment'}` : (midPointDue ? 'Mid-course clinical evaluation & re-assessment is due.' : 'Scheduled at mid-treatment milestones.'),
+    details: latestReview ? `Observations: ${(latestReview.data || {}).notes || 'Milestones evaluated'}` : 'Evaluate VAS pain reduction, functional mobility, and goal achievement.',
+    actionText: reviews.length ? 'View Reviews' : 'Conduct Outcome Review',
+    actionKey: 'review',
+    icon: '📊'
+  };
+
+  // 8. CLINICAL DISCHARGE & BED RELEASE
+  const discharges = (s?.clinicalDischarges || []).filter(d => d.patient === pid);
+  const dis = discharges[discharges.length - 1];
+  let bedStatus = null;
+  if (['Inpatient', 'IPD'].includes(setting)) {
+    const adm = (s?.admissions || []).find(a => a.patient === pid);
+    if (adm) {
+      const bObj = (s?.beds || []).find(b => b.id === adm.bed);
+      bedStatus = bObj?.status;
+    }
+  }
+  const isMedicallyDischarged = !!dis;
+  const isBedReady = !bedStatus || bedStatus === 'Ready' || bedStatus === 'Available';
+  const st8 = {
+    id: 8,
+    title: 'Clinical Discharge',
+    key: 'discharge',
+    badge: 'Stage 8',
+    status: isMedicallyDischarged ? (isBedReady ? 'Completed' : 'In Progress') : (allSessionsDone ? 'In Progress' : 'Pending'),
+    date: dis ? (dis.discharge_date || (dis.created_at || '').split('T')[0]) : null,
+    staff: staffName(dis?.author) || 'Clinical Lead / Doctor',
+    summary: dis ? `Discharge Approved • Condition: ${(dis.data || {}).condition_at_discharge || 'Goals met'}${bedStatus === 'Cleaning' ? ' • Bed in Housekeeping Cleaning' : ''}` : (allSessionsDone ? 'All sessions completed; ready for final clinical discharge summary.' : 'Pending treatment completion and goal verification.'),
+    details: dis ? `Home Exercise Plan provided • Precautions and red flags documented.` : 'Document treatment outcome, home exercise plan, and clinical approval.',
+    actionText: dis ? (bedStatus === 'Cleaning' ? 'Sanitize Bed & Mark Ready' : 'View Discharge Summary') : 'Approve Clinical Discharge',
+    actionKey: 'discharge',
+    icon: '🏁'
+  };
+
+  // 9. BILLING & FINANCIAL CLEARANCE
+  const fin = getPatientFinancials(pid);
+  const isFinCleared = fin.totalBilled > 0 && fin.balance <= 0;
+  const st9 = {
+    id: 9,
+    title: 'Financial Clearance',
+    key: 'billing',
+    badge: 'Stage 9',
+    status: isFinCleared ? 'Completed' : (fin.balance > 0 ? 'In Progress' : (fin.totalBilled > 0 ? 'In Progress' : 'Pending')),
+    date: fin.totalPaid > 0 ? C.today() : null,
+    staff: 'Accounts & Billing Officer',
+    summary: isFinCleared ? `Financial Clearance Granted • Total ₹${fin.totalBilled.toLocaleString('en-IN')} settled in full.` : (fin.balance > 0 ? `Outstanding Balance: ₹${fin.balance.toLocaleString('en-IN')} (Billed: ₹${fin.totalBilled.toLocaleString('en-IN')}, Paid: ₹${fin.totalPaid.toLocaleString('en-IN')})` : 'Charges accumulating during care delivery.'),
+    details: isFinCleared ? 'Ledger balanced to zero. Clearance receipt generated.' : 'Settle remaining charges before final discharge clearance stamp.',
+    actionText: fin.balance > 0 ? 'Settle Balance Now' : 'View Invoices & Receipts',
+    actionKey: 'billing',
+    icon: '💳'
+  };
+
+  // 10. FOLLOW-UP & RECOVERY
+  const fuAppt = (s?.appointments || []).find(a => a.patient === pid && ['Re-evaluation', 'Follow-up'].includes(a.purpose));
+  const isFuCompleted = fuAppt && fuAppt.status === 'Completed';
+  const isFuScheduled = fuAppt && ['Scheduled', 'Booked'].includes(fuAppt.status);
+  const st10 = {
+    id: 10,
+    title: 'Follow-up & Recovery',
+    key: 'followup',
+    badge: 'Stage 10',
+    status: isFuCompleted ? 'Completed' : (isFuScheduled ? 'In Progress' : (dis ? 'In Progress' : 'Pending')),
+    date: fuAppt?.date || null,
+    staff: staffName(fuAppt?.therapist) || 'Care Coordinator',
+    summary: isFuCompleted ? `Follow-up evaluation completed on ${fuAppt.date} • Recovery sustained.` : (isFuScheduled ? `Follow-up appointment scheduled for ${fuAppt.date} (${fmtTime12(fuAppt.time)}).` : (dis ? 'Discharge complete; 2-week follow-up appointment recommended.' : 'Long-term outcome monitoring scheduled post-discharge.')),
+    details: isFuCompleted ? 'Patient evaluated for maintenance and home exercise adherence.' : 'Schedule post-discharge recall or initiate a new treatment episode.',
+    actionText: isFuScheduled ? 'View Follow-up Slot' : 'Schedule 2-Week Follow-up',
+    actionKey: 'followup',
+    icon: '🔄'
+  };
+
+  const allStages = [st1, st2, st3, st4, st5, st6, st7, st8, st9, st10];
+  const completedCount = allStages.filter(st => st.status === 'Completed').length;
+  const overallPct = Math.round((completedCount / allStages.length) * 100);
+
+  // Active Stage is first one that is 'In Progress', or first 'Pending'
+  const activeStage = allStages.find(st => st.status === 'In Progress') || allStages.find(st => st.status === 'Pending') || allStages[allStages.length - 1];
+
+  return {
+    stages: allStages,
+    completedCount,
+    totalCount: allStages.length,
+    overallPct,
+    activeStage,
+    careSetting: setting
+  };
+}
+window.getPatientJourney = getPatientJourney;
+
+
+
+// ============================================================================
+// PATIENT JOURNEY STEPPER COMPONENT
+// Horizontal 10-Stage Visual Stepper Header
+// ============================================================================
+function renderPatientJourneyStepper(journey, p) {
+  if (!journey || !journey.stages || !journey.stages.length) return '';
+  const active = journey.activeStage || journey.stages[0];
+
+  return `
+    <div class="patient-journey-stepper-wrap" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:18px 22px;margin-bottom:18px;box-shadow:0 1px 4px rgba(0,0,0,0.03);">
+      <!-- Stepper Top Bar: Title & Progress Bar -->
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span style="width:30px;height:30px;border-radius:8px;background:#f0fdfa;color:#168F88;display:inline-flex;align-items:center;justify-content:center;font-size:16px;">🗺️</span>
+          <div>
+            <h3 style="margin:0;font-size:15px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:8px;">
+              Patient Care Journey
+              <span style="font-size:11px;font-weight:600;background:#f1f5f9;color:#475569;padding:2px 8px;border-radius:12px;">${esc(journey.careSetting)}</span>
+            </h3>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;">
+          <span style="font-size:12.5px;font-weight:700;color:#168F88;">${journey.overallPct}% Completed (${journey.completedCount}/10 Stages)</span>
+          <div style="width:140px;height:8px;background:#e2e8f0;border-radius:10px;overflow:hidden;">
+            <div style="width:${journey.overallPct}%;background:linear-gradient(90deg, #168F88, #10b981);height:100%;border-radius:10px;transition:width 0.3s ease;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 10-Step Visual Stepper Bar -->
+      <div class="journey-stepper-bar" style="display:grid;grid-template-columns:repeat(10, 1fr);gap:4px;margin-bottom:16px;overflow-x:auto;padding-bottom:4px;">
+        ${journey.stages.map((st, idx) => {
+          const isComp = st.status === 'Completed';
+          const isInProg = st.status === 'In Progress';
+          const isBlock = st.status === 'Blocked';
+          const isActive = active.id === st.id;
+
+          const bg = isComp ? '#ecfdf5' : (isInProg ? '#eff6ff' : (isBlock ? '#fffbeb' : '#f8fafc'));
+          const border = isComp ? '#10b981' : (isInProg ? '#3b82f6' : (isBlock ? '#f59e0b' : '#cbd5e1'));
+          const textCol = isComp ? '#065f46' : (isInProg ? '#1e40af' : (isBlock ? '#92400e' : '#64748b'));
+          const icon = isComp ? '✓' : (isInProg ? '●' : (isBlock ? '⚠' : (idx + 1)));
+
+          return `
+            <button type="button" class="journey-step-btn ${isActive ? 'active-step' : ''}" data-action="journey-step" data-step="${st.id}" data-patient="${esc(p.id)}" style="background:${bg};border:1.5px solid ${border};border-radius:8px;padding:8px 4px;text-align:center;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;transition:all 0.15s ease;position:relative;${isActive ? 'box-shadow:0 0 0 2px rgba(22,143,136,0.3);' : ''}" title="${esc(st.title)}: ${st.status} - ${esc(st.summary)}">
+              <span style="width:22px;height:22px;border-radius:50%;background:${isComp ? '#10b981' : (isInProg ? '#3b82f6' : (isBlock ? '#f59e0b' : '#e2e8f0'))};color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;">
+                ${icon}
+              </span>
+              <span style="font-size:10.5px;font-weight:700;color:${textCol};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">
+                ${st.id}. ${esc(st.key.slice(0, 7))}
+              </span>
+              <span style="font-size:9.5px;color:${textCol};opacity:0.85;white-space:nowrap;">
+                ${st.status}
+              </span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+
+      <!-- Smart Next Action Recommendation Card -->
+      <div class="journey-next-action-card" style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <span style="font-size:22px;">👉</span>
+          <div>
+            <div style="font-size:11px;font-weight:700;color:#0f766e;text-transform:uppercase;letter-spacing:0.5px;">
+              Recommended Next Action • ${active.badge}: ${esc(active.title)}
+            </div>
+            <div style="font-size:13.5px;font-weight:600;color:#134e4a;margin-top:2px;">
+              ${esc(active.summary)}
+            </div>
+          </div>
+        </div>
+        <div>
+          <button type="button" class="primary" data-action="journey-action" data-stage="${active.actionKey}" data-patient="${esc(p.id)}" style="background:#168F88;color:#FFFFFF;padding:8px 18px;border-radius:6px;font-size:13px;font-weight:700;border:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(22,143,136,0.3);">
+            ${esc(active.actionText)} →
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+window.renderPatientJourneyStepper = renderPatientJourneyStepper;
+
+
+// ============================================================================
+// CENTRAL PATIENT JOURNEY TAB (Complete 10-Stage Detailed View)
+// ============================================================================
+function renderProfileJourneyTab(p, pData, journey) {
+  if (!journey) journey = getPatientJourney(p);
+
+  return `
+    <div style="display:flex;flex-direction:column;gap:16px;">
+      <!-- Top Overview Bar -->
+      <div class="card" style="padding:16px 20px;border-radius:10px;border:1px solid #e2e8f0;background:#ffffff;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+        <div>
+          <h2 style="margin:0 0 4px;font-size:16px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:8px;">
+            Patient Journey Pipeline & Stage Tracking
+          </h2>
+          <span style="font-size:13px;color:#64748b;">
+            Care Setting: <b>${esc(journey.careSetting)}</b> • Registered: <b>${esc((p.created_at || '').split('T')[0] || C.today())}</b> • Overall Completion: <b>${journey.overallPct}%</b>
+          </span>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button type="button" class="light" data-action="journey-new-episode" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;border-radius:6px;" title="Initiate a new care plan / clinical episode without re-registering">
+            🔄 New Care Episode
+          </button>
+          <button type="button" class="light" data-action="set-profile-sub-tab" data-value="Overview" style="font-size:12.5px;padding:7px 14px;border-radius:6px;">
+            Switch to Overview Tab
+          </button>
+        </div>
+      </div>
+
+      <!-- 10 Detailed Stage Cards Grid -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+        ${journey.stages.map(st => {
+          const isComp = st.status === 'Completed';
+          const isInProg = st.status === 'In Progress';
+          const isBlock = st.status === 'Blocked';
+
+          const badgeBg = isComp ? '#ecfdf5' : (isInProg ? '#eff6ff' : (isBlock ? '#fffbeb' : '#f8fafc'));
+          const badgeCol = isComp ? '#065f46' : (isInProg ? '#1e40af' : (isBlock ? '#92400e' : '#64748b'));
+          const badgeBorder = isComp ? '#a7f3d0' : (isInProg ? '#bfdbfe' : (isBlock ? '#fde68a' : '#e2e8f0'));
+
+          return `
+            <div class="card" style="padding:18px;border-radius:10px;border:1px solid #e2e8f0;background:#ffffff;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.02);border-left:4px solid ${isComp ? '#10b981' : (isInProg ? '#3b82f6' : (isBlock ? '#f59e0b' : '#cbd5e1'))};">
+              <div>
+                <!-- Card Header -->
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px;">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span style="font-size:18px;">${st.icon}</span>
+                    <div>
+                      <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;">${st.badge}</div>
+                      <h4 style="margin:0;font-size:14.5px;font-weight:700;color:#0f172a;">${esc(st.title)}</h4>
+                    </div>
+                  </div>
+                  <span style="background:${badgeBg};color:${badgeCol};border:1px solid ${badgeBorder};font-size:11px;font-weight:700;padding:3px 8px;border-radius:12px;">
+                    ${isComp ? '✓ Completed' : (isInProg ? '● In Progress' : (isBlock ? '⚠ Blocked' : '○ Pending'))}
+                  </span>
+                </div>
+
+                <!-- Summary Text -->
+                <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;margin-bottom:12px;font-size:13px;color:#1e293b;line-height:1.45;">
+                  <b>${esc(st.summary)}</b>
+                  <div style="font-size:12px;color:#64748b;margin-top:4px;">${esc(st.details)}</div>
+                </div>
+
+                <!-- Metadata Row -->
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#64748b;margin-bottom:14px;">
+                  <span>👤 Staff: <b>${esc(st.staff)}</b></span>
+                  <span>🗓️ Date: <b>${esc(st.date || 'Pending')}</b></span>
+                </div>
+              </div>
+
+              <!-- Action Button Footer -->
+              <div style="border-top:1px solid #f1f5f9;padding-top:12px;display:flex;justify-content:flex-end;">
+                <button type="button" class="${isComp ? 'light' : 'primary'}" data-action="journey-action" data-stage="${st.actionKey}" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:6px 14px;border-radius:6px;cursor:pointer;font-weight:600;">
+                  ${esc(st.actionText)} →
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+window.renderProfileJourneyTab = renderProfileJourneyTab;
+
+
 // 4. PROFILE AND CONTACTS (Header Card + 7 Comprehensive Tabs)
 // ----------------------------------------------------------------------------
 function viewPatientProfile() {
@@ -6451,7 +6952,8 @@ function viewPatientProfile() {
   // RBAC Permission check for Medical History
   const canViewMedical = user.role === 'admin' || user.role === 'clinical_lead';
 
-  const tab = profileSubTab || 'Overview';
+  const journey = getPatientJourney(p);
+  const tab = profileSubTab || 'Patient Journey';
 
   return `
     <div class="breadcrumb-nav" style="margin-bottom:14px;font-size:12.5px;">
@@ -6514,17 +7016,21 @@ function viewPatientProfile() {
       ${canSendWA() ? waStatusLine(p) : ''}
     </div>
 
-    <!-- 2. SEVEN TABS NAVIGATION -->
+    <!-- 2. PATIENT JOURNEY STEPPER HEADER -->
+    ${renderPatientJourneyStepper(journey, p)}
+
+    <!-- 3. TEN TABS NAVIGATION -->
     <div class="profile-tabs-bar" style="display:flex;gap:4px;border-bottom:1px solid #e2e8f0;margin-bottom:20px;overflow-x:auto;">
-      ${['Overview', 'Demographics', 'Contacts', 'Documents', 'Medical History', 'Episodes', 'Billing', 'Diagnostics'].map(tName => `
+      ${['Patient Journey', 'Overview', 'Demographics', 'Contacts', 'Documents', 'Medical History', 'Episodes', 'Billing', 'Diagnostics'].map(tName => `
         <button type="button" class="profile-tab-btn ${tab.toLowerCase() === tName.toLowerCase() ? 'active' : ''}" data-action="set-profile-sub-tab" data-value="${tName}">
           ${tName}
         </button>
       `).join('')}
     </div>
 
-    <!-- 3. TAB CONTENT DISPATCH -->
+    <!-- 4. TAB CONTENT DISPATCH -->
     <div class="profile-tab-content">
+      ${tab.toLowerCase() === 'patient journey' ? renderProfileJourneyTab(p, pData, journey) : ''}
       ${tab.toLowerCase() === 'overview' ? renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone, totalSessions, sessionPct, nextAppt, charges, payments, balance, docs, fin) : ''}
       ${tab.toLowerCase() === 'demographics' ? renderProfileDemographicsTab(p, pData) : ''}
       ${tab.toLowerCase() === 'contacts' ? renderProfileContactsTab(p, pData) : ''}
@@ -7228,15 +7734,26 @@ function renderProfileBillingTab(p, fin) {
               </tr>
             </thead>
             <tbody>
-              ${patientPayments.length > 0 ? patientPayments.map(py => `
+              ${patientPayments.length > 0 ? patientPayments.map(py => {
+                let refDisplay = py.reference || 'General Payment';
+                if (refDisplay.startsWith('reg:')) {
+                  refDisplay = 'Registration Fee Receipt';
+                } else if (refDisplay.startsWith('invoice:')) {
+                  const invId = refDisplay.replace('invoice:', '');
+                  const linkedInv = (s.invoices || []).find(i => i.id === invId || i.invoice_code === invId);
+                  refDisplay = linkedInv?.data?.invoice_id || linkedInv?.invoice_code || ('Invoice #' + invId.slice(0, 8).toUpperCase());
+                } else if (refDisplay.length > 25 && refDisplay.includes('-')) {
+                  refDisplay = 'Receipt #' + refDisplay.slice(0, 8).toUpperCase();
+                }
+                return `
                 <tr>
                   <td>${esc(py.date)}</td>
-                  <td><b>${esc(py.reference || 'General Payment')}</b></td>
+                  <td><b>${esc(refDisplay)}</b></td>
                   <td><span class="badge blue" style="font-size:11px;">${esc(py.method || 'Cash')}</span></td>
                   <td style="color:#059669;font-weight:700;">${money(py.amount)}</td>
                   <td style="color:#64748b;font-size:12.5px;">${esc(staffName(py.author) || 'Accounts Team')}</td>
                 </tr>
-              `).join('') : `
+              `;}).join('') : `
                 <tr><td colspan="5" style="text-align:center;padding:20px;color:#94a3b8;">No payment receipts recorded for this patient.</td></tr>
               `}
             </tbody>
@@ -7260,14 +7777,25 @@ function renderProfileBillingTab(p, fin) {
               </tr>
             </thead>
             <tbody>
-              ${patientCharges.length > 0 ? patientCharges.map(c => `
+              ${patientCharges.length > 0 ? patientCharges.map(c => {
+                let srcDisplay = c.source || 'ledger';
+                if (srcDisplay.startsWith('invoice:')) {
+                  const invId = srcDisplay.replace('invoice:', '');
+                  const linkedInv = (s.invoices || []).find(i => i.id === invId || i.invoice_code === invId);
+                  srcDisplay = linkedInv?.data?.invoice_id || linkedInv?.invoice_code || ('INV-' + invId.slice(0, 6).toUpperCase());
+                } else if (srcDisplay.startsWith('reg:')) {
+                  srcDisplay = 'Registration';
+                } else if (srcDisplay.length > 25 && srcDisplay.includes('-')) {
+                  srcDisplay = 'Ref-' + srcDisplay.slice(0, 6).toUpperCase();
+                }
+                return `
                 <tr>
                   <td>${esc(c.date)}</td>
                   <td><b>${esc(c.description)}</b></td>
-                  <td style="font-size:11.5px;color:#64748b;"><code>${esc(c.source || 'ledger')}</code></td>
+                  <td style="font-size:11.5px;color:#0284c7;font-weight:600;"><span class="badge light" style="font-family:monospace;font-size:11px;">${esc(srcDisplay)}</span></td>
                   <td style="font-weight:700;color:#0f172a;">${money(c.amount)}</td>
                 </tr>
-              `).join('') : `
+              `;}).join('') : `
                 <tr><td colspan="4" style="text-align:center;padding:20px;color:#94a3b8;">No ledger charges recorded for this patient.</td></tr>
               `}
             </tbody>
@@ -13496,6 +14024,95 @@ document.addEventListener('click', async e => {
     else if (a === 'set-profile-sub-tab') {
       profileSubTab = v;
       render();
+    }
+    else if (a === 'journey-step') {
+      const ptId = b.dataset.patient || selected;
+      selected = ptId;
+      profileSubTab = 'Patient Journey';
+      page = 'Profile & Contacts';
+      syncNavGroupForPage('Patient Registration');
+      render();
+      window.scrollTo(0, 0);
+    }
+    else if (a === 'journey-new-episode') {
+      const ptId = b.dataset.patient || selected;
+      selected = ptId;
+      astSelectedPatient = ptId;
+      astDraft = { patientId: ptId, assessment_type: 'Re-evaluation' };
+      astViewMode = 'form';
+      page = 'Initial Assessment';
+      syncNavGroupForPage('Clinical Assessment');
+      render();
+      window.scrollTo(0, 0);
+      toast('Initiated new care episode: please record re-assessment.', 'info');
+    }
+    else if (a === 'journey-action') {
+      const ptId = b.dataset.patient || selected;
+      const stage = b.dataset.stage;
+      selected = ptId;
+
+      if (stage === 'registration') {
+        profileSubTab = 'Demographics';
+        page = 'Profile & Contacts';
+        syncNavGroupForPage('Patient Registration');
+      } else if (stage === 'triage') {
+        profileSubTab = 'Overview';
+        page = 'Profile & Contacts';
+        syncNavGroupForPage('Patient Registration');
+      } else if (stage === 'admission') {
+        bedWardFilter = 'All';
+        page = 'Bed Board';
+        syncNavGroupForPage('Admissions & Beds');
+      } else if (stage === 'home_visit') {
+        page = 'Home Visits';
+        syncNavGroupForPage('Home Visits');
+      } else if (stage === 'appointment') {
+        page = 'Scheduling';
+        syncNavGroupForPage('Scheduling');
+      } else if (stage === 'assessment') {
+        astSelectedPatient = ptId;
+        astDraft = null;
+        astViewMode = 'form';
+        page = 'Initial Assessment';
+        syncNavGroupForPage('Clinical Assessment');
+      } else if (stage === 'plan') {
+        const pt = patient(ptId);
+        const signedAst = (s?.assessments || []).find(x => x.patient === ptId && (x.status === 'Signed' || (x.data || {}).status === 'Signed'));
+        planDraft = {
+          patientId: ptId,
+          diagnosis: signedAst?.diagnosis || (signedAst?.data || {}).diagnosis || (pt?.data || {}).concern || 'Rehab protocol',
+          care_setting: (pt?.data || {}).care_setting || pt?.care_setting || 'Outpatient',
+          total_sessions: 10,
+          sessions_per_week: 3,
+          rate_per_session: 800,
+          measurable_targets: 'Restore painless functional mobility and independence'
+        };
+        page = 'New Care Plan';
+        syncNavGroupForPage('Care Planning');
+      } else if (stage === 'treatment') {
+        todaySessionPatientId = ptId;
+        page = "Today's Sessions";
+        syncNavGroupForPage('Therapy Sessions');
+      } else if (stage === 'review') {
+        progressSelectedPatientId = ptId;
+        page = 'Progress & Outcomes';
+        syncNavGroupForPage('Progress & Outcomes');
+      } else if (stage === 'discharge') {
+        dischargeSelectedPatient = ptId;
+        dischargeTab = 'summary';
+        page = 'Discharge & Follow-up';
+        syncNavGroupForPage('Care Planning');
+      } else if (stage === 'billing') {
+        page = 'Bills';
+        syncNavGroupForPage('Billing & Payments');
+      } else if (stage === 'followup') {
+        dischargeSelectedPatient = ptId;
+        dischargeTab = 'followup';
+        page = 'Discharge & Follow-up';
+        syncNavGroupForPage('Care Planning');
+      }
+      render();
+      window.scrollTo(0, 0);
     }
     else if (a === 'nav-new-assessment') {
       const ptId = b.dataset.patient;

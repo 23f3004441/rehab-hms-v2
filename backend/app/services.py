@@ -2103,8 +2103,11 @@ def apply(db, action: str, x, actor: User):
         )
         db.add(a6)
 
-        ds_count = db.scalar(select(func.count(Discharge.id))) or 0
-        ds_code = f"DS-{ds_count + 1:04d}"
+        ds_num = (db.scalar(select(func.count(Discharge.id))) or 0) + 1
+        ds_code = f"DS-{ds_num:04d}"
+        while db.scalar(select(Discharge.id).where(Discharge.discharge_code == ds_code)):
+            ds_num += 1
+            ds_code = f"DS-{ds_num:04d}"
         entity = Discharge(
             patient=pid,
             care_plan_id=data.get('care_plan_id'),
@@ -2223,8 +2226,11 @@ def apply(db, action: str, x, actor: User):
                 require(actor.role == 'admin', "Only an Administrator can authorize a discharge override with unpaid balance.", 403)
                 require(data.get('override_reason'), "Administrator override reason is required.")
 
-        ds_count = db.scalar(select(func.count(Discharge.id))) or 0
-        ds_code = f"DS-{ds_count + 1:04d}"
+        ds_num = (db.scalar(select(func.count(Discharge.id))) or 0) + 1
+        ds_code = f"DS-{ds_num:04d}"
+        while db.scalar(select(Discharge.id).where(Discharge.discharge_code == ds_code)):
+            ds_num += 1
+            ds_code = f"DS-{ds_num:04d}"
         raw_end = getattr(x, 'end', None) or getattr(x, 'date', None) or data.get('end') or data.get('date')
         if raw_end:
             try:
@@ -2285,36 +2291,50 @@ def apply(db, action: str, x, actor: User):
             }
         )
 
-        # 4. Schedule 2-Week and 6-Week Follow-Up Appointments
+        # 4. Schedule 2-Week and 6-Week Follow-Up Appointments (only if care plan exists)
         active_plan = db.scalar(select(Plan).where(Plan.patient == pid).order_by(Plan.created_at.desc()).limit(1))
-        plan_id = active_plan.id if active_plan else ''
-        therapist_id = actor.id
+        if active_plan:
+            plan_id = active_plan.id
+            active_therapist = db.scalar(select(User.id).where(User.role.in_(['therapist', 'clinical_lead']), User.active == True).limit(1)) or actor.id
 
-        if data.get('schedule_2wk_followup', True):
-            two_wk_date = (end_d + timedelta(days=14)).isoformat()
-            db.add(Appointment(
-                patient=pid,
-                plan=plan_id,
-                therapist=therapist_id,
-                date=two_wk_date,
-                time='10:00',
-                duration=30,
-                room='Therapy 1',
-                status='Scheduled'
-            ))
+            if data.get('schedule_2wk_followup', True):
+                two_wk_date = (end_d + timedelta(days=14)).isoformat()
+                # Check for existing appointment on that date/time to prevent constraint errors
+                existing_appt = db.scalar(select(Appointment.id).where(
+                    Appointment.date == two_wk_date,
+                    Appointment.therapist == active_therapist,
+                    Appointment.time == '10:00'
+                ))
+                if not existing_appt:
+                    db.add(Appointment(
+                        patient=pid,
+                        plan=plan_id,
+                        therapist=active_therapist,
+                        date=two_wk_date,
+                        time='10:00',
+                        duration=30,
+                        room='Therapy 1',
+                        status='Scheduled'
+                    ))
 
-        if data.get('schedule_6wk_followup', True):
-            six_wk_date = (end_d + timedelta(days=42)).isoformat()
-            db.add(Appointment(
-                patient=pid,
-                plan=plan_id,
-                therapist=therapist_id,
-                date=six_wk_date,
-                time='10:30',
-                duration=30,
-                room='Therapy 1',
-                status='Scheduled'
-            ))
+            if data.get('schedule_6wk_followup', True):
+                six_wk_date = (end_d + timedelta(days=42)).isoformat()
+                existing_appt_6 = db.scalar(select(Appointment.id).where(
+                    Appointment.date == six_wk_date,
+                    Appointment.therapist == active_therapist,
+                    Appointment.time == '10:30'
+                ))
+                if not existing_appt_6:
+                    db.add(Appointment(
+                        patient=pid,
+                        plan=plan_id,
+                        therapist=active_therapist,
+                        date=six_wk_date,
+                        time='10:30',
+                        duration=30,
+                        room='Therapy 1',
+                        status='Scheduled'
+                    ))
 
     elif action == 'transferBed':
         a = db.get(Admission, x.admission)

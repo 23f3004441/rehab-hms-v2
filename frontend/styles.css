@@ -1530,6 +1530,7 @@ dialog::backdrop {
   line-height: 1.4 !important;
   z-index: 999999 !important;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
   max-width: 420px !important;
   transition: opacity 0.2s ease, transform 0.2s ease !important;
@@ -1537,6 +1538,7 @@ dialog::backdrop {
 
 #toast.show {
   opacity: 1 !important;
+  visibility: visible !important;
   pointer-events: auto !important;
 }
 
@@ -12871,3 +12873,43 @@ aside .nav-sub-item span.sub-icon {
   border-color: #0E6F68 !important;
 }
 
+
+/* ==========================================================================
+   PATIENT JOURNEY PIPELINE & STEPPER STYLES
+   ========================================================================== */
+.patient-journey-stepper-wrap {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 16px 20px;
+  margin-bottom: 18px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+}
+
+.journey-stepper-bar {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(75px, 1fr));
+  gap: 6px;
+  margin-bottom: 14px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.journey-step-btn {
+  border-radius: 8px !important;
+  transition: all 0.15s ease-in-out;
+}
+
+.journey-step-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+.journey-step-btn.active-step {
+  box-shadow: 0 0 0 2px #168f88 !important;
+  border-color: #168f88 !important;
+}
+
+.journey-next-action-card {
+  animation: fadeIn 0.2s ease-in-out;
+}
