@@ -7140,17 +7140,17 @@ function renderProfileBillingTab(p, fin) {
       </div>
 
       <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:14px;margin-bottom:24px;">
-        <div style="background:#f8fafc;padding:16px;border-radius:10px;border:1px solid #e2e8f0;">
+        <div style="background:#f8fafc;padding:16px;border-radius:4px;border:1px solid #cbd5e1;">
           <span style="font-size:12px;font-weight:600;color:#64748b;display:block;">Total Invoiced / Billed</span>
           <strong style="font-size:22px;color:#0f172a;display:block;margin:4px 0 2px;">${money(fin.totalBilled)}</strong>
           <span style="font-size:11.5px;color:#94a3b8;">${patientInvoices.length} official invoice(s)</span>
         </div>
-        <div style="background:#f0fdf4;padding:16px;border-radius:10px;border:1px solid #bbf7d0;">
+        <div style="background:#f0fdf4;padding:16px;border-radius:4px;border:1px solid #bbf7d0;">
           <span style="font-size:12px;font-weight:600;color:#166534;display:block;">Total Paid / Realized</span>
           <strong style="font-size:22px;color:#166534;display:block;margin:4px 0 2px;">${money(fin.totalPaid)}</strong>
           <span style="font-size:11.5px;color:#15803d;">${patientPayments.length} payment receipt(s)</span>
         </div>
-        <div style="background:${fin.balance > 0 ? '#fef3c7' : '#f8fafc'};padding:16px;border-radius:10px;border:1px solid ${fin.balance > 0 ? '#fde68a' : '#e2e8f0'};">
+        <div style="background:${fin.balance > 0 ? '#fef3c7' : '#f8fafc'};padding:16px;border-radius:4px;border:1px solid ${fin.balance > 0 ? '#fde68a' : '#cbd5e1'};">
           <span style="font-size:12px;font-weight:600;color:${fin.balance > 0 ? '#b45309' : '#64748b'};display:block;">Outstanding Balance</span>
           <strong style="font-size:22px;color:${fin.balance > 0 ? '#b45309' : '#0f172a'};display:block;margin:4px 0 2px;">${money(fin.balance)}</strong>
           <span style="font-size:11.5px;color:${fin.balance > 0 ? '#b45309' : '#059669'};font-weight:600;">${fin.balance > 0 ? '⚠️ Immediate settlement required' : '✓ All accounts settled in full'}</span>
@@ -7158,110 +7158,122 @@ function renderProfileBillingTab(p, fin) {
       </div>
 
       <!-- Invoices Section -->
-      <div style="display:flex;justify-content:space-between;align-items:center;margin:20px 0 10px;">
-        <h4 style="margin:0;font-size:15px;color:#0f172a;">Invoices (${patientInvoices.length})</h4>
-      </div>
-      <table class="schedule-table" style="width:100%;margin-bottom:28px;">
-        <thead>
-          <tr style="background:#f8fafc;">
-            <th>Invoice ID</th>
-            <th>Date</th>
-            <th>Description / Care Plan</th>
-            <th>Total Amount</th>
-            <th>Paid</th>
-            <th>Balance Due</th>
-            <th>Status</th>
-            <th style="text-align:right;">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${patientInvoices.length > 0 ? patientInvoices.map(inv => {
-            const normAmt = val => {
-              const n = Number(val || 0);
-              return (n > 0 && n < 1000) ? Math.round(n * 100) : n;
-            };
-            const tot = normAmt(inv.total);
-            const pd = normAmt(inv.paid_amount);
-            const invBal = Math.max(0, tot - pd);
-            const isPaid = inv.status === 'Paid' || invBal === 0;
-            const desc = inv.data?.care_plan_code || inv.data?.line_items?.[0]?.description || 'Clinical Services';
-
-            return `
-              <tr>
-                <td><b>${esc(inv.data?.invoice_id || 'INV')}</b></td>
-                <td>${esc(inv.date)}</td>
-                <td style="color:#475569;font-size:12.5px;">${esc(desc)}</td>
-                <td><b>${money(tot)}</b></td>
-                <td style="color:#10b981;font-weight:600;">${money(pd)}</td>
-                <td style="color:${invBal > 0 ? '#b45309' : '#64748b'};font-weight:700;">${money(invBal)}</td>
-                <td><span class="badge ${isPaid ? 'green' : 'amber'}">${isPaid ? 'Paid' : esc(inv.status)}</span></td>
-                <td style="text-align:right;">
-                  ${invBal > 0 ? `<button type="button" class="primary small" data-action="open-receive-payment" data-invoice="${inv.id}" data-patient="${p.id}" data-balance="${invBal}">Settle</button>` : ''}
-                  <button type="button" class="light small" data-action="print-invoice" data-id="${inv.id}">Print Receipt</button>
-                </td>
+      <div class="card" style="padding:0 !important; overflow:hidden; border:1px solid #CBD5E1 !important; border-radius:4px !important; margin-bottom:20px; background:#fff;">
+        <div style="padding:12px 18px; border-bottom:1px solid #E2E8F0; background:#F8FAFC; display:flex; justify-content:space-between; align-items:center;">
+          <h4 style="margin:0; font-size:13.5px; font-weight:700; color:#0F172A;">Invoices (${patientInvoices.length})</h4>
+        </div>
+        <div class="table-wrap" style="border:none !important; border-radius:0 !important; margin:0 !important;">
+          <table style="width:100%; border-collapse:collapse;">
+            <thead>
+              <tr style="background:#f8fafc;">
+                <th>Invoice ID</th>
+                <th>Date</th>
+                <th>Description / Care Plan</th>
+                <th>Total Amount</th>
+                <th>Paid</th>
+                <th>Balance Due</th>
+                <th>Status</th>
+                <th style="text-align:right;">Actions</th>
               </tr>
-            `;
-          }).join('') : `
-            <tr><td colspan="8" style="text-align:center;padding:24px;color:#94a3b8;">No invoices issued for this patient yet.</td></tr>
-          `}
-        </tbody>
-      </table>
+            </thead>
+            <tbody>
+              ${patientInvoices.length > 0 ? patientInvoices.map(inv => {
+                const normAmt = val => {
+                  const n = Number(val || 0);
+                  return (n > 0 && n < 1000) ? Math.round(n * 100) : n;
+                };
+                const tot = normAmt(inv.total);
+                const pd = normAmt(inv.paid_amount);
+                const invBal = Math.max(0, tot - pd);
+                const isPaid = inv.status === 'Paid' || invBal === 0;
+                const desc = inv.data?.care_plan_code || inv.data?.line_items?.[0]?.description || 'Clinical Services';
+
+                return `
+                  <tr>
+                    <td><b>${esc(inv.data?.invoice_id || 'INV')}</b></td>
+                    <td>${esc(inv.date)}</td>
+                    <td style="color:#475569;font-size:12.5px;">${esc(desc)}</td>
+                    <td><b>${money(tot)}</b></td>
+                    <td style="color:#10b981;font-weight:600;">${money(pd)}</td>
+                    <td style="color:${invBal > 0 ? '#b45309' : '#64748b'};font-weight:700;">${money(invBal)}</td>
+                    <td><span class="badge ${isPaid ? 'green' : 'amber'}">${isPaid ? 'Paid' : esc(inv.status)}</span></td>
+                    <td style="text-align:right;">
+                      ${invBal > 0 ? `<button type="button" class="primary small" data-action="open-receive-payment" data-invoice="${inv.id}" data-patient="${p.id}" data-balance="${invBal}">Settle</button>` : ''}
+                      <button type="button" class="light small" data-action="print-invoice" data-id="${inv.id}">Print Receipt</button>
+                    </td>
+                  </tr>
+                `;
+              }).join('') : `
+                <tr><td colspan="8" style="text-align:center;padding:24px;color:#94a3b8;">No invoices issued for this patient yet.</td></tr>
+              `}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
       <!-- Payment Receipts Section -->
-      <div style="display:flex;justify-content:space-between;align-items:center;margin:24px 0 10px;">
-        <h4 style="margin:0;font-size:15px;color:#0f172a;">Payment Receipts & Collections (${patientPayments.length})</h4>
+      <div class="card" style="padding:0 !important; overflow:hidden; border:1px solid #CBD5E1 !important; border-radius:4px !important; margin-bottom:20px; background:#fff;">
+        <div style="padding:12px 18px; border-bottom:1px solid #E2E8F0; background:#F8FAFC; display:flex; justify-content:space-between; align-items:center;">
+          <h4 style="margin:0; font-size:13.5px; font-weight:700; color:#0F172A;">Payment Receipts & Collections (${patientPayments.length})</h4>
+        </div>
+        <div class="table-wrap" style="border:none !important; border-radius:0 !important; margin:0 !important;">
+          <table style="width:100%; border-collapse:collapse;">
+            <thead>
+              <tr style="background:#f8fafc;">
+                <th>Date</th>
+                <th>Receipt Reference</th>
+                <th>Method</th>
+                <th>Amount Collected</th>
+                <th>Collected By</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${patientPayments.length > 0 ? patientPayments.map(py => `
+                <tr>
+                  <td>${esc(py.date)}</td>
+                  <td><b>${esc(py.reference || 'General Payment')}</b></td>
+                  <td><span class="badge blue" style="font-size:11px;">${esc(py.method || 'Cash')}</span></td>
+                  <td style="color:#059669;font-weight:700;">${money(py.amount)}</td>
+                  <td style="color:#64748b;font-size:12.5px;">${esc(staffName(py.author) || 'Accounts Team')}</td>
+                </tr>
+              `).join('') : `
+                <tr><td colspan="5" style="text-align:center;padding:20px;color:#94a3b8;">No payment receipts recorded for this patient.</td></tr>
+              `}
+            </tbody>
+          </table>
+        </div>
       </div>
-      <table class="schedule-table" style="width:100%;margin-bottom:28px;">
-        <thead>
-          <tr style="background:#f8fafc;">
-            <th>Date</th>
-            <th>Receipt Reference</th>
-            <th>Method</th>
-            <th>Amount Collected</th>
-            <th>Collected By</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${patientPayments.length > 0 ? patientPayments.map(py => `
-            <tr>
-              <td>${esc(py.date)}</td>
-              <td><b>${esc(py.reference || 'General Payment')}</b></td>
-              <td><span class="badge blue" style="font-size:11px;">${esc(py.method || 'Cash')}</span></td>
-              <td style="color:#059669;font-weight:700;">${money(py.amount)}</td>
-              <td style="color:#64748b;font-size:12.5px;">${esc(staffName(py.author) || 'Accounts Team')}</td>
-            </tr>
-          `).join('') : `
-            <tr><td colspan="5" style="text-align:center;padding:20px;color:#94a3b8;">No payment receipts recorded for this patient.</td></tr>
-          `}
-        </tbody>
-      </table>
 
       <!-- Itemized Ledger Charges Section -->
-      <div style="display:flex;justify-content:space-between;align-items:center;margin:24px 0 10px;">
-        <h4 style="margin:0;font-size:15px;color:#0f172a;">Clinical Ledger & Activity Charges (${patientCharges.length})</h4>
+      <div class="card" style="padding:0 !important; overflow:hidden; border:1px solid #CBD5E1 !important; border-radius:4px !important; margin-bottom:10px; background:#fff;">
+        <div style="padding:12px 18px; border-bottom:1px solid #E2E8F0; background:#F8FAFC; display:flex; justify-content:space-between; align-items:center;">
+          <h4 style="margin:0; font-size:13.5px; font-weight:700; color:#0F172A;">Clinical Ledger & Activity Charges (${patientCharges.length})</h4>
+        </div>
+        <div class="table-wrap" style="border:none !important; border-radius:0 !important; margin:0 !important;">
+          <table style="width:100%; border-collapse:collapse;">
+            <thead>
+              <tr style="background:#f8fafc;">
+                <th>Date</th>
+                <th>Description</th>
+                <th>Reference / Source</th>
+                <th>Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${patientCharges.length > 0 ? patientCharges.map(c => `
+                <tr>
+                  <td>${esc(c.date)}</td>
+                  <td><b>${esc(c.description)}</b></td>
+                  <td style="font-size:11.5px;color:#64748b;"><code>${esc(c.source || 'ledger')}</code></td>
+                  <td style="font-weight:700;color:#0f172a;">${money(c.amount)}</td>
+                </tr>
+              `).join('') : `
+                <tr><td colspan="4" style="text-align:center;padding:20px;color:#94a3b8;">No ledger charges recorded for this patient.</td></tr>
+              `}
+            </tbody>
+          </table>
+        </div>
       </div>
-      <table class="schedule-table" style="width:100%;">
-        <thead>
-          <tr style="background:#f8fafc;">
-            <th>Date</th>
-            <th>Description</th>
-            <th>Reference / Source</th>
-            <th>Amount</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${patientCharges.length > 0 ? patientCharges.map(c => `
-            <tr>
-              <td>${esc(c.date)}</td>
-              <td><b>${esc(c.description)}</b></td>
-              <td style="font-size:11.5px;color:#64748b;"><code>${esc(c.source || 'ledger')}</code></td>
-              <td style="font-weight:700;color:#0f172a;">${money(c.amount)}</td>
-            </tr>
-          `).join('') : `
-            <tr><td colspan="4" style="text-align:center;padding:20px;color:#94a3b8;">No ledger charges recorded for this patient.</td></tr>
-          `}
-        </tbody>
-      </table>
     </div>
   `;
 }

@@ -1513,23 +1513,31 @@ dialog::backdrop {
 }
 
 #toast {
-  position: fixed;
-  bottom: 25px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: var(--navy);
-  color: white;
-  padding: 13px 24px;
-  border-radius: 8px;
-  z-index: 50;
+  position: fixed !important;
+  top: 24px !important;
+  right: 24px !important;
+  bottom: auto !important;
+  left: auto !important;
+  transform: none !important;
+  background: #0F172A !important;
+  color: #FFFFFF !important;
+  padding: 11px 20px !important;
+  border-radius: 4px !important;
+  border: 1px solid #334155 !important;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25) !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  line-height: 1.4 !important;
+  z-index: 999999 !important;
   opacity: 0;
   pointer-events: none;
-  max-width: 80vw;
-  transition: opacity .2s;
+  max-width: 420px !important;
+  transition: opacity 0.2s ease, transform 0.2s ease !important;
 }
 
 #toast.show {
-  opacity: 1;
+  opacity: 1 !important;
+  pointer-events: auto !important;
 }
 
 #print {
