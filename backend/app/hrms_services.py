@@ -259,7 +259,7 @@ def _calculate_payroll_row(db, emp: HrmsEmployee, month: str, working_days: int)
     allowances = int(emp.allowances or 0)
     gross = basic + allowances
     unpaid_days = absent_days + lop_days + (half_days * 0.5)
-    att_deduction = int(round((gross / max(1, working_days)) * unpaid_days)) if (gross > 0 and unpaid_days > 0) else 0
+    att_deduction = round((gross / max(1, working_days)) * unpaid_days) if (gross > 0 and unpaid_days > 0) else 0
     config_deduction = int(emp.default_deductions or 0)
     total_deductions = config_deduction + att_deduction
     net = max(0, gross - total_deductions)
@@ -706,7 +706,7 @@ def apply_hrms_action(db, action: str, x, data: dict, actor: User):
         _require(mgr, 'Only HR managers or administrators can create performance reviews.', 403)
         emp = db.get(HrmsEmployee, x.employee_id)
         _require(emp is not None, 'Employee not found.', 404)
-        r_int = int(round(float(x.rating or 0.0) * 10))
+        r_int = round(float(x.rating or 0.0) * 10)
         return HrmsPerformance(
             employee_id=emp.id,
             review_period=x.review_period,
@@ -733,7 +733,7 @@ def apply_hrms_action(db, action: str, x, data: dict, actor: User):
         if x.goal_status is not None:
             pf.goal_status = x.goal_status
         if x.rating is not None:
-            pf.rating = int(round(float(x.rating) * 10))
+            pf.rating = round(float(x.rating) * 10)
         if x.status is not None:
             pf.status = x.status
             if x.status == 'Completed' and not pf.reviewed_at:
