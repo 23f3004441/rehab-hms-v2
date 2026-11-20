@@ -3362,7 +3362,7 @@ function viewUsersAndRoles() {
   const curPerms = curRole.permissions || {};
 
   // Tab 2: All Users Table matching approved staff directory
-  const preferredOrder = ['superadmin', 'admin', 'dr_vikram', 'rahul_pt', 'anitha', 'priya_nurse', 'ananya_frontdesk', 'rajesh_accounts'];
+  const preferredOrder = ['superadmin', 'admin'];
   const filteredStaff = staff.filter(u => {
     const term = (userSearch || '').trim().toLowerCase();
     const matchesSearch = !term || (u.name + ' ' + u.username + ' ' + (getRoleLabel(u.role))).toLowerCase().includes(term);
@@ -10906,11 +10906,35 @@ function viewWardInpatients() {
 // --- REPORTS & ANALYTICS MODULE (Footfall, Outcomes, Revenue) ---
 function viewReportsAnalytics() {
   const pay = s?.payments || [];
-  const totalRev = pay.reduce((sum, p) => sum + (p.amount || 0), 0) || 184500;
-  const patientsCount = (s?.patients || []).length || 18;
-  const apptsCount = (s?.appointments || []).length || 24;
-  const admissionsCount = (s?.admissions || []).length || 6;
-  const totalFootfall = apptsCount + admissionsCount + 42;
+  const totalRev = pay.reduce((sum, p) => sum + (p.amount || 0), 0);
+  const patients = s?.patients || [];
+  const patientsCount = patients.length;
+  const appts = s?.appointments || [];
+  const apptsCount = appts.length;
+  const admissions = s?.admissions || [];
+  const admissionsCount = admissions.length;
+  const homeVisits = s?.home_visits || [];
+  const homeVisitsCount = homeVisits.length;
+  const totalFootfall = apptsCount + admissionsCount + homeVisitsCount;
+
+  // Care settings breakdown
+  const opdPatients = patients.filter(p => {
+    const cs = (p.care_setting || p.data?.care_setting || 'OPD').toUpperCase();
+    return cs.includes('OP') || cs.includes('OUT');
+  }).length;
+  const ipdPatients = admissionsCount;
+  const homePatients = homeVisitsCount;
+  const totalCareSettings = (opdPatients + ipdPatients + homePatients) || 1;
+  const opdShare = totalFootfall > 0 ? Math.round((opdPatients / totalCareSettings) * 100) : 0;
+  const ipdShare = totalFootfall > 0 ? Math.round((ipdPatients / totalCareSettings) * 100) : 0;
+  const homeShare = totalFootfall > 0 ? Math.max(0, 100 - opdShare - ipdShare) : 0;
+
+  // Outcomes & goal attainment
+  const plans = s?.care_plans || [];
+  const activePlans = plans.filter(p => p.status === 'Active' || p.data?.status === 'Active').length;
+  const completedPlans = plans.filter(p => p.status === 'Completed' || p.data?.status === 'Completed').length;
+  const totalPlans = activePlans + completedPlans;
+  const goalRate = totalPlans > 0 ? Math.round((completedPlans / totalPlans) * 100) : 0;
 
   return `
     <div class="dash-banner">
@@ -10934,22 +10958,22 @@ function viewReportsAnalytics() {
       <div class="kpi-stat-card">
         <div class="kpi-stat-label">Footfall & Encounters</div>
         <div class="kpi-stat-value">${totalFootfall}</div>
-        <div class="kpi-stat-sub">↑ 14% vs last month · ${patientsCount} Active Patients</div>
+        <div class="kpi-stat-sub">${patientsCount > 0 ? `${patientsCount} Active Patients` : 'No patient visits recorded'}</div>
       </div>
       <div class="kpi-stat-card">
         <div class="kpi-stat-label">Clinical Goal Attainment</div>
-        <div class="kpi-stat-value">88.5%</div>
-        <div class="kpi-stat-sub">Avg. Pain Reduction: 6.8 → 2.1 / 10</div>
+        <div class="kpi-stat-value">${totalPlans > 0 ? `${goalRate}%` : '0%'}</div>
+        <div class="kpi-stat-sub">${totalPlans > 0 ? `${completedPlans} of ${totalPlans} Care Plans completed` : 'No active care plans'}</div>
       </div>
       <div class="kpi-stat-card">
         <div class="kpi-stat-label">Total Revenue Collected</div>
         <div class="kpi-stat-value">${money(totalRev)}</div>
-        <div class="kpi-stat-sub">Realization Rate: 94.2% · Zero Bad Debts</div>
+        <div class="kpi-stat-sub">${pay.length > 0 ? `${pay.length} collections recorded` : 'No payments collected'}</div>
       </div>
       <div class="kpi-stat-card">
         <div class="kpi-stat-label">Care Setting Split</div>
-        <div class="kpi-stat-value">68% <span style="font-size:14px;font-weight:500;color:#64748b;">OPD</span></div>
-        <div class="kpi-stat-sub">22% IPD Ward · 10% Home Visits</div>
+        <div class="kpi-stat-value">${opdShare}% <span style="font-size:14px;font-weight:500;color:#64748b;">OPD</span></div>
+        <div class="kpi-stat-sub">${ipdShare}% IPD Ward · ${homeShare}% Home Visits</div>
       </div>
     </div>
 
@@ -10963,24 +10987,28 @@ function viewReportsAnalytics() {
         <table class="schedule-table">
           <thead><tr><th>Care Setting</th><th>Patients</th><th>Encounters</th><th>Occupancy / Share</th></tr></thead>
           <tbody>
-            <tr>
-              <td><b>OPD — Outpatient Clinic</b></td>
-              <td>12 active</td>
-              <td>68 sessions</td>
-              <td><span class="badge teal">64% share</span></td>
-            </tr>
-            <tr>
-              <td><b>IPD — Inpatient Rehabilitation</b></td>
-              <td>${admissionsCount} admitted</td>
-              <td>28 bed-days</td>
-              <td><span class="badge role-admin">26% share</span></td>
-            </tr>
-            <tr>
-              <td><b>Home Visits & Programme</b></td>
-              <td>4 community</td>
-              <td>14 visits</td>
-              <td><span class="badge amber">10% share</span></td>
-            </tr>
+            ${totalFootfall > 0 ? `
+              <tr>
+                <td><b>OPD — Outpatient Clinic</b></td>
+                <td>${opdPatients} active</td>
+                <td>${apptsCount} sessions</td>
+                <td><span class="badge teal">${opdShare}% share</span></td>
+              </tr>
+              <tr>
+                <td><b>IPD — Inpatient Rehabilitation</b></td>
+                <td>${admissionsCount} admitted</td>
+                <td>${admissionsCount} bed-days</td>
+                <td><span class="badge role-admin">${ipdShare}% share</span></td>
+              </tr>
+              <tr>
+                <td><b>Home Visits & Programme</b></td>
+                <td>${homePatients} community</td>
+                <td>${homeVisitsCount} visits</td>
+                <td><span class="badge amber">${homeShare}% share</span></td>
+              </tr>
+            ` : `
+              <tr><td colspan="4" style="text-align:center;padding:24px;color:#94a3b8;">No patient attendance or clinical sessions recorded yet.</td></tr>
+            `}
           </tbody>
         </table>
       </div>
@@ -10993,24 +11021,16 @@ function viewReportsAnalytics() {
         <table class="schedule-table">
           <thead><tr><th>Programme Track</th><th>Evaluated</th><th>Goal Rate</th><th>Status</th></tr></thead>
           <tbody>
-            <tr>
-              <td><b>Musculoskeletal Rehabilitation</b></td>
-              <td>24 patients</td>
-              <td><b>92.4%</b></td>
-              <td><span class="badge teal">Exceeding benchmark</span></td>
-            </tr>
-            <tr>
-              <td><b>Neuro & Stroke Recovery</b></td>
-              <td>12 patients</td>
-              <td><b>84.0%</b></td>
-              <td><span class="badge teal">On target</span></td>
-            </tr>
-            <tr>
-              <td><b>Post-Surgical Joint Care</b></td>
-              <td>16 patients</td>
-              <td><b>95.2%</b></td>
-              <td><span class="badge teal">Optimal velocity</span></td>
-            </tr>
+            ${totalPlans > 0 ? `
+              <tr>
+                <td><b>Active Rehabilitation Plans</b></td>
+                <td>${totalPlans} care plans</td>
+                <td><b>${goalRate}%</b></td>
+                <td><span class="badge teal">${completedPlans} completed</span></td>
+              </tr>
+            ` : `
+              <tr><td colspan="4" style="text-align:center;padding:24px;color:#94a3b8;">No clinical care plans or outcome reviews recorded yet.</td></tr>
+            `}
           </tbody>
         </table>
       </div>

@@ -107,6 +107,8 @@ def sync_users_to_hrms_employees(db) -> None:
     }
     today_s = _today_str()
     for u in users:
+        if u.role in ('admin', 'super_admin'):
+            continue
         if u.id in linked_user_ids:
             continue
         emp = HrmsEmployee(
