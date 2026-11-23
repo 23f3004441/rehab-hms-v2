@@ -77,8 +77,8 @@
 }
 
 /* Strictly allow caret and text selection only inside editable text inputs */
-input,
-textarea,
+input:not([type="date"]):not([type="time"]):not([type="datetime-local"]):not([type="month"]):not([type="week"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([readonly]):not([disabled]),
+textarea:not([readonly]):not([disabled]),
 [contenteditable="true"],
 [contenteditable=""] {
   caret-color: auto !important;
@@ -86,9 +86,27 @@ textarea,
   user-select: text;
 }
 
-input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([readonly]),
-textarea {
+input:not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="date"]):not([type="time"]):not([type="datetime-local"]):not([type="month"]):not([type="week"]):not([readonly]):not([disabled]),
+textarea:not([readonly]):not([disabled]) {
   cursor: text;
+}
+
+/* Date & time pickers: remove unwanted text carets and I-beam cursors */
+input[type="date"],
+input[type="time"],
+input[type="datetime-local"],
+input[type="month"],
+input[type="week"] {
+  caret-color: transparent !important;
+  cursor: pointer !important;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="time"]::-webkit-calendar-picker-indicator,
+input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  cursor: pointer !important;
 }
 
 input[readonly],

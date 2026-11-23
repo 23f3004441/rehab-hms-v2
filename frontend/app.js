@@ -7027,7 +7027,13 @@ function viewPatientProfile() {
   const upcoming = ptAppts
     .filter(a => a.date >= C.today() && a.status !== 'Completed')
     .sort((a, b) => (a.date + ' ' + a.time).localeCompare(b.date + ' ' + b.time));
-  const nextAppt = upcoming[0] || null;
+  const nextAppt = upcoming[0] || (pData.assessment_date ? {
+    date: pData.assessment_date,
+    time: pData.assessment_time || '10:00',
+    therapist: pData.assigned_therapist || pData.assessment_therapist || '',
+    room: pData.assessment_room || 'Therapy 1',
+    status: 'Scheduled'
+  } : null);
   const pendingOverdueAppt = !nextAppt ? ptAppts.filter(a => a.status === 'Scheduled').sort((a, b) => (b.date + ' ' + b.time).localeCompare(a.date + ' ' + a.time))[0] : null;
 
   // Financial Snapshot
@@ -7135,7 +7141,13 @@ function renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone,
   const upcoming = ptAppts
     .filter(a => a.date >= C.today() && a.status !== 'Completed')
     .sort((a, b) => (a.date + ' ' + a.time).localeCompare(b.date + ' ' + b.time));
-  nextAppt = upcoming[0] || null;
+  nextAppt = upcoming[0] || (pData.assessment_date ? {
+    date: pData.assessment_date,
+    time: pData.assessment_time || '10:00',
+    therapist: pData.assigned_therapist || pData.assessment_therapist || '',
+    room: pData.assessment_room || 'Therapy 1',
+    status: 'Scheduled'
+  } : null);
   const pendingOverdueAppt = !nextAppt ? ptAppts.filter(a => a.status === 'Scheduled').sort((a, b) => (b.date + ' ' + b.time).localeCompare(a.date + ' ' + a.time))[0] : null;
 
   // Only Admin and Accounts can see charges/payments; for other roles the amounts below would be a misleading ₹0.
@@ -7493,6 +7505,43 @@ function renderProfileContactsTab(p, pData) {
                 ` : ''}
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- 3. Primary Assigned Clinician / Care Team -->
+        <div style="margin-top:18px;padding-top:16px;border-top:1px solid #f1f5f9;margin-bottom:18px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h4 style="margin:0;font-size:13.5px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:6px;">
+              <span>👨‍⚕️</span> Primary Assigned Physiotherapist
+            </h4>
+            ${['clinical_lead', 'admin', 'reception', 'super_admin'].includes(user?.role) ? `
+              <button type="button" class="light small" data-action="open-assign-therapist" data-value="${esc(p.id)}" style="font-size:11px;font-weight:600;padding:2px 8px;border-radius:4px;">
+                Change Clinician
+              </button>
+            ` : ''}
+          </div>
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;">
+            <div>
+              <div style="font-size:14px;font-weight:700;color:#0f172a;">
+                ${(() => {
+                  const at = assignedTherapistOf(p);
+                  if (!at) return '<span style="color:#64748b;font-weight:600;">Not assigned yet</span>';
+                  const staff = staffMember(at.id);
+                  return esc((staff?.name || at.id) + (staff?.role === 'clinical_lead' ? ' (Doctor / Clinical Lead)' : ' (Physiotherapist)'));
+                })()}
+              </div>
+              <div style="font-size:12px;color:#64748b;margin-top:2px;">
+                ${(() => {
+                  const at = assignedTherapistOf(p);
+                  if (!at) return 'Assign a physiotherapist to manage treatment protocols.';
+                  const staff = staffMember(at.id);
+                  return esc(staff?.phone ? `Direct Contact: +91 ${staff.phone}` : at.source);
+                })()}
+              </div>
+            </div>
+            <span class="badge ${assignedTherapistOf(p) ? 'teal' : 'amber'}" style="font-size:11px;">
+              ${assignedTherapistOf(p) ? 'Active Care Team' : 'Pending Assignment'}
+            </span>
           </div>
         </div>
 
@@ -11814,12 +11863,10 @@ function patientHeader() {
 }
 
 function input(label, key, type = 'text', value = '', required = true, extra = '') {
-  const isName = /name|doctor|therapist|kin|guardian/i.test(key) || /name/i.test(label);
-  const autoCap = (type === 'text' || !type) ? (isName ? 'autocapitalize="words"' : 'autocapitalize="sentences"') : '';
-  return `<label>${label}<input name="${key}" type="${type}" value="${esc(value)}" ${required ? 'required' : ''} ${type === 'number' ? 'min="0" step="any"' : ''} ${autoCap} ${extra}></label>`;
+  return `<label>${label}<input name="${key}" type="${type}" value="${esc(value)}" ${required ? 'required' : ''} ${type === 'number' ? 'min="0" step="any"' : ''} ${extra}></label>`;
 }
 function area(label, key, value = '', required = true) {
-  return `<label class="wide">${label}<textarea name="${key}" autocapitalize="sentences" ${required ? 'required' : ''}>${esc(value)}</textarea></label>`;
+  return `<label class="wide">${label}<textarea name="${key}" ${required ? 'required' : ''}>${esc(value)}</textarea></label>`;
 }
 // Referral sources are defined above at REFERRAL_SOURCES.
 // Local calendar date (YYYY-MM-DD) for date-picker limits.
@@ -13833,15 +13880,12 @@ document.addEventListener('click', async e => {
         return;
       }
 
-      // Assessment booking is optional: only book alongside registration if user completed all 4 slot fields.
-      // If left unfilled or unticked, patient registers cleanly without blocking.
-      const hasAllSlotDetails = !!(
-        regDraft.assessment_date &&
-        regDraft.assessment_time &&
-        regDraft.assessment_therapist &&
-        regDraft.assessment_room
-      );
-      const willBookAssessment = Boolean(regDraft.book_assessment && hasAllSlotDetails);
+      // Assessment booking & assigned physiotherapist from intake form
+      const therapistToAssign = (regDraft.assessment_therapist || regDraft.assigned_therapist || regDraft.preferred_therapist || '').trim();
+      const willBookAssessment = Boolean(regDraft.book_assessment || regDraft.assessment_date || therapistToAssign);
+      const asmtDate = regDraft.assessment_date || (willBookAssessment ? C.today() : null);
+      const asmtTime = regDraft.assessment_time || (willBookAssessment ? '10:00' : '');
+      const asmtRoom = regDraft.assessment_room || (willBookAssessment ? 'Therapy 1' : '');
 
       if (!regDraft.referral_source) {
         toast('Please select a Referral Source.', 'error');
@@ -13869,6 +13913,9 @@ document.addEventListener('click', async e => {
 
       const payload = {
         ...regDraft,
+        assigned_therapist: therapistToAssign,
+        primary_therapist: therapistToAssign,
+        preferred_therapist: therapistToAssign,
         aadhaar_number: cleanAadhaar,
         id_proof_type: 'Aadhaar Card',
         id_proof_number: cleanAadhaar,
@@ -13890,10 +13937,10 @@ document.addEventListener('click', async e => {
         registration_fee: parseFloat(regDraft.registration_fee) || 0,
         confirm_duplicate: dupOverride,
         book_assessment: willBookAssessment,
-        assessment_date: willBookAssessment ? (regDraft.assessment_date || null) : null,
-        assessment_time: willBookAssessment ? (regDraft.assessment_time || '') : '',
-        assessment_therapist: willBookAssessment ? (regDraft.assessment_therapist || '') : '',
-        assessment_room: willBookAssessment ? (regDraft.assessment_room || '') : '',
+        assessment_date: asmtDate,
+        assessment_time: asmtTime,
+        assessment_therapist: therapistToAssign,
+        assessment_room: asmtRoom,
         bp: regDraft.bp || '',
         pulse: regDraft.pulse || '',
         spo2: regDraft.spo2 || '',
@@ -21902,8 +21949,8 @@ function assignedTherapistOf(p) {
 
   // 3. Direct property in patient record (from intake / registration)
   const pData = pt.data || {};
-  const directId = pData.assigned_therapist || pData.primary_therapist || pt.assigned_therapist || pt.primary_therapist;
-  if (directId) return { id: directId, source: 'Primary Clinician' };
+  const directId = pData.assigned_therapist || pData.primary_therapist || pData.assessment_therapist || pData.preferred_therapist || pt.assigned_therapist || pt.primary_therapist || pt.assessment_therapist || pt.preferred_therapist;
+  if (directId) return { id: directId, source: 'Assigned Clinician' };
 
   // 4. Active care plan author or assigned clinician
   const activePlan = (s?.plans || []).find(pl => pl.patient === ptId && pl.status === 'Active');

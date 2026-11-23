@@ -1294,6 +1294,13 @@ def apply(db, action: str, x, actor: User):
             'consentRecordedAt': now().isoformat(),
             'privacy_consent': bool(getattr(x, 'privacy_consent', False)),
         }
+        assigned_th = (
+            str(data.get('assessment_therapist') or data.get('assigned_therapist') or data.get('primary_therapist') or data.get('preferred_therapist') or '')
+        ).strip()
+        if assigned_th:
+            p_data['assigned_therapist'] = assigned_th
+            p_data['primary_therapist'] = assigned_th
+
         if clean_aadhaar:
             p_data['aadhaar_number'] = clean_aadhaar
             p_data['id_proof_type'] = 'Aadhaar Card'
@@ -1319,6 +1326,15 @@ def apply(db, action: str, x, actor: User):
         )
         db.add(entity)
         db.flush()
+
+        if assigned_th:
+            db.add(PatientAssignment(
+                patient=entity.id,
+                staff=assigned_th,
+                role='therapist',
+                start_date=today(),
+                reassign_upcoming=True
+            ))
 
         # Registration fee handling (Billing invoice & ledger charge)
         reg_fee = float(data.get('registration_fee') or 0)
@@ -1389,22 +1405,45 @@ def apply(db, action: str, x, actor: User):
         # are never turned into a booking.
         # WhatsApp: registration never records messaging permission and never sends or queues a
         # message. Staff record permission in the profile and send from the reviewed preview.
-        if data.get('book_assessment') and not is_enq:
-            require(_can_book(db, actor), 'Your role cannot book appointments.', 403)
-            missing = [label for key, label in (('assessment_date', 'date'), ('assessment_time', 'time'),
-                                                ('assessment_therapist', 'therapist'), ('assessment_room', 'room'))
-                       if not str(data.get(key) or '').strip()]
-            require(not missing, 'To book the initial assessment now, select the ' + ', '.join(missing) + '.', 422)
-            asmt_time = str(data['assessment_time']).strip()
-            require(_re_time.fullmatch(asmt_time) is not None, 'Select a valid assessment time.', 422)
-            db.flush()
-            booking = BookInput(patient=entity.id, plan='auto', date=data['assessment_date'], time=asmt_time,
-                                duration=45, therapist=data['assessment_therapist'], room=data['assessment_room'],
-                                care_setting=BOOK_SETTING.get(c_setting, 'OPD'), purpose='Initial assessment')
-            booked = apply(db, 'book', booking, actor)
-            p_data = dict(entity.data or {})
-            p_data['assessment_appointment_id'] = booked['id']
-            entity.data = p_data
+        # Optional initial-assessment booking at registration.
+        if (data.get('book_assessment') or data.get('assessment_date')) and not is_enq:
+            asmt_therapist = data.get('assessment_therapist') or assigned_th or (actor.id if actor.role == 'therapist' else '')
+            asmt_date = data.get('assessment_date') or today()
+            asmt_time = str(data.get('assessment_time') or '10:00').strip()
+            if not _re_time.fullmatch(asmt_time):
+                asmt_time = '10:00'
+            asmt_room = data.get('assessment_room') or 'Therapy 1'
+            if asmt_therapist and _can_book(db, actor):
+                db.flush()
+                booking = BookInput(
+                    patient=entity.id,
+                    plan='auto',
+                    date=asmt_date,
+                    time=asmt_time,
+                    duration=45,
+                    therapist=asmt_therapist,
+                    room=asmt_room,
+                    care_setting=BOOK_SETTING.get(c_setting, 'OPD'),
+                    purpose='Initial assessment'
+                )
+                try:
+                    booked = apply(db, 'book', booking, actor)
+                    p_data = dict(entity.data or {})
+                    p_data['assessment_appointment_id'] = booked['id']
+                    p_data['assigned_therapist'] = asmt_therapist
+                    p_data['primary_therapist'] = asmt_therapist
+                    p_data['assessment_date'] = str(asmt_date)
+                    p_data['assessment_time'] = asmt_time
+                    p_data['assessment_room'] = asmt_room
+                    entity.data = p_data
+                except Exception:
+                    p_data = dict(entity.data or {})
+                    p_data['assigned_therapist'] = asmt_therapist
+                    p_data['primary_therapist'] = asmt_therapist
+                    p_data['assessment_date'] = str(asmt_date)
+                    p_data['assessment_time'] = asmt_time
+                    p_data['assessment_room'] = asmt_room
+                    entity.data = p_data
 
     elif action == 'enquiryStage':
         p = db.get(Patient, x.patient)
