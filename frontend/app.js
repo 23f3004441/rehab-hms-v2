@@ -1802,15 +1802,20 @@ function getDashboardMetrics(s, activeDateFilter = 'Today', activeSettingFilter 
     return d === todayStr;
   });
   const periodRegCount = periodRegPatients.length;
-  const opdRegCount = periodRegPatients.filter(p => {
-    const cs = p.care_setting || p.data?.care_setting || 'Outpatient';
-    return cs.includes('Out') || cs.includes('OPD');
-  }).length;
+  const activeAdmPatientIds = new Set(
+    (allAdmissions || [])
+      .filter(a => (a.status || 'Active').toLowerCase() !== 'discharged')
+      .map(a => a.patient || a.patient_id)
+  );
   const ipdRegCount = periodRegPatients.filter(p => {
-    const cs = p.care_setting || p.data?.care_setting || '';
-    return cs.includes('Inpatient') || cs.includes('IPD');
+    const cs = (p.care_setting || p.data?.care_setting || '').toUpperCase();
+    return cs.includes('INPATIENT') || cs.includes('IPD') || activeAdmPatientIds.has(p.id);
   }).length;
-  const homeRegCount = Math.max(0, periodRegCount - opdRegCount - ipdRegCount);
+  const homeRegCount = periodRegPatients.filter(p => {
+    const cs = (p.care_setting || p.data?.care_setting || '').toUpperCase();
+    return cs.includes('HOME');
+  }).length;
+  const opdRegCount = Math.max(0, periodRegCount - ipdRegCount - homeRegCount);
 
   return {
     todayStr, dateFilterLabel, capacityDays, activeDateFilter, activeSettingFilter,
@@ -3120,9 +3125,20 @@ function renderDashboard() {
 
   // Care setting patient distribution
   const activePatients = allPatients.filter(p => p.status !== 'Discharged' && p.status !== 'Enquiry');
-  const opdCount = activePatients.filter(p => (p.care_setting || 'Outpatient').includes('Out') || (p.care_setting || '').includes('OPD')).length;
-  const ipdCount = activePatients.filter(p => (p.care_setting || '').includes('Inpatient') || (p.care_setting || '').includes('IPD')).length;
-  const homeCount = Math.max(0, activePatients.length - opdCount - ipdCount);
+  const dashActiveAdmPatientIds = new Set(
+    (allAdmissions || [])
+      .filter(a => (a.status || 'Active').toLowerCase() !== 'discharged')
+      .map(a => a.patient || a.patient_id)
+  );
+  const ipdCount = activePatients.filter(p => {
+    const cs = (p.care_setting || p.data?.care_setting || '').toUpperCase();
+    return cs.includes('INPATIENT') || cs.includes('IPD') || dashActiveAdmPatientIds.has(p.id);
+  }).length;
+  const homeCount = activePatients.filter(p => {
+    const cs = (p.care_setting || p.data?.care_setting || '').toUpperCase();
+    return cs.includes('HOME');
+  }).length;
+  const opdCount = Math.max(0, activePatients.length - ipdCount - homeCount);
 
   // Bed occupancy
   const occAdmissions = allAdmissions.filter(a => a.status === 'Active');
@@ -9651,6 +9667,7 @@ function viewAssessmentQueue() {
 
     if (!latestAst) {
       // Waiting for initial assessment
+      const waitPain = ptData.vitals?.pain_score !== undefined && ptData.vitals?.pain_score !== null && ptData.vitals?.pain_score !== '' ? ptData.vitals.pain_score : (ptData.pain_score !== undefined && ptData.pain_score !== null && ptData.pain_score !== '' ? ptData.pain_score : null);
       queueItems.push({
         id: 'new-' + pt.id,
         patientId: pt.id,
@@ -9663,7 +9680,7 @@ function viewAssessmentQueue() {
         status: 'Waiting',
         assessmentCode: 'Awaiting Intake',
         chiefComplaint: ptData.concern || ptData.complaint || 'Rehab intake evaluation',
-        arrivalPain: ptData.pain_score !== undefined ? ptData.pain_score : '4',
+        arrivalPain: waitPain,
         date: pt.created ? pt.created.slice(0, 10) : C.today(),
         examiner: ptData.referring_doctor || 'Triage Reception',
         astObj: null
@@ -9671,6 +9688,11 @@ function viewAssessmentQueue() {
     } else {
       const aData = latestAst.data || {};
       const curCareSetting = latestAst.care_setting || aData.recommended_care_setting || ptData.care_setting || pt.care_setting || 'OPD';
+      const astPain = aData.vas_score !== undefined && aData.vas_score !== null && aData.vas_score !== '' ? aData.vas_score :
+        (aData.pain_now !== undefined && aData.pain_now !== null && aData.pain_now !== '' ? aData.pain_now :
+        (aData.pain_score !== undefined && aData.pain_score !== null && aData.pain_score !== '' ? aData.pain_score :
+        (ptData.vitals?.pain_score !== undefined && ptData.vitals?.pain_score !== null && ptData.vitals?.pain_score !== '' ? ptData.vitals.pain_score :
+        (ptData.pain_score !== undefined && ptData.pain_score !== null && ptData.pain_score !== '' ? ptData.pain_score : null))));
       queueItems.push({
         id: latestAst.id,
         patientId: pt.id,
@@ -9683,7 +9705,7 @@ function viewAssessmentQueue() {
         status: latestAst.status || aData.status || 'Draft',
         assessmentCode: getAstDisplayCode(latestAst),
         chiefComplaint: aData.chief_complaint || latestAst.history || ptData.concern || 'Clinical rehabilitation assessment',
-        arrivalPain: aData.pain_now !== undefined ? aData.pain_now : (ptData.pain_score !== undefined ? ptData.pain_score : (latestAst.pain || '4')),
+        arrivalPain: astPain,
         date: (latestAst.created || aData.date || latestAst.date || C.today()).slice(0, 10),
         examiner: latestAst.signed_by || aData.examiner || staffName(latestAst.author || latestAst.clinician) || 'Rahul Kumar, MPT',
         astObj: latestAst
@@ -9786,8 +9808,10 @@ function viewAssessmentQueue() {
               (item.careSetting === 'Home' || item.careSetting === 'Home Visit') ? '<span class="badge badge-purple">Home</span>' :
               '<span class="badge badge-blue">OPD</span>';
 
-            const painNum = parseInt(item.arrivalPain) || 0;
+            const hasValidPain = item.arrivalPain !== null && item.arrivalPain !== undefined && item.arrivalPain !== '' && String(item.arrivalPain) !== 'null';
+            const painNum = hasValidPain ? (parseInt(item.arrivalPain, 10) || 0) : 0;
             const painColor = painNum >= 7 ? '#e11d48' : painNum >= 4 ? '#d97706' : '#059669';
+            const painDisplay = hasValidPain ? `<span style="font-weight:700;color:${painColor};font-size:13px;">${painNum} / 10</span>` : `<span style="color:#94a3b8;font-weight:500;font-size:13px;">—</span>`;
 
             return `
               <tr style="border-bottom:1px solid #f1f5f9;">
@@ -9802,7 +9826,7 @@ function viewAssessmentQueue() {
                   ${esc(item.chiefComplaint)}
                 </td>
                 <td style="padding:12px 16px;">
-                  <span style="font-weight:700;color:${painColor};font-size:13px;">${item.arrivalPain} / 10</span>
+                  ${painDisplay}
                 </td>
                 <td style="padding:12px 16px;">
                   ${settingTag}
@@ -11011,8 +11035,8 @@ function viewClinicalAssessment() {
     if (pt) astSelectedPatient = pt.id;
   }
   if (!pt) {
-    const sorted = [...allPatients].sort((a,b) => (b.created || '').localeCompare(a.created || ''));
-    pt = sorted[0];
+    const unassessed = allPatients.filter(p => !(s?.assessments || []).some(a => a.patient === p.id && (a.status === 'Signed' || a.data?.status === 'Signed')));
+    pt = unassessed.length > 0 ? unassessed[0] : allPatients[0];
     if (pt) astSelectedPatient = pt.id;
   }
   const ptData = pt.data || {};
@@ -11105,14 +11129,14 @@ function viewClinicalAssessment() {
 
     astDraft = {
       patientId: pt.id,
-      astId: latestAst ? latestAst.id : null,
-      status: latestAst ? (latestAst.status || aData.status || 'Draft') : 'Draft',
+      astId: null,
+      status: 'Draft',
       date: aData.date || (latestAst?.created ? latestAst.created.slice(0, 10) : C.today()),
-      assessment_type: aData.assessment_type || 'Initial assessment',
+      assessment_type: latestAst ? 'Follow-up assessment' : 'Initial assessment',
       diagnosis: aData.diagnosis || latestAst?.diagnosis || regConcern || '',
-      clinical_findings: aData.clinical_findings || aData.functional_findings || '',
-      reported_symptoms: aData.reported_symptoms || aData.chief_complaint || latestAst?.history || regConcern || '',
-      baseline_measurements: aData.baseline_measurements || aData.baseline_notes || latestAst?.baseline || regVitalsSummary || '',
+      clinical_findings: '',
+      reported_symptoms: regConcern || '',
+      baseline_measurements: aData.baseline_measurements || aData.baseline_notes || regVitalsSummary || '',
       precautions: aData.precautions || aData.precautions_notes || latestAst?.precautions || regPrecautions || '',
       vas_score: aData.vas_score !== undefined ? aData.vas_score : (regPain !== '' ? regPain : '')
     };
@@ -12344,19 +12368,6 @@ document.addEventListener('click', async e => {
           }
         }, requestKey());
 
-        if (!astDraft) astDraft = {};
-        astDraft.status = isFinal ? 'Signed' : 'Draft';
-        astDraft.diagnosis = diagnosis;
-        astDraft.assessment_type = astType;
-        astDraft.clinical_findings = clinicalFindings;
-        astDraft.reported_symptoms = reportedSymptoms;
-        astDraft.baseline_measurements = baselineMeasurements;
-        astDraft.precautions = precautions;
-        astDraft.vas_score = vasScore;
-        astDraft.rom_notes = romNotes;
-        astDraft.mmt_notes = mmtNotes;
-        astDraft.past_history = pastHistoryOpt;
-
         astSavedSuccess = {
           patientId: pId,
           patientName: ptObj.name || 'Patient',
@@ -12364,6 +12375,17 @@ document.addEventListener('click', async e => {
           status: isFinal ? 'Signed' : 'Draft',
           isFinal: isFinal
         };
+
+        // Reset details of previous patient so the form is clean like a fresh page
+        astDraft = null;
+        const remainingUnassessed = (s?.patients || []).filter(p => p.id !== pId && !(s?.assessments || []).some(a => a.patient === p.id && (a.status === 'Signed' || a.data?.status === 'Signed')));
+        if (remainingUnassessed.length > 0) {
+          astSelectedPatient = remainingUnassessed[0].id;
+          selected = remainingUnassessed[0].id;
+        } else {
+          astSelectedPatient = null;
+          selected = null;
+        }
         await refresh();
         toast(isFinal ? `✓ Clinical assessment saved and signed for ${ptObj.name || 'patient'}!` : `Draft assessment saved for ${ptObj.name || 'patient'}.`, 'success');
       } catch (err) {
@@ -14456,7 +14478,29 @@ document.addEventListener('click', async e => {
         syncNavGroupForPage('Care Planning');
       } else if (stage === 'billing') {
         page = 'Bills';
+        billingTab = 'invoices';
         syncNavGroupForPage('Billing & Payments');
+        render();
+        window.scrollTo(0, 0);
+
+        // Open settlement modal directly so user can pay billing immediately
+        const unpaidInvoices = (s?.invoices || []).filter(i => (!ptId || i.patient === ptId) && i.status !== 'Paid');
+        const ptFin = ptId ? getPatientFinancials(ptId) : null;
+        let dueBal = (ptFin && ptFin.balance > 0) ? (ptFin.balance / 100) : (unpaidInvoices.length > 0 ? Math.max(0, (unpaidInvoices[0].total - (unpaidInvoices[0].paid_amount || 0)) / 100) : 500);
+        if (dueBal <= 0) dueBal = 500;
+        modal('Collect Patient Fee / Settlement', `
+          ${pfield(ptId)}
+          ${unpaidInvoices.length > 0 ? select('Select Invoice to Settle', 'invoice_id', unpaidInvoices.map(i => [i.id, (i.data?.invoice_id || 'INV') + ' · Due: ' + money(Math.max(0, (i.total || 0) - (i.paid_amount || 0)))]), unpaidInvoices[0]?.id || '') : ''}
+          ${input('Payment Amount (₹) *', 'amount', 'number', String(Math.round(dueBal)))}
+          ${select('Payment Mode *', 'payment_mode', [
+            ['UPI', 'UPI / QR Code'],
+            ['Card', 'Debit / Credit Card POS'],
+            ['Cash', 'Cash Desk'],
+            ['Bank Transfer', 'Net Banking / NEFT']
+          ], 'UPI')}
+          ${input('Transaction / Reference Note', 'reference', 'text', '', false)}
+        `, unpaidInvoices.length > 0 ? 'invoicePay' : 'pay', {}, 'Record Payment', 'primary');
+        return;
       } else if (stage === 'followup') {
         dischargeSelectedPatient = ptId;
         dischargeTab = 'followup';
