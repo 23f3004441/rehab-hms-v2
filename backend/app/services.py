@@ -2413,6 +2413,7 @@ def apply(db, action: str, x, actor: User):
     elif action == 'transferBed':
         a = db.get(Admission, x.admission)
         require(a and a.status == 'Active', 'Active admission not found.')
+        pid = getattr(x, 'patient', None) or a.patient
         new_b = db.get(Bed, x.new_bed)
         require(new_b and new_b.status == 'Ready', 'New bed is not ready.')
         require(not db.scalar(select(Admission.id).where(Admission.status == 'Active', Admission.bed == x.new_bed)), 'New bed is already occupied.')
@@ -2422,7 +2423,7 @@ def apply(db, action: str, x, actor: User):
         a.bed = x.new_bed
         a_dict = dict(a.data or {})
         a_dict['transferred_at'] = today()
-        a_dict['transfer_reason'] = data.get('reason', 'Ward re-assignment')
+        a_dict['transfer_reason'] = getattr(x, 'reason', '') or data.get('reason', 'Ward re-assignment')
         a.data = a_dict
         entity = a
 

@@ -11544,7 +11544,7 @@ function viewWardInpatients() {
 
 // 10. Reports Screen
 
-// --- REPORTS & ANALYTICS MODULE (Footfall, Outcomes, Revenue, Reconciliation) ---
+// --- REPORTS & ANALYTICS MODULE (Footfall, Outcomes, Revenue) ---
 function viewReportsAnalytics() {
   const pay = s?.payments || [];
   const totalRev = pay.reduce((sum, p) => sum + (p.amount || 0), 0);
@@ -11554,63 +11554,28 @@ function viewReportsAnalytics() {
   const apptsCount = appts.length;
   const admissions = s?.admissions || [];
   const admissionsCount = admissions.length;
-  const homeVisits = s?.homeVisits || s?.home_visits || [];
+  const homeVisits = s?.home_visits || [];
   const homeVisitsCount = homeVisits.length;
   const totalFootfall = apptsCount + admissionsCount + homeVisitsCount;
 
-  // Care settings breakdown (census & encounters)
+  // Care settings breakdown
   const opdPatients = patients.filter(p => {
     const cs = (p.care_setting || p.data?.care_setting || 'OPD').toUpperCase();
     return cs.includes('OP') || cs.includes('OUT');
   }).length;
   const ipdPatients = admissionsCount;
-  const homePatients = (new Set(homeVisits.map(hv => hv.patient))).size || homeVisitsCount;
-
-  const opdShare = totalFootfall > 0 ? Math.round((apptsCount / totalFootfall) * 100) : 0;
-  const ipdShare = totalFootfall > 0 ? Math.round((admissionsCount / totalFootfall) * 100) : 0;
+  const homePatients = homeVisitsCount;
+  const totalCareSettings = (opdPatients + ipdPatients + homePatients) || 1;
+  const opdShare = totalFootfall > 0 ? Math.round((opdPatients / totalCareSettings) * 100) : 0;
+  const ipdShare = totalFootfall > 0 ? Math.round((ipdPatients / totalCareSettings) * 100) : 0;
   const homeShare = totalFootfall > 0 ? Math.max(0, 100 - opdShare - ipdShare) : 0;
 
-  // Clinical outcomes & care plans
-  const plans = s?.plans || s?.care_plans || [];
-  const activePlans = plans.filter(p => p.status === 'Active' || p.data?.status === 'Active');
-  const completedPlans = plans.filter(p => p.status === 'Completed' || p.data?.status === 'Completed');
-  const totalPlans = plans.length;
-
-  const totalPlannedSessions = plans.reduce((acc, p) => acc + (p.total_sessions || p.data?.total_sessions || 10), 0);
-  const totalDoneSessions = plans.reduce((acc, p) => acc + (p.sessions_done || p.data?.sessions_done || 0), 0);
-  const sessionCompletionRate = totalPlannedSessions > 0 ? Math.round((totalDoneSessions / totalPlannedSessions) * 100) : 0;
-  const goalRate = totalPlans > 0 ? (completedPlans.length > 0 ? Math.round((completedPlans.length / totalPlans) * 100) : sessionCompletionRate) : 0;
-
-  // Group care plans into clinical programme tracks
-  const tracksMap = {};
-  plans.forEach(pl => {
-    const diag = pl.diagnosis || pl.data?.diagnosis || 'General Rehabilitation';
-    let trackName = 'Multisite MSK & Spine Rehabilitation';
-    if (/neurolog|stroke|mobility|assessment/i.test(diag)) {
-      trackName = 'Neuro & Functional Mobility';
-    } else if (/cardio|pulmonary|chest/i.test(diag)) {
-      trackName = 'Cardiopulmonary Rehabilitation';
-    } else if (/back|knee|neck|shoulder|spine|joint/i.test(diag)) {
-      trackName = 'Multisite MSK & Spine Rehabilitation';
-    } else {
-      trackName = diag.length > 35 ? (diag.slice(0, 32) + '...') : diag;
-    }
-
-    if (!tracksMap[trackName]) {
-      tracksMap[trackName] = { name: trackName, plans: [], done: 0, total: 0, completed: 0, active: 0 };
-    }
-    tracksMap[trackName].plans.push(pl);
-    const d = pl.sessions_done || pl.data?.sessions_done || 0;
-    const t = pl.total_sessions || pl.data?.total_sessions || 10;
-    tracksMap[trackName].done += d;
-    tracksMap[trackName].total += t;
-    if (pl.status === 'Completed' || pl.data?.status === 'Completed') tracksMap[trackName].completed++;
-    else if (pl.status === 'Active' || pl.data?.status === 'Active') tracksMap[trackName].active++;
-  });
-  const clinicalTracks = Object.values(tracksMap);
-
-  // Day close & reconciliation records
-  const dayCloses = (s?.closes || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  // Outcomes & goal attainment
+  const plans = s?.care_plans || [];
+  const activePlans = plans.filter(p => p.status === 'Active' || p.data?.status === 'Active').length;
+  const completedPlans = plans.filter(p => p.status === 'Completed' || p.data?.status === 'Completed').length;
+  const totalPlans = activePlans + completedPlans;
+  const goalRate = totalPlans > 0 ? Math.round((completedPlans / totalPlans) * 100) : 0;
 
   return `
     <div class="dash-banner">
@@ -11639,7 +11604,7 @@ function viewReportsAnalytics() {
       <div class="kpi-stat-card">
         <div class="kpi-stat-label">Clinical Goal Attainment</div>
         <div class="kpi-stat-value">${totalPlans > 0 ? `${goalRate}%` : '0%'}</div>
-        <div class="kpi-stat-sub">${totalPlans > 0 ? (completedPlans.length > 0 ? `${completedPlans.length} of ${totalPlans} Care Plans completed` : `${activePlans.length} active protocols (${totalDoneSessions}/${totalPlannedSessions} sessions)`) : 'No active care plans'}</div>
+        <div class="kpi-stat-sub">${totalPlans > 0 ? `${completedPlans} of ${totalPlans} Care Plans completed` : 'No active care plans'}</div>
       </div>
       <div class="kpi-stat-card">
         <div class="kpi-stat-label">Total Revenue Collected</div>
@@ -11672,7 +11637,7 @@ function viewReportsAnalytics() {
               </tr>
               <tr>
                 <td><b>IPD — Inpatient Rehabilitation</b></td>
-                <td>${ipdPatients} admitted</td>
+                <td>${admissionsCount} admitted</td>
                 <td>${admissionsCount} bed-days</td>
                 <td><span class="badge role-admin">${ipdShare}% share</span></td>
               </tr>
@@ -11697,22 +11662,14 @@ function viewReportsAnalytics() {
         <table class="schedule-table">
           <thead><tr><th>Programme Track</th><th>Evaluated</th><th>Goal Rate</th><th>Status</th></tr></thead>
           <tbody>
-            ${clinicalTracks.length > 0 ? clinicalTracks.map(tr => {
-              const trRate = tr.total > 0 ? Math.round((tr.done / tr.total) * 100) : 0;
-              return `
-                <tr>
-                  <td><b>${esc(tr.name)}</b></td>
-                  <td>${tr.plans.length} care plan${tr.plans.length > 1 ? 's' : ''}</td>
-                  <td><b>${trRate}%</b> <span style="font-size:11px;color:#64748b;font-weight:normal;">(${tr.done}/${tr.total} ses)</span></td>
-                  <td>
-                    <div style="display:inline-flex;gap:4px;">
-                      ${tr.active > 0 ? `<span class="badge teal">${tr.active} active</span>` : ''}
-                      ${tr.completed > 0 ? `<span class="badge" style="background:#ECFDF5;color:#065F46;border:1px solid #A7F3D0;">${tr.completed} completed</span>` : ''}
-                    </div>
-                  </td>
-                </tr>
-              `;
-            }).join('') : `
+            ${totalPlans > 0 ? `
+              <tr>
+                <td><b>Active Rehabilitation Plans</b></td>
+                <td>${totalPlans} care plans</td>
+                <td><b>${goalRate}%</b></td>
+                <td><span class="badge teal">${completedPlans} completed</span></td>
+              </tr>
+            ` : `
               <tr><td colspan="4" style="text-align:center;padding:24px;color:#94a3b8;">No clinical care plans or outcome reviews recorded yet.</td></tr>
             `}
           </tbody>
@@ -11721,7 +11678,7 @@ function viewReportsAnalytics() {
     </div>
 
     <!-- Collections Register Table -->
-    <div class="card" style="margin-bottom:20px;">
+    <div class="card">
       <div class="section-head">
         <h3 style="margin:0;">Revenue & Collections Register</h3>
         <span class="badge teal">Audit Compliant</span>
@@ -11746,76 +11703,6 @@ function viewReportsAnalytics() {
             </tr>
           `;
           }).join('') || `<tr><td colspan="7" style="text-align:center;padding:24px;color:#64748b;">No recent payment records.</td></tr>`}
-        </tbody>
-      </table>
-    </div>
-
-    <!-- Day Close & Cash Reconciliation Register Table -->
-    <div class="card">
-      <div class="section-head">
-        <div>
-          <h3 style="margin:0;">Daily Cash Drawer Reconciliation & Day Close Register</h3>
-          <p style="margin:4px 0 0;font-size:12px;color:#64748b;">Audit-verified records of physical cash drawer counts, system collection totals, and period close status.</p>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <span class="badge teal">Audit Compliant</span>
-          <button type="button" class="btn-outline-primary small" data-action="close-day" style="font-size:12px;padding:4px 10px;border-radius:6px;cursor:pointer;">
-            + Reconcile New Day
-          </button>
-        </div>
-      </div>
-      <table class="schedule-table">
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>Period Status</th>
-            <th>Expected Cash</th>
-            <th>Counted Cash</th>
-            <th>Variance</th>
-            <th>Reconciled By</th>
-            <th>Audit Notes</th>
-            <th style="text-align:right;">Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${dayCloses.length > 0 ? dayCloses.map(dc => {
-            const isClosed = dc.status === 'Closed';
-            const authorUser = (s?.staff || []).find(u => u.id === dc.author);
-            const authorName = authorUser ? authorUser.name : (dc.author || 'Administrator');
-            const varAmt = dc.variance || 0;
-            const varHtml = varAmt === 0
-              ? `<span style="color:#059669;font-weight:700;">✓ ₹0 (Balanced)</span>`
-              : (varAmt > 0
-                ? `<span style="color:#d97706;font-weight:700;">+${money(varAmt)} (Surplus)</span>`
-                : `<span style="color:#dc2626;font-weight:700;">-${money(Math.abs(varAmt))} (Shortage)</span>`);
-
-            return `
-              <tr>
-                <td><b>${dc.date}</b></td>
-                <td>
-                  <span class="badge ${isClosed ? 'teal' : 'amber'}">${isClosed ? '✓ Closed & Verified' : 'Reopened'}</span>
-                </td>
-                <td><b>${money(dc.expected)}</b></td>
-                <td><b>${money(dc.counted)}</b></td>
-                <td>${varHtml}</td>
-                <td>${esc(authorName)}</td>
-                <td style="max-width:260px;font-size:12px;color:#475569;">${esc(dc.notes || 'Reconciled and closed.')}</td>
-                <td style="text-align:right;">
-                  ${isClosed ? `
-                    <button type="button" class="light small" data-action="reopen-day" data-close="${dc.id}" style="font-size:12px;font-weight:600;padding:4px 10px;border-radius:6px;">
-                      Reopen Period
-                    </button>
-                  ` : `
-                    <button type="button" class="btn-outline-primary small" data-action="close-day" style="font-size:12px;font-weight:600;padding:4px 10px;border-radius:6px;">
-                      Re-close Day
-                    </button>
-                  `}
-                </td>
-              </tr>
-            `;
-          }).join('') : `
-            <tr><td colspan="8" style="text-align:center;padding:24px;color:#64748b;">No daily reconciliation records found. Click "Reconcile Day Close" to close today's register.</td></tr>
-          `}
         </tbody>
       </table>
     </div>
@@ -15839,69 +15726,11 @@ document.addEventListener('click', async e => {
       `, 'shiftHandoverCreate');
     }
     else if (a === 'close-day') {
-      const todayStr = C.today();
-      const existingClose = (s?.closes || []).find(dc => dc.date === todayStr && dc.status === 'Closed');
-      const cashPaymentsToday = (s?.payments || []).filter(p => p.date === todayStr && p.method === 'Cash');
-      const expectedPaise = cashPaymentsToday.reduce((sum, p) => sum + (p.amount || 0), 0);
-      const expectedRupees = Math.round(expectedPaise / 100);
-
-      if (existingClose) {
-        modal(`Day Close Already Reconciled: ${todayStr}`, `
-          <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:8px;padding:14px;margin-bottom:14px;font-size:13px;color:#166534;">
-            <div style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;margin-bottom:6px;">
-              <span>✓ Accounting Period Closed for ${todayStr}</span>
-            </div>
-            <div><b>Expected Cash:</b> ${money(existingClose.expected)}</div>
-            <div><b>Counted Cash:</b> ${money(existingClose.counted)}</div>
-            <div><b>Variance:</b> ${existingClose.variance === 0 ? '<span style="color:#16a34a;font-weight:700;">₹0 (Balanced)</span>' : money(existingClose.variance)}</div>
-            <div style="margin-top:4px;"><b>Audit Notes:</b> ${esc(existingClose.notes || 'Verified against cash drawer register.')}</div>
-          </div>
-          <p style="font-size:13px;color:#64748b;margin:0;">To adjust counts or register further collections for this date, click <b>Reopen Period</b> below.</p>
-        `, '', {}, can('staff_security', 'edit') ? 'Reopen Day Close' : 'Close', can('staff_security', 'edit') ? 'danger' : 'light');
-        if (can('staff_security', 'edit')) {
-          setTimeout(() => {
-            const btnSub = document.querySelector('#dialog .btn-modal-submit');
-            if (btnSub && btnSub.textContent.includes('Reopen')) {
-              btnSub.onclick = (ev) => {
-                ev.preventDefault();
-                document.querySelector('#dialog [data-action="dismiss"]')?.click();
-                setTimeout(() => {
-                  const fakeBtn = document.createElement('button');
-                  fakeBtn.dataset.action = 'reopen-day';
-                  fakeBtn.dataset.close = existingClose.id;
-                  document.body.appendChild(fakeBtn);
-                  fakeBtn.click();
-                  fakeBtn.remove();
-                }, 100);
-              };
-            }
-          }, 50);
-        }
-        return;
-      }
-
       modal('Reconcile Daily Cash Drawer', `
-        <div style="background:#F0FDFA;border:1px solid #CCFBF1;border-radius:8px;padding:12px;margin-bottom:14px;font-size:13px;color:#0F766E;">
-          <div style="font-weight:700;margin-bottom:4px;display:flex;justify-content:space-between;">
-            <span>System Cash Balance for Today (${todayStr}):</span>
-            <span style="font-size:15px;color:#0F766E;">₹${expectedRupees.toLocaleString('en-IN')}</span>
-          </div>
-          <div style="color:#475569;font-size:12px;">Calculated from ${cashPaymentsToday.length} verified physical cash collection(s) in today's register.</div>
-        </div>
-        ${input('Date', 'date', 'date', todayStr)}
-        ${input('Counted cash (₹)', 'counted', 'number', expectedRupees)}
-        ${area('Variance / Audit notes', 'notes', expectedPaise > 0 ? 'Daily cash drawer verified and reconciled with physical register.' : '')}
+        ${input('Date', 'date', 'date', C.today())}
+        ${input('Counted cash (₹)', 'counted', 'number')}
+        ${area('Variance notes', 'notes', '', false)}
       `, 'closeDay');
-    }
-    else if (a === 'reopen-day') {
-      const closeId = b?.dataset?.close || v;
-      const dc = (s?.closes || []).find(x => x.id === closeId);
-      modal(`Reopen Accounting Period: ${dc?.date || 'Selected Date'}`, `
-        <div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;padding:12px;margin-bottom:14px;font-size:13px;color:#991B1B;">
-          <b>Administrative Audit Action:</b> Reopening date <b>${dc?.date || 'selected date'}</b> allows corrections, cash adjustments, or additional receipts for that period.
-        </div>
-        ${area('Mandatory audit justification / reason *', 'reason', '', true)}
-      `, 'reopenDay', { close: closeId }, 'Reopen Period', 'danger');
     }
 
     // --- ADMISSIONS & BEDS & DISCHARGE EVENT HANDLERS ---
@@ -15974,61 +15803,27 @@ document.addEventListener('click', async e => {
       }
     }
     else if (a === 'open-transfer-bed-modal') {
-      const admId = e.target.dataset.adm || v;
-      const currentBed = e.target.dataset.bed || '';
+      const admId = b?.dataset?.adm || e.target?.closest('[data-adm]')?.dataset?.adm || e.target?.dataset?.adm || v;
+      const currentBed = b?.dataset?.bed || e.target?.closest('[data-bed]')?.dataset?.bed || e.target?.dataset?.bed || '';
+      const adm = (s?.admissions || []).find(x => x.id === admId);
+      const ptId = adm?.patient || '';
       const allBeds = s?.beds || [];
       const occBeds = new Set((s?.admissions || []).filter(x => x.status === 'Active').map(x => x.bed));
-      const freeBeds = allBeds.filter(b => b.status === 'Ready' && !occBeds.has(b.id) && b.id !== currentBed);
+      const freeBeds = allBeds.filter(bd => bd.status === 'Ready' && !occBeds.has(bd.id) && bd.id !== currentBed);
 
       modal(`Transfer Inpatient (Current Bed: ${currentBed})`, `
-        <form id="transfer-bed-modal-form" style="display:flex;flex-direction:column;gap:14px;padding:6px 0;">
-          <input type="hidden" name="admission" value="${esc(admId)}">
-          <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
-            Select New Sanitised Bed <span style="color:#ef4444;">*</span>
-            <select name="new_bed" required class="input" style="font-size:13px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;">
-              <option value="" selected>-- Select New Bed --</option>
-              ${freeBeds.length > 0 ? freeBeds.map(b => `<option value="${b.id}">${b.id} (Ready & Sanitised)</option>`).join('') : '<option value="">No other beds currently ready</option>'}
-            </select>
-          </label>
-          <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
-            Reason for Transfer <span style="color:#ef4444;">*</span>
-            <input type="text" name="reason" required class="input" placeholder="Upgraded to high-dependency unit, patient request..." value="Clinical reallocation" style="font-size:13px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;">
-          </label>
-          <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:10px;">
-            <button type="button" class="light" onclick="document.getElementById('dialog').close()">Cancel</button>
-            <button type="button" class="primary" data-action="submit-transfer-bed-action" style="font-size:13px;padding:8px 18px;background:#168F88;border-color:#168F88;">
-              Confirm Transfer →
-            </button>
-          </div>
-        </form>
-      `, 'transferBed');
-    }
-    else if (a === 'submit-transfer-bed-action') {
-      const form = document.getElementById('transfer-bed-modal-form');
-      if (form) {
-        const formData = new FormData(form);
-        const admId = formData.get('admission');
-        const newBed = formData.get('new_bed');
-        const reason = formData.get('reason');
-
-        if (!newBed) {
-          toast('Please select an available bed.', 'error');
-          return;
-        }
-
-        try {
-          await transact('transferBed', {
-            admission: admId,
-            new_bed: newBed,
-            reason: reason
-          });
-          document.getElementById('dialog').close();
-          toast(`Patient transferred successfully to Bed ${newBed}! Old bed released to cleaning.`);
-          await refresh();
-        } catch (err) {
-          toast(err.message, 'error');
-        }
-      }
+        <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
+          Select New Sanitised Bed <span style="color:#ef4444;">*</span>
+          <select name="new_bed" required class="input" style="font-size:13px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;">
+            <option value="">-- Select New Bed --</option>
+            ${freeBeds.length > 0 ? freeBeds.map(bd => `<option value="${bd.id}">${bd.id} (Ready & Sanitised)</option>`).join('') : '<option value="">No other beds currently ready</option>'}
+          </select>
+        </label>
+        <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
+          Reason for Transfer <span style="color:#ef4444;">*</span>
+          <input type="text" name="reason" required class="input" placeholder="Upgraded to high-dependency unit, patient request..." value="Clinical reallocation" style="font-size:13px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;">
+        </label>
+      `, 'transferBed', { admission: admId, patient: ptId }, 'Confirm Transfer →', 'primary');
     }
     else if (a === 'set-adm-records-filter') {
       admRecordsFilter = v;
@@ -16601,6 +16396,9 @@ document.addEventListener('submit', async e => {
     }
     else if (form.dataset.form === 'admit') {
       toast('Patient admitted to inpatient bed successfully.');
+    }
+    else if (form.dataset.form === 'transferBed') {
+      toast(`Patient transferred successfully to Bed ${data.new_bed}! Previous bed released to cleaning turnover.`);
     }
     else if (form.dataset.form === 'plan') {
       toast('Care plan approved! Appointment series and cost estimate generated.');

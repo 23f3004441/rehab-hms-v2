@@ -577,10 +577,11 @@ class DischargeInput(PatientRef):
     _blank_dates = field_validator('end', 'discharge_date', mode='before')(blank_to_none)
 
 
-class TransferBedInput(PatientRef):
+class TransferBedInput(Input):
     model_config = ConfigDict(extra='ignore')
     admission: Short
     new_bed: Short
+    patient: Short | None = None
     reason: str = ''
 
 class FollowupActionInput(PatientRef):
