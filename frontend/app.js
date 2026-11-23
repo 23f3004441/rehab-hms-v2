@@ -5244,7 +5244,7 @@ function viewRegistrationSuccess(p, title = 'Patient Journey') {
               <div style="font-size:12.5px;font-weight:600;color:#334155;margin-bottom:8px;">Suggested slots:</div>
               <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
                 ${evalSlots.map(sl => `
-                  <button type="button" class="cond-chip ${sl.id === activeSlotId ? 'active' : ''}" data-action="success-select-slot" data-slot="${sl.id}" style="font-size:13px;padding:8px 14px;cursor:pointer;border-radius:20px;">
+                  <button type="button" class="cond-chip ${sl.id === activeSlotId ? 'active' : ''}" data-action="success-select-slot" data-slot="${sl.id}" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;cursor:pointer;border-radius:20px;${sl.id === activeSlotId ? 'background:#168F88;color:#FFFFFF;border:1.5px solid #168F88;font-weight:700;box-shadow:0 2px 6px rgba(22,143,136,0.25);' : 'background:#FFFFFF;color:#334155;border:1px solid #cbd5e1;font-weight:500;'}">
                     ${esc(sl.label)}
                   </button>
                 `).join('')}
@@ -5263,7 +5263,7 @@ function viewRegistrationSuccess(p, title = 'Patient Journey') {
                     📅 Book Slot (${esc(activeSlot.timeDisplay)})
                   </button>
                 `}
-                <button type="button" class="light" data-action="open-create-invoice" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 14px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;">
+                <button type="button" class="light" data-action="open-create-invoice" data-patient="${esc(p.id)}" data-amount="500" style="font-size:13px;padding:8px 14px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;">
                   💳 Collect Registration Fee
                 </button>
                 <button type="button" class="light" data-action="quick-admit-inpatient" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 14px;border:1.5px solid #2563eb;color:#2563eb;background:#eff6ff;border-radius:8px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:6px;" title="Admit this patient to Inpatient ward and allocate a bed">
@@ -6301,73 +6301,6 @@ function viewNewRegistration() {
                     <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Calculated BMI</label>
                     <input type="text" id="reg-bmi" name="bmi" value="${esc(d.bmi || '')}" readonly placeholder="—" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #e2e8f0;background:#f1f5f9;font-size:13px;font-weight:600;color:#334155;">
                   </div>
-                </div>
-              </div>
-
-              <!-- Optional initial assessment booking (explicit staff choice only) -->
-              <div style="background:#f8fafc;padding:16px;border-radius:10px;border:1px solid #cbd5e1;margin-bottom:18px;">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;flex-wrap:wrap;">
-                  <div style="display:flex;align-items:center;gap:8px;">
-                    <span style="font-size:16px;">📅</span>
-                    <strong style="font-size:14px;color:#0f172a;">Initial assessment</strong>
-                    <span style="font-size:12px;color:#64748b;">optional — book now or later from Scheduling</span>
-                  </div>
-                  <label style="font-size:12.5px;color:#0f766e;cursor:pointer;display:inline-flex;align-items:center;gap:6px;background:#ccfbf1;padding:5px 12px;border-radius:6px;font-weight:600;border:1px solid #99f6e4;">
-                    <input type="checkbox" id="reg-book-assessment" name="book_assessment" ${d.book_assessment === true ? 'checked' : ''} style="margin:0;accent-color:#0f766e;">
-                    <span>Book the initial assessment now</span>
-                  </label>
-                </div>
-
-                <div id="reg-assessment-fields" style="display:${d.book_assessment === true ? 'grid' : 'none'};grid-template-columns:repeat(auto-fit, minmax(170px, 1fr));gap:12px;margin-bottom:14px;">
-                  <div>
-                    <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Assessment Date *</label>
-                    <input type="date" id="reg-asmt-date" name="assessment_date" value="${esc(d.assessment_date || '')}" min="${C.today()}" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;">
-                  </div>
-                  <div>
-                    <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Appointment Time *</label>
-                    <select id="reg-asmt-time" name="assessment_time" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;">
-                      <option value="" ${!d.assessment_time ? 'selected' : ''}>-- Select time --</option>
-                      ${[
-                        { v: '09:00', l: '09:00 AM' },
-                        { v: '09:30', l: '09:30 AM' },
-                        { v: '10:00', l: '10:00 AM' },
-                        { v: '10:30', l: '10:30 AM' },
-                        { v: '11:00', l: '11:00 AM' },
-                        { v: '11:30', l: '11:30 AM' },
-                        { v: '12:00', l: '12:00 PM' },
-                        { v: '14:00', l: '02:00 PM' },
-                        { v: '14:30', l: '02:30 PM' },
-                        { v: '15:00', l: '03:00 PM' },
-                        { v: '15:30', l: '03:30 PM' },
-                        { v: '16:00', l: '04:00 PM' },
-                        { v: '16:30', l: '04:30 PM' },
-                        { v: '17:00', l: '05:00 PM' },
-                        { v: '17:30', l: '05:30 PM' }
-                      ].map(t => `<option value="${t.v}" ${d.assessment_time === t.v ? 'selected' : ''}>${t.l}</option>`).join('')}
-                    </select>
-                  </div>
-                  <div>
-                    <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Assigned Physiotherapist *</label>
-                    <select id="reg-asmt-therapist" name="assessment_therapist" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;">
-                      <option value="" ${!d.assessment_therapist ? 'selected' : ''}>-- Select physiotherapist --</option>
-                      ${therapists.map(t => `<option value="${t.id}" ${d.assessment_therapist === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
-                    </select>
-                  </div>
-                  <div>
-                    <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Treatment Room *</label>
-                    <select id="reg-asmt-room" name="assessment_room" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;">
-                      <option value="" ${!d.assessment_room ? 'selected' : ''}>-- Select room --</option>
-                      <option value="Therapy 1" ${d.assessment_room === 'Therapy 1' ? 'selected' : ''}>Therapy 1</option>
-                      <option value="Therapy 2" ${d.assessment_room === 'Therapy 2' ? 'selected' : ''}>Therapy 2</option>
-                      <option value="Neuro gym" ${d.assessment_room === 'Neuro gym' ? 'selected' : ''}>Neuro Gym</option>
-                      <option value="Bedside" ${d.assessment_room === 'Bedside' ? 'selected' : ''}>Bedside</option>
-                      <option value="Home visit" ${d.assessment_room === 'Home visit' ? 'selected' : ''}>Home Visit</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div style="font-size:12px;color:#64748b;display:flex;align-items:center;gap:6px;">
-                  ${WA_ICON}<span>WhatsApp confirmation: after registering, use <strong>Send details on WhatsApp</strong> to review and send. Messaging permission is recorded in the patient profile.</span>
                 </div>
               </div>
 
@@ -7478,28 +7411,13 @@ function renderProfileDemographicsTab(p, pData) {
 
         <div class="form-row-2" style="margin-top:14px;">
           <div class="input-field-group">
-            <label style="font-size:13px;font-weight:600;color:#334155;margin-bottom:8px;display:block;">Care Setting <span class="req">*</span></label>
-            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-              <label style="display:flex;align-items:center;gap:6px;padding:8px 14px;border:1.5px solid ${['OPD', 'Outpatient'].includes(p.care_setting || pData.care_setting) ? '#168F88' : '#cbd5e1'};background:${['OPD', 'Outpatient'].includes(p.care_setting || pData.care_setting) ? '#f0fdfa' : '#ffffff'};border-radius:8px;cursor:pointer;font-weight:600;font-size:13px;color:#0f172a;">
-                <input type="radio" name="care_setting" value="OPD" ${['OPD', 'Outpatient'].includes(p.care_setting || pData.care_setting) ? 'checked' : ''} style="accent-color:#168F88;">
-                OPD (Outpatient Clinic)
-              </label>
-              <label style="display:flex;align-items:center;gap:6px;padding:8px 14px;border:1.5px solid ${['IPD', 'Inpatient'].includes(p.care_setting || pData.care_setting) ? '#2563eb' : '#cbd5e1'};background:${['IPD', 'Inpatient'].includes(p.care_setting || pData.care_setting) ? '#eff6ff' : '#ffffff'};border-radius:8px;cursor:pointer;font-weight:600;font-size:13px;color:#0f172a;">
-                <input type="radio" name="care_setting" value="IPD" ${['IPD', 'Inpatient'].includes(p.care_setting || pData.care_setting) ? 'checked' : ''} style="accent-color:#2563eb;">
-                🛏️ IPD (Inpatient Ward)
-              </label>
-              <label style="display:flex;align-items:center;gap:6px;padding:8px 14px;border:1.5px solid ${['Home', 'Home Visit', 'Home Care'].includes(p.care_setting || pData.care_setting) ? '#059669' : '#cbd5e1'};background:${['Home', 'Home Visit', 'Home Care'].includes(p.care_setting || pData.care_setting) ? '#ecfdf5' : '#ffffff'};border-radius:8px;cursor:pointer;font-weight:600;font-size:13px;color:#0f172a;">
-                <input type="radio" name="care_setting" value="Home" ${['Home', 'Home Visit', 'Home Care'].includes(p.care_setting || pData.care_setting) ? 'checked' : ''} style="accent-color:#059669;">
-                🏠 Home Visit
-              </label>
-            </div>
-            ${(!['IPD', 'Inpatient'].includes(p.care_setting || pData.care_setting)) ? `
-              <div style="margin-top:8px;">
-                <button type="button" class="btn-outline-primary small" data-action="quick-admit-inpatient" data-patient="${esc(p.id)}" style="color:#2563eb;border-color:#2563eb;background:#eff6ff;">
-                  🛏️ Allocate Inpatient Bed Now →
-                </button>
-              </div>
-            ` : ''}
+            <label>Care Setting <span class="req">*</span></label>
+            <select name="care_setting" required style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;width:100%;">
+              <option value="OPD" ${['OPD', 'Outpatient'].includes(p.care_setting || pData.care_setting) ? 'selected' : ''}>OPD (Outpatient Clinic)</option>
+              <option value="IPD" ${['IPD', 'Inpatient'].includes(p.care_setting || pData.care_setting) ? 'selected' : ''}>IPD (Inpatient Ward Rehabilitation)</option>
+              <option value="Home" ${['Home', 'Home Visit', 'Home Care'].includes(p.care_setting || pData.care_setting) ? 'selected' : ''}>Home Visit (Domiciliary / Community)</option>
+            </select>
+            <small style="color:#64748b;font-size:11.5px;margin-top:4px;display:block;">To assign an inpatient bed immediately, use the "+ Admit Inpatient" button.</small>
           </div>
           <div class="input-field-group">
             <label>Primary Diagnosis / Concern</label>
@@ -8340,10 +8258,6 @@ function viewNewAdmission() {
   const occupiedBedIds = new Set(activeAdmissions.map(a => a.bed));
 
   const availableBeds = allBeds.filter(b => b.status === 'Ready' && !occupiedBedIds.has(b.id));
-  const curPt = allPatients.find(p => p.id === selected) || null;
-  const pData = curPt?.data || {};
-  const ptAssignedDoctor = (curPt ? assignedTherapistOf(curPt) : null)?.id || '';
-  const ptDiagnosis = pData.concern || pData.diagnosis || (s?.assessments || []).find(a => a.patient === selected)?.diagnosis || '';
 
   return `
     <div class="breadcrumb-nav">
@@ -8390,14 +8304,14 @@ function viewNewAdmission() {
             <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
               Admitting Doctor / Clinical Lead <span style="color:#ef4444;">*</span>
               <select name="admitting_doctor" required class="input" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
-                <option value="" ${!ptAssignedDoctor ? 'selected' : ''}>-- Select Admitting Doctor --</option>
-                ${allStaff.map(st => `<option value="${st.id}" ${st.id === ptAssignedDoctor ? 'selected' : ''}>Dr. ${esc(st.name)} (${esc(roleLabels[st.role] || st.role)})</option>`).join('')}
+                <option value="" selected>-- Select Admitting Doctor --</option>
+                ${allStaff.map(st => `<option value="${st.id}">Dr. ${esc(st.name)} (${esc(roleLabels[st.role] || st.role)})</option>`).join('')}
               </select>
             </label>
 
             <label style="grid-column:1/-1;display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
               Primary Admission Reason / Diagnosis <span style="color:#ef4444;">*</span>
-              <input type="text" name="reason" required class="input" placeholder="Intensive Post-Stroke Neuro Rehab, Post-TKR Subacute Rehab..." value="${esc(ptDiagnosis || '')}" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+              <input type="text" name="reason" required class="input" placeholder="Intensive Post-Stroke Neuro Rehab, Post-TKR Subacute Rehab..." value="" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
             </label>
           </div>
         </div>
@@ -11268,23 +11182,6 @@ function viewClinicalAssessment() {
           </div>
         </div>
 
-        <!-- Inpatient Recommendation Banner for OP Patients -->
-        ${pt && (!['IPD', 'Inpatient'].includes(pt.care_setting || pt.data?.care_setting)) ? `
-          <div style="display:flex;justify-content:space-between;align-items:center;background:#eff6ff;border:1.5px solid #bfdbfe;border-radius:10px;padding:12px 18px;margin-bottom:20px;">
-            <div>
-              <strong style="color:#1e40af;font-size:13.5px;display:flex;align-items:center;gap:6px;">
-                🛏️ Recommend / Order Inpatient Admission (IPD)
-              </strong>
-              <div style="color:#3b82f6;font-size:12px;margin-top:2px;">
-                Patient is currently registered as <b>OPD (Outpatient)</b>. If intensive 24/7 rehabilitation is required, order an Inpatient Ward admission.
-              </div>
-            </div>
-            <button type="button" class="btn-primary small" data-action="quick-admit-inpatient" data-patient="${esc(pt.id)}" style="background:#2563eb;color:#fff;border:none;white-space:nowrap;padding:8px 16px;border-radius:8px;font-weight:600;cursor:pointer;">
-              🛏️ Admit Patient to IPD →
-            </button>
-          </div>
-        ` : ''}
-
         <!-- Form Row 1: Patient name (40%), Patient ID (30%), Assessment date (30%) -->
         <div style="display:grid;grid-template-columns:minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);gap:20px;margin-bottom:20px;">
           <!-- Patient Name Dropdown -->
@@ -11390,33 +11287,32 @@ function viewClinicalAssessment() {
         </div>
 
         <!-- Optional Collapsible Clinical Details (Progressive Disclosure) -->
-        <!-- Detailed Functional Scales, Joint ROM & Extended History (Direct Visible Section) -->
-        <div style="background:#FFFFFF;border:1px solid #E2E8E7;border-radius:10px;padding:16px 18px;margin-bottom:24px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;border-bottom:1px solid #F0F4F2;padding-bottom:10px;">
-            <div style="font-size:14px;font-weight:700;color:#111B2E;display:flex;align-items:center;gap:8px;">
-              <span>📊 Detailed Functional Scales, Joint ROM &amp; Extended History</span>
+        <details class="more-details" style="margin-bottom:24px;">
+          <summary>
+            <span>📊 Detailed Functional Scales, Joint ROM & Extended History (Optional)</span>
+            <span class="more-details__hint">VAS pain score, ROM & manual muscle testing</span>
+          </summary>
+          <div class="more-details__body">
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-top:12px;">
+              <div>
+                <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:4px;">Pain Scale (VAS 0–10)</label>
+                <input type="number" id="ast-vas-score" min="0" max="10" value="${esc(astDraft.vas_score || '4')}" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
+              </div>
+              <div>
+                <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:4px;">Joint Range of Motion (ROM)</label>
+                <input type="text" id="ast-rom-notes" value="${esc(astDraft.rom_notes || '')}" placeholder="Knee flexion 95°, Shoulder abd 120°" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
+              </div>
+              <div>
+                <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:4px;">Manual Muscle Testing (MMT)</label>
+                <input type="text" id="ast-mmt-notes" value="${esc(astDraft.mmt_notes || '')}" placeholder="Quadriceps Grade 4/5" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
+              </div>
             </div>
-            <span style="font-size:12px;color:#758395;">VAS pain score, ROM &amp; manual muscle testing</span>
+            <div style="margin-top:12px;">
+              <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:4px;">Past Medical History & Prior Interventions</label>
+              <textarea id="ast-past-history-opt" rows="2" placeholder="Surgical history, prior rehabilitation episodes, chronic comorbidities." style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;resize:vertical;">${esc(astDraft.past_history || '')}</textarea>
+            </div>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;">
-            <div>
-              <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:6px;">Pain Scale (VAS 0–10)</label>
-              <input type="number" id="ast-vas-score" min="0" max="10" value="${esc(astDraft.vas_score || '4')}" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
-            </div>
-            <div>
-              <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:6px;">Joint Range of Motion (ROM)</label>
-              <input type="text" id="ast-rom-notes" value="${esc(astDraft.rom_notes || '')}" placeholder="Knee flexion 95°, Shoulder abd 120°" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
-            </div>
-            <div>
-              <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:6px;">Manual Muscle Testing (MMT)</label>
-              <input type="text" id="ast-mmt-notes" value="${esc(astDraft.mmt_notes || '')}" placeholder="Quadriceps Grade 4/5" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
-            </div>
-          </div>
-          <div style="margin-top:14px;">
-            <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:6px;">Past Medical History &amp; Prior Interventions</label>
-            <textarea id="ast-past-history-opt" rows="2" placeholder="Surgical history, prior rehabilitation episodes, chronic comorbidities." style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;resize:vertical;">${esc(astDraft.past_history || '')}</textarea>
-          </div>
-        </div>
+        </details>
 
         <div style="margin:18px -24px 0;">${renderAssessmentConsentBlock(astDraft?.patientId || astSelectedPatient || selected, isSigned)}</div>
 
@@ -14088,9 +13984,12 @@ document.addEventListener('click', async e => {
         dupOverride = false;
         await refresh();
 
-        const createdPatient = (s?.patients || []).find(p => (resp && p.id === resp.id) || p.phone === payload.phone) || resp || payload;
+        const createdPatient = (s?.patients || []).find(p => (resp && (p.id === resp.id || p.id === resp)) || (p.phone && p.phone === payload.phone) || (p.name && p.name === payload.name)) || (resp && resp.id ? resp : null) || (s?.patients && s.patients[s.patients.length - 1]) || payload;
 
         {
+          if (createdPatient && createdPatient.id) {
+            selected = createdPatient.id;
+          }
           regSuccessPatient = createdPatient;
           render();
           window.scrollTo(0, 0);
@@ -14100,15 +13999,29 @@ document.addEventListener('click', async e => {
       }
     }
     else if (a === 'success-start-assessment') {
-      const pid = b.dataset.patient || regSuccessPatient?.id || selected;
+      const pid = (b.dataset.patient && b.dataset.patient !== 'undefined') ? b.dataset.patient : (regSuccessPatient?.id || selected);
       selected = pid;
       astSelectedPatient = pid;
-      astDraft = null;
+      const pt = (s?.patients || []).find(x => x.id === pid) || regSuccessPatient;
+      const pData = pt?.data || {};
+      const regConcern = pData.concern || pData.complaint || '';
+      astDraft = {
+        patientId: pid,
+        astId: null,
+        status: 'Draft',
+        date: C.today(),
+        assessment_type: 'Initial assessment',
+        diagnosis: regConcern || '',
+        clinical_findings: '',
+        reported_symptoms: regConcern || '',
+        baseline_measurements: '',
+        precautions: ''
+      };
       astSavedSuccess = null;
       astViewMode = 'form';
       assessmentTab = 'form';
       regSuccessPatient = null;
-      page = 'Clinical Assessment';
+      page = 'Initial Assessment';
       syncNavGroupForPage('Clinical Assessment');
       render();
       window.scrollTo(0, 0);
@@ -14250,27 +14163,24 @@ document.addEventListener('click', async e => {
       window.print();
     }
     else if (a === 'success-confirm-assessment') {
-      const pid = b.dataset.patient || regSuccessPatient?.id || selected;
+      const pid = (b.dataset.patient && b.dataset.patient !== 'undefined') ? b.dataset.patient : (regSuccessPatient?.id || selected);
       const p = (s?.patients || []).find(pt => pt.id === pid) || regSuccessPatient;
       if (!p) {
         toast('Patient record not found.', 'error');
         return;
       }
-      // The preferred date / slot / clinician are only preferences: staff confirm the actual
-      // date, time, therapist and room in the booking dialog.
-      bookDefaults = {
+      const pData = p.data || {};
+      const slotTime = selectedSuccessSlot || '10:00';
+      const slotDate = pData.preferred_date || C.today();
+      const therapist = pData.preferred_therapist || pData.assigned_therapist || '';
+      openBookDialog(p.id, {
         purpose: 'Initial assessment',
         patient: p.id,
-        date: (p.data || {}).preferred_date || C.today(),
-        time: selectedSuccessSlot || '10:00',
+        date: slotDate,
+        time: slotTime,
+        therapist: therapist,
         fromSuccess: true
-      };
-      const fake = document.createElement('button');
-      fake.dataset.action = 'book';
-      fake.dataset.value = p.id;
-      document.body.appendChild(fake);
-      fake.click();
-      fake.remove();
+      });
     }
     else if (a === 'success-open-scheduling') {
       const pid = b.dataset.patient || regSuccessPatient?.id || selected;
@@ -14337,20 +14247,28 @@ document.addEventListener('click', async e => {
     }
     else if (a === 'set-profile-sub-tab') {
       profileSubTab = v;
+      if (page === 'New Registration') {
+        const pid = (b.dataset.patient && b.dataset.patient !== 'undefined') ? b.dataset.patient : (regSuccessPatient?.id || selected);
+        if (pid) selected = pid;
+        regSuccessPatient = null;
+        page = 'Profile & Contacts';
+        syncNavGroupForPage('Profile & Contacts');
+      }
       render();
     }
     else if (a === 'journey-step') {
-      const ptId = b.dataset.patient || selected;
+      const ptId = (b.dataset.patient && b.dataset.patient !== 'undefined') ? b.dataset.patient : selected;
       selected = ptId;
       profileSubTab = 'Patient Journey';
       page = 'Profile & Contacts';
-      syncNavGroupForPage('Patient Registration');
+      syncNavGroupForPage('Profile & Contacts');
       render();
       window.scrollTo(0, 0);
     }
     else if (a === 'quick-admit-inpatient') {
-      const ptId = b.dataset.patient || selected;
+      const ptId = (b.dataset.patient && b.dataset.patient !== 'undefined') ? b.dataset.patient : (regSuccessPatient?.id || selected);
       selected = ptId;
+      regSuccessPatient = null;
       page = 'New Admission';
       syncNavGroupForPage('New Admission');
       render();
@@ -15320,12 +15238,32 @@ document.addEventListener('click', async e => {
       `);
     }
     else if (a === 'open-create-invoice') {
-      const ptId = b.dataset.patient || v || selected || '';
+      const ptId = (b.dataset.patient && b.dataset.patient !== 'undefined') ? b.dataset.patient : (v || regSuccessPatient?.id || selected || '');
+      // If patient already has an unpaid invoice, open payment settlement dialog directly
+      const unpaidInv = (s?.invoices || []).find(i => i.patient === ptId && i.status !== 'Paid');
+      if (unpaidInv && !b.dataset.forceCreate) {
+        const unpaidInvoices = (s?.invoices || []).filter(i => (!ptId || i.patient === ptId) && i.status !== 'Paid');
+        const dueBal = Math.max(0, (unpaidInv.total - (unpaidInv.paid_amount || 0)) / 100) || 500;
+        modal('Collect Patient Fee / Settlement', `
+          ${pfield(ptId)}
+          ${unpaidInvoices.length > 0 ? select('Select Invoice to Settle', 'invoice_id', unpaidInvoices.map(i => [i.id, (i.data?.invoice_id || 'INV') + ' · Due: ' + money(Math.max(0, (i.total || 0) - (i.paid_amount || 0)))]), unpaidInv.id) : ''}
+          ${input('Payment Amount (₹) *', 'amount', 'number', String(dueBal))}
+          ${select('Payment Mode *', 'payment_mode', [
+            ['UPI', 'UPI / QR Code'],
+            ['Card', 'Debit / Credit Card POS'],
+            ['Cash', 'Cash Desk'],
+            ['Bank Transfer', 'Net Banking / NEFT']
+          ], 'UPI')}
+          ${input('Transaction / Reference Note', 'reference', 'text', '', false)}
+        `, 'invoicePay', {}, 'Record Payment', 'primary');
+        return;
+      }
       const plans = (s?.plans || []).filter(p => p.patient === ptId);
+      const defaultAmt = b.dataset.amount || '500';
       modal('Create Patient Invoice', `
         ${pfield(ptId)}
         ${select('Linked Care Plan (Optional)', 'care_plan_id', [['', 'None / General OP Care'], ...plans.map(p => [p.id, (p.data?.plan_id || 'Plan') + ' - ' + (p.goal || 'Therapy')])])}
-        ${input('Invoice Amount / Fee (₹) *', 'total', 'number', '1500')}
+        ${input('Invoice Amount / Fee (₹) *', 'total', 'number', defaultAmt)}
         ${input('Discount (₹)', 'discount', 'number', '0')}
         ${input('Tax (₹)', 'tax', 'number', '0')}
         ${input('Insurance Claim Number (Optional)', 'insurance_claim_no', 'text', '', false)}
