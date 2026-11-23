@@ -1646,13 +1646,30 @@ function getDashboardMetrics(s, activeDateFilter = 'Today', activeSettingFilter 
   }
 
   // KPI 1: Appointments Breakdown
+  // Filter out cancelled / no-show and non-followup appointments of discharged patients
+  filteredAppts = filteredAppts.filter(a => {
+    if (a.status === 'Cancelled' || a.status === 'No-show') return false;
+    const pt = patient(a.patient);
+    if (pt && pt.status === 'Discharged') {
+      const isFollowUp = (a.service || a.treatment || a.type || '').toLowerCase().includes('follow');
+      if (!isFollowUp) return false;
+    }
+    return true;
+  });
+
   const totalApptsCount = filteredAppts.length;
   const compCount = filteredAppts.filter(a => a.status === 'Completed').length;
   const inProgCount = filteredAppts.filter(a => a.status === 'In session' || a.status === 'In Progress').length;
-  const upcomingCount = filteredAppts.filter(a => ['Scheduled', 'Booked', 'Arrived', 'Waiting'].includes(a.status) || (!['Completed', 'In session', 'In Progress', 'Cancelled', 'No-show'].includes(a.status))).length;
+  const waitingCount = filteredAppts.filter(a => a.status === 'Arrived' || a.status === 'Waiting').length;
+  const upcomingCount = filteredAppts.filter(a => ['Scheduled', 'Booked'].includes(a.status) || (!['Completed', 'In session', 'In Progress', 'Arrived', 'Waiting', 'Cancelled', 'No-show'].includes(a.status))).length;
 
   // KPI 2: Active Care Plans & Reviews Due
-  let filteredPlans = allPlans.filter(p => p.status === 'Active');
+  let filteredPlans = allPlans.filter(p => {
+    if (p.status !== 'Active') return false;
+    const pt = patient(p.patient);
+    if (pt && pt.status === 'Discharged') return false;
+    return true;
+  });
   if (activeSettingFilter === 'OPD') {
     filteredPlans = filteredPlans.filter(p => (p.care_setting || 'Outpatient').includes('Out') || (p.care_setting || '').includes('OPD'));
   } else if (activeSettingFilter === 'IPD') {
@@ -1680,7 +1697,7 @@ function getDashboardMetrics(s, activeDateFilter = 'Today', activeSettingFilter 
 
   return {
     todayStr, dateFilterLabel, capacityDays, activeDateFilter, activeSettingFilter,
-    allAppts, filteredAppts, totalApptsCount, compCount, inProgCount, upcomingCount,
+    allAppts, filteredAppts, totalApptsCount, compCount, inProgCount, waitingCount, upcomingCount,
     allPlans, filteredPlans, activePlansCount, reviewsDue,
     activeTherapists, clinicianCount, dailySlotsPerClinician, totalCapacitySlots, bookedSlots, utilPct,
     allPayments, filteredPayments, periodRevenue, allInvoices, pendingTotal,
@@ -2899,7 +2916,7 @@ function renderDashboard() {
   const m = getDashboardMetrics(s, activeDateFilter, activeSettingFilter);
   const {
     todayStr, dateFilterLabel, capacityDays, filteredAppts, totalApptsCount,
-    compCount, inProgCount, upcomingCount, filteredPlans, activePlansCount,
+    compCount, inProgCount, waitingCount, upcomingCount, filteredPlans, activePlansCount,
     reviewsDue, activeTherapists, clinicianCount, dailySlotsPerClinician,
     totalCapacitySlots, bookedSlots, utilPct, filteredPayments,
     periodRevenue, pendingTotal
@@ -3017,6 +3034,7 @@ function renderDashboard() {
         <div class="kpi-split-bar">
           <span class="kpi-tag-sm done">${compCount} completed</span>
           <span class="kpi-tag-sm session">${inProgCount} in session</span>
+          ${waitingCount > 0 ? `<span class="kpi-tag-sm waiting" style="background:#fef3c7;color:#b45309;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600;">${waitingCount} waiting</span>` : ''}
           <span class="kpi-tag-sm upcoming">${upcomingCount} upcoming</span>
         </div>
         ${dashActiveCard === 'appointments' ? '<div class="kpi-active-pill">Sub-Card Open ▼</div>' : ''}

@@ -1650,6 +1650,10 @@ def apply(db, action: str, x, actor: User):
                 plan_data['approved_by'] = actor.name
                 plan_data['approved_at'] = now().strftime('%d %b %Y, %H:%M')
 
+            if plan_status == 'Active':
+                for prev_plan in db.scalars(select(Plan).where(Plan.patient == pid, Plan.status == 'Active')):
+                    prev_plan.status = 'Superseded'
+
             entity = Plan(
                 patient=pid,
                 author=actor.id,
@@ -2248,6 +2252,14 @@ def apply(db, action: str, x, actor: User):
             p_dict['status'] = 'Discharged'
             p_dict['discharged_date'] = end_d.isoformat()
             pt.data = p_dict
+
+        # Close all active care plans for this patient upon clinical discharge
+        for cp in db.scalars(select(Plan).where(Plan.patient == pid, Plan.status == 'Active')):
+            cp.status = 'Completed'
+
+        # Cancel remaining active treatment appointments for this patient prior to scheduling follow-ups
+        for ap in db.scalars(select(Appointment).where(Appointment.patient == pid, Appointment.status.in_(['Scheduled', 'Booked', 'Arrived', 'Waiting']))):
+            ap.status = 'Cancelled'
 
         # 2. Release active inpatient stay if applicable
         a = db.get(Admission, x.admission) if x.admission else db.scalar(select(Admission).where(Admission.patient == pid, Admission.status == 'Active').limit(1))
