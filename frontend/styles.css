@@ -12944,3 +12944,179 @@ aside .nav-sub-item span.sub-icon {
 .journey-next-action-card {
   animation: fadeIn 0.2s ease-in-out;
 }
+
+/* ==========================================================================
+   CLEAN BOOK APPOINTMENT CARD MODAL (MATCHING USER IMAGE 2 DESIGN)
+   ========================================================================== */
+dialog.modal-book-card {
+  width: 740px !important;
+  max-width: 95vw !important;
+  border-radius: 16px !important;
+  padding: 24px 28px !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: 0 20px 60px rgba(15, 23, 42, 0.16) !important;
+  background: #ffffff !important;
+}
+
+.book-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 22px;
+}
+
+.book-card-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.book-card-title {
+  font-size: 22px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0;
+}
+
+.book-card-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px 24px;
+}
+
+.book-field-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.book-field-label {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.book-field-label .req {
+  color: #ef4444;
+  margin-left: 2px;
+}
+
+.book-input-container {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  transition: all 0.15s ease;
+}
+
+.book-input-container:focus-within {
+  border-color: #168f88 !important;
+  box-shadow: 0 0 0 3px rgba(22, 143, 136, 0.15) !important;
+}
+
+.book-input-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #64748b;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.book-input-container select,
+.book-input-container input {
+  width: 100%;
+  height: 42px;
+  border: none !important;
+  outline: none !important;
+  background: transparent !important;
+  font-size: 14px;
+  color: #0f172a;
+  padding: 0 14px 0 38px;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.book-input-container select:focus,
+.book-input-container input:focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.book-time-slot-inner {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding-left: 38px;
+}
+
+.book-time-slot-inner input[type="date"] {
+  width: 132px;
+  padding: 0 8px 0 0;
+  border-right: 1px solid #e2e8f0 !important;
+  font-size: 13.5px;
+}
+
+.book-time-slot-inner select {
+  flex: 1;
+  padding: 0 10px;
+}
+
+.book-capacity-card {
+  margin-top: 18px;
+  padding: 14px 16px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.book-foot-row {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+.btn-book-clear {
+  background: transparent;
+  border: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: #475569;
+  cursor: pointer;
+  padding: 8px 16px;
+  border-radius: 6px;
+  transition: all 0.15s ease;
+}
+
+.btn-book-clear:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.btn-book-submit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #168f88;
+  color: #ffffff;
+  border: none;
+  padding: 10px 22px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 8px;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(22, 143, 136, 0.25);
+  transition: all 0.15s ease;
+}
+
+.btn-book-submit:hover {
+  background: #0f766e;
+}
+

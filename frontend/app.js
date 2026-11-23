@@ -1767,13 +1767,44 @@ function getDashboardMetrics(s, activeDateFilter = 'Today', activeSettingFilter 
   const periodRevenue = filteredPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
   const pendingTotal = allInvoices.filter(i => i.status !== 'Paid').reduce((acc, i) => acc + (i.total - (i.paid_amount || 0)), 0);
 
+  // KPI 3: Today's Registrations & New Patient Intakes
+  const getRegDate = p => String(p.created_at || p.data?.created || p.created || p.data?.registered_at || p.data?.registration_date || p.data?.consentRecordedAt || '').slice(0, 10);
+  const todayRegPatients = allPatients.filter(p => getRegDate(p) === todayStr);
+  const periodRegPatients = allPatients.filter(p => {
+    const d = getRegDate(p);
+    if (activeDateFilter === 'Today') return d === todayStr;
+    if (activeDateFilter === 'This week') {
+      const todayObj = new Date();
+      const mondayOffset = (todayObj.getDay() + 6) % 7;
+      const startWeek = new Date(todayObj);
+      startWeek.setDate(todayObj.getDate() - mondayOffset);
+      const sStr = startWeek.toISOString().slice(0, 10);
+      return d >= sStr && d <= todayStr;
+    }
+    if (activeDateFilter === 'This month') {
+      return d.startsWith(todayStr.slice(0, 7));
+    }
+    return d === todayStr;
+  });
+  const periodRegCount = periodRegPatients.length;
+  const opdRegCount = periodRegPatients.filter(p => {
+    const cs = p.care_setting || p.data?.care_setting || 'Outpatient';
+    return cs.includes('Out') || cs.includes('OPD');
+  }).length;
+  const ipdRegCount = periodRegPatients.filter(p => {
+    const cs = p.care_setting || p.data?.care_setting || '';
+    return cs.includes('Inpatient') || cs.includes('IPD');
+  }).length;
+  const homeRegCount = Math.max(0, periodRegCount - opdRegCount - ipdRegCount);
+
   return {
     todayStr, dateFilterLabel, capacityDays, activeDateFilter, activeSettingFilter,
     allAppts, filteredAppts, totalApptsCount, compCount, inProgCount, waitingCount, upcomingCount,
     allPlans, filteredPlans, activePlansCount, reviewsDue,
     activeTherapists, clinicianCount, dailySlotsPerClinician, totalCapacitySlots, bookedSlots, utilPct,
     allPayments, filteredPayments, periodRevenue, allInvoices, pendingTotal,
-    allPatients, allAdmissions, allBeds, allNotes
+    allPatients, allAdmissions, allBeds, allNotes,
+    todayRegPatients, periodRegPatients, periodRegCount, opdRegCount, ipdRegCount, homeRegCount
   };
 }
 
@@ -1877,6 +1908,9 @@ function openDashboardCardForm(cardKey) {
   } else if (cardKey === 'care_plans') {
     formTitle = "Active Care Plans & Protocols Form";
     badgeLabel = `${activePlansCount} Active Protocols`;
+  } else if (cardKey === 'registrations') {
+    formTitle = `${m.dateFilterLabel}'s Patient Registrations & Intakes Form`;
+    badgeLabel = `${m.periodRegCount || 0} Registrations (${m.dateFilterLabel})`;
   } else if (cardKey === 'utilization') {
     formTitle = "Therapist Clinical Utilization & Capacity Form";
     badgeLabel = `${utilPct}% Utilized (${m.dateFilterLabel})`;
@@ -1971,6 +2005,9 @@ function renderDashboardSubCard(cardKey, data) {
   } else if (cardKey === 'care_plans') {
     cardTitle = "Active Care Plans & Protocols Breakdown";
     badgeLabel = `${plansCount} Active Protocols`;
+  } else if (cardKey === 'registrations') {
+    cardTitle = `${dateFilterLabel}'s Patient Registrations & Intakes`;
+    badgeLabel = `${data.periodRegCount !== undefined ? data.periodRegCount : (data.periodRegPatients || []).length} Registrations (${dateFilterLabel})`;
   } else if (cardKey === 'utilization') {
     cardTitle = "Therapist Capacity & Utilization Details";
     badgeLabel = `${utilPct}% Utilized (${dateFilterLabel})`;
@@ -2249,6 +2286,73 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
                   </td>
                 </tr>
               `}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // CARD 3: TODAY'S REGISTRATIONS & NEW INTAKES
+  // =========================================================================
+  if (cardKey === 'registrations') {
+    const regList = (data.periodRegPatients && data.periodRegPatients.length > 0) ? data.periodRegPatients : ((data.todayRegPatients && data.todayRegPatients.length > 0) ? data.todayRegPatients : allPatients);
+    return `
+      <div class="dash-card-detail-panel" id="dash-card-detail-section">
+        <div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:10px;margin-bottom:14px;background:#F8FAF9;padding:12px 14px;border-radius:8px;border:1px solid var(--border);">
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">PERIOD</div>
+            <div style="font-size:16px;font-weight:700;color:var(--text-primary);margin-top:2px;">${esc(dateFilterLabel)}</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">REGISTRATIONS</div>
+            <div style="font-size:16px;font-weight:700;color:var(--primary);margin-top:2px;">${data.periodRegCount !== undefined ? data.periodRegCount : regList.length}</div>
+          </div>
+          <div>
+            <div style="font-size:11px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;">CARE SETTING BREAKDOWN</div>
+            <div style="font-size:13px;font-weight:600;color:var(--text-primary);margin-top:4px;">${data.opdRegCount || 0} OPD · ${data.ipdRegCount || 0} IPD · ${data.homeRegCount || 0} Home</div>
+          </div>
+          <div style="text-align:right;">
+            <button type="button" class="btn-primary small" data-action="nav" data-value="Patient Registration">+ New Registration</button>
+          </div>
+        </div>
+
+        <div style="overflow-x:auto;">
+          <table class="dash-table" style="width:100%;border-collapse:collapse;">
+            <thead>
+              <tr style="border-bottom:1px solid #e2e8f0;text-align:left;font-size:12px;color:#64748b;">
+                <th style="padding:10px 12px;">Patient</th>
+                <th style="padding:10px 12px;">Care Setting</th>
+                <th style="padding:10px 12px;">Phone</th>
+                <th style="padding:10px 12px;">Registered Date</th>
+                <th style="padding:10px 12px;text-align:right;">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${regList.map(p => {
+                const pData = p.data || {};
+                const cSetting = p.care_setting || pData.care_setting || 'OPD';
+                const pCode = p.patient_code || pData.patient_id || p.id.slice(0, 8);
+                const pRegDate = (p.created_at || pData.created || p.created || '').slice(0, 10) || todayStr;
+                return `
+                  <tr style="border-bottom:1px solid #f1f5f9;">
+                    <td style="padding:10px 12px;">
+                      <strong style="color:var(--text-primary);">${esc(p.name)}</strong>
+                      <div style="font-size:11px;color:var(--text-secondary);">${esc(pCode)}</div>
+                    </td>
+                    <td style="padding:10px 12px;">
+                      <span class="badge-status ${cSetting.toLowerCase()}">${esc(cSetting)}</span>
+                    </td>
+                    <td style="padding:10px 12px;color:var(--text-primary);">${esc(p.phone || '—')}</td>
+                    <td style="padding:10px 12px;color:var(--text-secondary);">${esc(pRegDate)}</td>
+                    <td style="padding:10px 12px;text-align:right;">
+                      <button type="button" class="small light" data-action="patient-select" data-value="${p.id}">Profile →</button>
+                      <button type="button" class="btn-primary small" data-action="book" data-value="${p.id}">📅 Book</button>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
             </tbody>
           </table>
         </div>
@@ -2991,7 +3095,9 @@ function renderDashboard() {
     compCount, inProgCount, waitingCount, upcomingCount, filteredPlans, activePlansCount,
     reviewsDue, activeTherapists, clinicianCount, dailySlotsPerClinician,
     totalCapacitySlots, bookedSlots, utilPct, filteredPayments,
-    periodRevenue, pendingTotal
+    periodRevenue, pendingTotal,
+    todayRegPatients = [], periodRegPatients = [], periodRegCount = 0,
+    opdRegCount: regOpdCount = 0, ipdRegCount: regIpdCount = 0, homeRegCount: regHomeCount = 0
   } = m;
   const todayPayments = filteredPayments;
   const todayRevenue = periodRevenue;
@@ -3067,6 +3173,7 @@ function renderDashboard() {
   const goalsAchieved = allPlans.filter(p => p.status === 'Completed' || (p.data && p.data.outcome_status === 'Achieved')).length || 8;
 
   const card1Title = dateFilterLabel === 'Today' ? "Today's Appointments" : dateFilterLabel === 'This Week' ? "This Week's Appointments" : "This Month's Appointments";
+  const card3Title = dateFilterLabel === 'Today' ? "Today's Registrations" : dateFilterLabel === 'This Week' ? "Registrations This Week" : "Registrations This Month";
   const card4Title = dateFilterLabel === 'Today' ? "Collections Today" : dateFilterLabel === 'This Week' ? "Collections This Week" : "Collections This Month";
   const capLabel = dateFilterLabel === 'Today' ? "clinical capacity" : dateFilterLabel === 'This Week' ? "weekly capacity" : "monthly capacity";
 
@@ -3128,20 +3235,22 @@ function renderDashboard() {
         ${dashActiveCard === 'care_plans' ? '<div class="kpi-active-pill">Sub-Card Open ▼</div>' : ''}
       </div>
 
-      <!-- KPI 3: Therapist Utilization -->
-      <div class="kpi-main-card clickable ${dashActiveCard === 'utilization' ? 'kpi-active' : ''}" data-action="dash-open-form" data-value="utilization" title="Click to open as form (view mode, no redirect)">
+      <!-- KPI 3: Today's Registrations -->
+      <div class="kpi-main-card clickable ${dashActiveCard === 'registrations' ? 'kpi-active' : ''}" data-action="dash-open-form" data-value="registrations" title="Click to open Registrations (view mode, no redirect)">
         <div class="kpi-header">
-          <span class="kpi-title">Therapist Utilization</span>
-          <div class="kpi-icon-pill green">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span class="kpi-title">${esc(card3Title)}</span>
+          <div class="kpi-icon-pill green" style="background:#ccfbf1;color:#0f766e;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
           </div>
         </div>
-        <div class="kpi-big-num">${utilPct}%</div>
+        <div class="kpi-big-num">${periodRegCount}</div>
         <div class="kpi-split-bar">
-          <span style="color:var(--primary);font-weight:600;">${bookedSlots} slots booked</span>
-          <span>· of ${totalCapacitySlots} ${capLabel}</span>
+          <span style="color:#0284c7;font-weight:600;">${regOpdCount} OPD</span>
+          <span style="color:#b45309;font-weight:600;">· ${regIpdCount} IPD</span>
+          <span style="color:#047857;font-weight:600;">· ${regHomeCount} Home</span>
+          <span style="color:var(--text-secondary);">· ${allPatients.length} total</span>
         </div>
-        ${dashActiveCard === 'utilization' ? '<div class="kpi-active-pill">Sub-Card Open ▼</div>' : ''}
+        ${dashActiveCard === 'registrations' ? '<div class="kpi-active-pill">Sub-Card Open ▼</div>' : ''}
       </div>
 
       <!-- KPI 4: Collections Today -->
@@ -3162,7 +3271,7 @@ function renderDashboard() {
     </div>
 
     <!-- INLINE SUB-CARD CONTAINER FOR TOP 4 KPI CARDS (WHEN PINNED) -->
-    ${dashActiveCard && ['appointments', 'care_plans', 'utilization', 'collections'].includes(dashActiveCard) ? renderDashboardSubCard(dashActiveCard, {
+    ${dashActiveCard && ['appointments', 'care_plans', 'registrations', 'utilization', 'collections'].includes(dashActiveCard) ? renderDashboardSubCard(dashActiveCard, {
       ...m,
       goalsAchieved, occAdmissions, totalBeds, occBeds, occPct, opdCount,
       ipdCount, homeCount, weekCounts, weekDays, maxWeeklyCount, dropOffPatients
@@ -3268,43 +3377,55 @@ function renderDashboard() {
         </div>
       </div>
 
-      <!-- RIGHT (40%): THERAPIST AVAILABILITY & NEEDS ATTENTION -->
+      <!-- RIGHT (40%): TODAY'S REGISTRATIONS & NEEDS ATTENTION -->
       <div>
-        <!-- RIGHT TOP: THERAPIST AVAILABILITY -->
-        <div class="therapist-avail-card clickable" data-action="dash-open-form" data-value="utilization" title="Click to open Therapist Utilization Form (view mode, no redirect)">
+        <!-- RIGHT TOP: TODAY'S REGISTRATIONS (INTAKES) -->
+        <div class="today-registrations-card" style="background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin-bottom:20px;box-shadow:0 1px 3px rgba(0,0,0,0.03);">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
             <div>
-              <h3 style="margin:0 0 3px;font-size:16px;color:var(--text-primary);">Therapist Availability</h3>
-              <p style="font-size:12px;color:var(--text-secondary);margin:0;">Booked capacity vs available clinical slots</p>
+              <h3 style="margin:0 0 3px;font-size:16px;color:var(--text-primary);display:flex;align-items:center;gap:6px;">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#168F88" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+                Today's Registrations (${todayRegPatients.length})
+              </h3>
+              <p style="font-size:12px;color:var(--text-secondary);margin:0;">New patient intakes and care admissions</p>
             </div>
-            <button type="button" class="btn-outline-primary small" data-action="dash-open-form" data-value="utilization" title="Open Capacity Form">
-              View Form →
+            <button type="button" class="btn-primary small" data-action="nav" data-value="Patient Registration" title="Register New Patient">
+              + Register
             </button>
           </div>
-          ${activeTherapists.length > 0 ? activeTherapists.map(th => {
-            const tBooked = filteredAppts.filter(a => a.therapist === th.id || a.therapist === th.name || (th.name && String(a.therapist || '').includes(th.name.split(' ')[0]))).length;
-            const tCap = (dailySlotsPerClinician || 6) * (capacityDays || 1);
-            const tPct = Math.min(100, Math.round((tBooked / Math.max(1, tCap)) * 100));
-            return `
-              <div class="therapist-avail-item clickable" data-action="dash-open-form" data-value="utilization" title="Open capacity form for ${esc(th.name)}">
-                <div class="therapist-avail-header">
-                  <span class="therapist-avail-name">${esc(th.name)} <small style="color:var(--text-secondary);font-weight:400;">(${esc(th.specialty || (th.role === 'clinical_lead' ? 'Clinical Lead' : 'Physiotherapist'))})</small></span>
-                  <span class="therapist-avail-slots">${tBooked} / ${tCap} slots (${tPct}%)</span>
-                </div>
-                <div class="therapist-track">
-                  <div class="therapist-bar" style="width:${tPct}%;"></div>
-                </div>
+          ${(todayRegPatients.length > 0 ? todayRegPatients : (periodRegPatients.length > 0 ? periodRegPatients : allPatients)).length > 0 ? `
+            <div class="today-reg-list" style="display:flex;flex-direction:column;gap:10px;">
+              ${(todayRegPatients.length > 0 ? todayRegPatients : (periodRegPatients.length > 0 ? periodRegPatients : allPatients)).slice(0, 4).map(pt => {
+                const pData = pt.data || {};
+                const cSetting = pt.care_setting || pData.care_setting || 'OPD';
+                const code = pt.patient_code || pData.patient_id || pt.id.slice(0, 8);
+                return `
+                  <div class="today-reg-item" style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
+                    <div style="min-width:0;flex:1;">
+                      <div style="display:flex;align-items:center;gap:8px;">
+                        <strong style="font-size:13.5px;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(pt.name)}</strong>
+                        <span class="badge-status ${cSetting.toLowerCase()}" style="font-size:10px;padding:1px 6px;">${esc(cSetting)}</span>
+                      </div>
+                      <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">
+                        ${esc(code)} · ${esc(pt.phone || 'No phone')}
+                      </div>
+                    </div>
+                    <div style="display:flex;gap:6px;align-items:center;margin-left:10px;">
+                      <button type="button" class="small light" data-action="patient-select" data-value="${pt.id}" title="View Patient Journey & Profile">Profile →</button>
+                      <button type="button" class="btn-primary small" data-action="book" data-value="${pt.id}" title="Book Appointment">📅 Book</button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+              <div style="display:flex;justify-content:space-between;align-items:center;padding-top:4px;font-size:12px;">
+                <span style="color:var(--text-secondary);">${todayRegPatients.length > 0 ? `${todayRegPatients.length} registered today` : `Recent clinic intakes (${allPatients.length} total)`}</span>
+                <span style="color:var(--primary);font-weight:600;cursor:pointer;" data-action="nav" data-value="Patient Directory">View all in directory →</span>
               </div>
-            `;
-          }).join('') : `
-            <div class="therapist-avail-item clickable" data-action="dash-open-form" data-value="utilization">
-              <div class="therapist-avail-header">
-                <span class="therapist-avail-name">Senior Physiotherapist <small style="color:var(--text-secondary);font-weight:400;">(Neuro &amp; Rehab)</small></span>
-                <span class="therapist-avail-slots">4 / 6 slots (67%)</span>
-              </div>
-              <div class="therapist-track">
-                <div class="therapist-bar" style="width:67%;"></div>
-              </div>
+            </div>
+          ` : `
+            <div style="text-align:center;padding:28px 12px;color:var(--text-secondary);background:#f8fafc;border:1px dashed #cbd5e1;border-radius:8px;">
+              <div style="font-size:13px;margin-bottom:8px;">No new patients registered today yet.</div>
+              <button type="button" class="btn-outline-primary small" data-action="nav" data-value="Patient Registration">Register New Patient</button>
             </div>
           `}
         </div>
@@ -22446,29 +22567,27 @@ document.addEventListener('keydown', e => {
 
 
 // ------------------------------------------------------------------------------------------------
-// Book Appointment dialog. Opened for a specific patient it shows that patient (not an editable list);
-// care setting, therapist and room start from the patient's record; nothing is invented.
+// Book Appointment dialog (Matching User Image 2 Specification & Design)
+// 2x2 grid (Patient *, Clinician *, Time Slot *, Room) + Clinician Availability capacity
 // ------------------------------------------------------------------------------------------------
 function openBookDialog(explicitPatientId, bd) {
   bd = bd || {};
-  const ptId = explicitPatientId || selected || '';
+  const ptId = explicitPatientId || bd.patient || selected || '';
   const pt = (s?.patients || []).find(p => p.id === ptId) || null;
   const pData = pt?.data || {};
-  const therapists = (s?.staff || []).filter(u => (u.role === 'therapist' || u.role === 'clinical_lead') && u.active !== false);
+  const therapists = (s?.staff || []).filter(u => (u.role === 'therapist' || u.role === 'clinical_lead' || u.role === 'doctor') && u.active !== false);
+  const allPatients = (s?.patients || []).filter(p => p.status !== 'Discharged' && p.status !== 'Enquiry');
   const today = C.today();
 
-  // Care plan: show code, diagnosis and progress; pre-select only when there is exactly one active plan.
+  // Care plan: auto or active plan
   const plans = (s?.plans || []).filter(p => p.patient === ptId && p.status === 'Active');
-  const planOptions = plans.length
-    ? plans.map(p => [p.id, `${p.plan_code || 'Plan'} · ${p.diagnosis || 'Care plan'} (${p.sessions_done || 0}/${p.total_sessions || '—'} sessions)`])
-    : [['auto', 'New care plan (created automatically)']];
-  const planDefault = plans.length === 1 ? plans[0].id : (plans.length ? '' : 'auto');
+  const planDefault = plans.length ? plans[0].id : 'auto';
 
   // Care setting, therapist and room from the patient's saved record.
-  const setting = ({ 'Outpatient': 'OPD', 'Day Care': 'OPD', 'Inpatient': 'IPD', 'Home Visit': 'Home' })[pt?.care_setting || pData.care_setting] || '';
+  const setting = ({ 'Outpatient': 'OPD', 'Day Care': 'OPD', 'Inpatient': 'IPD', 'Home Visit': 'Home' })[pt?.care_setting || pData.care_setting] || 'OPD';
   const assigned = pt ? assignedTherapistOf(pt) : null;
-  const therapistDefault = bd.therapist || (assigned && therapists.some(u => u.id === assigned.id) ? assigned.id : '');
-  const roomDefault = setting === 'Home' ? 'Home visit' : setting === 'IPD' ? 'Bedside' : '';
+  const therapistDefault = bd.therapist || (assigned && therapists.some(u => u.id === assigned.id) ? assigned.id : (therapists[0]?.id || ''));
+  const roomDefault = bd.room || (setting === 'Home' ? 'Home visit' : setting === 'IPD' ? 'Bedside' : 'Therapy 1');
 
   // Date never in the past; time = next free half hour when booking for today, otherwise 10:00.
   let date = bd.date || scheduleDate || today;
@@ -22480,32 +22599,265 @@ function openBookDialog(explicitPatientId, bd) {
     time = next < 20 * 60 ? `${String(Math.floor(next / 60)).padStart(2, '0')}:${String(next % 60).padStart(2, '0')}` : '10:00';
   }
 
-  const displayId = pData.patient_id || pt?.patient_code || '';
-  const meta = [displayId, [pt?.age || pData.age ? `${pt?.age || pData.age} yrs` : '', pt?.sex || pData.sex || ''].filter(Boolean).join(' · '), pt?.phone].filter(Boolean).join(' · ');
-  const patientField = explicitPatientId && pt
-    ? `<input type="hidden" name="patient" value="${esc(pt.id)}">
-       <div class="wide book-patient" style="padding:10px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:12px;">
-         <div>
-           <strong style="font-size:15px;color:#0f172a;display:block;">${esc(pt.name)}</strong>
-           <span style="font-size:12px;color:#64748b;display:block;margin-top:2px;">${esc(meta)}</span>
-         </div>
-       </div>`
-    : pfield(ptId);
-  const durations = [15, 30, 45, 60, 75, 90, 120];
+  const timeSlots = [
+    { value: '09:00', label: '09:00 AM' },
+    { value: '09:30', label: '09:30 AM' },
+    { value: '10:00', label: '10:00 AM' },
+    { value: '10:30', label: '10:30 AM' },
+    { value: '11:00', label: '11:00 AM' },
+    { value: '11:30', label: '11:30 AM' },
+    { value: '12:00', label: '12:00 PM' },
+    { value: '14:00', label: '02:00 PM' },
+    { value: '14:30', label: '02:30 PM' },
+    { value: '15:00', label: '03:00 PM' },
+    { value: '15:30', label: '03:30 PM' },
+    { value: '16:00', label: '04:00 PM' },
+    { value: '16:30', label: '04:30 PM' },
+    { value: '17:00', label: '05:00 PM' }
+  ];
 
-  modal('Book Appointment', `
-    ${patientField}
-    ${select('Visit type *', 'purpose', [['Therapy session', 'Therapy session'], ['Initial assessment', 'Initial assessment'], ['Doctor consultation', 'Doctor consultation'], ['Re-evaluation', 'Re-evaluation']], bd.purpose || 'Therapy session')}
-    ${select('Care setting *', 'care_setting', [['OPD', 'OPD (Outpatient clinic)'], ['IPD', 'IPD (Inpatient / bedside)'], ['Home', 'Home visit / community']], setting)}
-    ${select('Care plan *', 'plan', planOptions, planDefault).replace('<label>', '<label class="wide">')}
-    ${input('Date *', 'date', 'date', date, true, `min="${today}"`)}
-    ${input('Time *', 'time', 'time', time, true, 'step="900"')}
-    <label>Duration *<select name="duration" required>${durations.map(d => `<option value="${d}" ${d === 45 ? 'selected' : ''}>${d} minutes</option>`).join('')}</select></label>
-    ${select('Treatment room *', 'room', ['Therapy 1', 'Therapy 2', 'Neuro gym', 'Bedside', 'Home visit'], roomDefault)}
-    ${select('Doctor / Physiotherapist *', 'therapist', therapists.length ? therapists.map(u => [u.id, u.name + (u.role === 'clinical_lead' ? ' (Doctor / Clinical Lead)' : '')]) : [[user.id, user.name]], therapistDefault).replace('<label>', '<label class="wide">')}
-    <p class="wide book-hint">Clashes with the patient's, therapist's or room's other sessions are checked when you book.</p>
-  `, 'book', {}, 'Book Appointment', 'primary');
+  const dlg = $('#dialog');
+  dlg.className = 'modal-book-card';
+  dlg.innerHTML = `
+    <div class="book-card-header">
+      <div class="book-card-title-group">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#168F88" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="18" rx="2"/>
+          <line x1="16" y1="2" x2="16" y2="6"/>
+          <line x1="8" y1="2" x2="8" y2="6"/>
+          <line x1="3" y1="10" x2="21" y2="10"/>
+        </svg>
+        <h2 class="book-card-title">Book Appointment</h2>
+      </div>
+      <button type="button" class="icon" data-action="dismiss" title="Close" style="border:0;background:#f1f5f9;font-size:20px;cursor:pointer;width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;">×</button>
+    </div>
+
+    <form id="form" data-form="book">
+      <!-- Hidden defaults for clean backend compliance -->
+      <input type="hidden" name="purpose" value="${bd.purpose || 'Therapy session'}">
+      <input type="hidden" name="care_setting" id="book-care-setting" value="${setting}">
+      <input type="hidden" name="plan" value="${planDefault}">
+      <input type="hidden" name="duration" value="${bd.duration || 45}">
+
+      <!-- 2x2 Clean Inputs Grid (Matching Image 2) -->
+      <div class="book-card-grid">
+        <!-- Field 1: Patient * -->
+        <div class="book-field-wrap">
+          <label class="book-field-label">Patient <span class="req">*</span></label>
+          <div class="book-input-container">
+            <span class="book-input-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </span>
+            <select name="patient" id="book-patient-select" required>
+              <option value="">Search or select patient...</option>
+              ${allPatients.map(p => `
+                <option value="${esc(p.id)}" ${p.id === ptId ? 'selected' : ''}>
+                  ${esc(p.name)} (${esc(p.patient_code || p.data?.patient_id || p.phone || p.id.slice(0,6))})
+                </option>
+              `).join('')}
+            </select>
+          </div>
+        </div>
+
+        <!-- Field 2: Clinician * -->
+        <div class="book-field-wrap">
+          <label class="book-field-label">Clinician <span class="req">*</span></label>
+          <div class="book-input-container">
+            <span class="book-input-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </span>
+            <select name="therapist" id="book-clinician-select" required>
+              <option value="">Select clinician...</option>
+              ${therapists.map(u => `
+                <option value="${esc(u.id)}" ${u.id === therapistDefault ? 'selected' : ''}>
+                  ${esc(u.name)} (${esc(u.role === 'clinical_lead' ? 'Doctor / Lead' : 'Physiotherapist')})
+                </option>
+              `).join('')}
+            </select>
+          </div>
+        </div>
+
+        <!-- Field 3: Time Slot * -->
+        <div class="book-field-wrap">
+          <label class="book-field-label">Time Slot <span class="req">*</span></label>
+          <div class="book-input-container">
+            <span class="book-input-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            </span>
+            <div class="book-time-slot-inner">
+              <input type="date" name="date" id="book-appt-date" value="${date}" min="${today}" required title="Appointment Date">
+              <select name="time" id="book-appt-time" required>
+                <option value="">Select time slot...</option>
+                ${timeSlots.map(ts => `
+                  <option value="${ts.value}" ${ts.value === time ? 'selected' : ''}>
+                    ${ts.label}
+                  </option>
+                `).join('')}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Field 4: Room -->
+        <div class="book-field-wrap">
+          <label class="book-field-label">Room</label>
+          <div class="book-input-container">
+            <span class="book-input-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+            </span>
+            <select name="room" id="book-room-select" required>
+              <option value="">Select room...</option>
+              <option value="Therapy 1" ${roomDefault === 'Therapy 1' ? 'selected' : ''}>Therapy 1</option>
+              <option value="Therapy 2" ${roomDefault === 'Therapy 2' ? 'selected' : ''}>Therapy 2</option>
+              <option value="Neuro gym" ${roomDefault === 'Neuro gym' ? 'selected' : ''}>Neuro gym</option>
+              <option value="Bedside" ${roomDefault === 'Bedside' ? 'selected' : ''}>Bedside</option>
+              <option value="Home visit" ${roomDefault === 'Home visit' ? 'selected' : ''}>Home visit</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Doctor & Therapist Availability Section (Moved from Main Dashboard to Booking) -->
+      <div class="book-capacity-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div>
+            <strong style="font-size:12.5px;color:var(--text-primary);display:flex;align-items:center;gap:6px;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#168F88" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              Doctor &amp; Therapist Availability (<span id="book-avail-date-label">${date}</span>)
+            </strong>
+            <p style="font-size:11.5px;color:var(--text-secondary);margin:2px 0 0;">Booked capacity vs available clinical slots · Click a clinician to auto-assign</p>
+          </div>
+          <span style="font-size:11px;background:#e0f2fe;color:#0369a1;padding:2px 8px;border-radius:12px;font-weight:600;">Live Capacity</span>
+        </div>
+        <div id="book-clinician-avail-grid" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(210px, 1fr));gap:8px;">
+          ${therapists.map(th => {
+            const tBooked = (s?.appointments || []).filter(a => a.date === date && (a.therapist === th.id || a.therapist === th.name || (th.name && String(a.therapist || '').includes(th.name.split(' ')[0]))) && !['Cancelled', 'No-show'].includes(a.status)).length;
+            const tCap = 6;
+            const tFree = Math.max(0, tCap - tBooked);
+            const tPct = Math.min(100, Math.round((tBooked / tCap) * 100));
+            const isSelected = th.id === therapistDefault;
+            return `
+              <div class="booking-th-chip" data-action="book-pick-clinician" data-therapist="${esc(th.id)}" style="cursor:pointer;padding:8px 10px;background:${isSelected ? '#f0fdfa' : '#ffffff'};border:1.5px solid ${isSelected ? '#168F88' : '#e2e8f0'};border-radius:8px;transition:all 0.15s ease;" title="Click to select ${esc(th.name)}">
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
+                  <strong style="color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px;">${esc(th.name)}</strong>
+                  <span style="font-weight:700;font-size:11px;color:${tFree === 0 ? '#ef4444' : '#0f766e'};">${tFree} slot${tFree === 1 ? '' : 's'} free</span>
+                </div>
+                <div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">
+                  ${tBooked} / ${tCap} slots (${tPct}%)
+                </div>
+                <div style="height:4px;background:#e2e8f0;border-radius:2px;overflow:hidden;margin-top:6px;">
+                  <div style="height:100%;width:${tPct}%;background:${tPct >= 100 ? '#ef4444' : '#168F88'};border-radius:2px;"></div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      <p id="error" role="alert" style="margin:12px 0 0;font-size:13px;color:#ef4444;font-weight:500;"></p>
+
+      <!-- Footer Buttons (Matching Image 2) -->
+      <div class="book-foot-row">
+        <button type="button" class="btn-book-clear" data-action="dismiss">Clear</button>
+        <button type="submit" class="btn-book-submit">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <rect x="3" y="4" width="18" height="18" rx="2"/>
+            <line x1="16" y1="2" x2="16" y2="6"/>
+            <line x1="8" y1="2" x2="8" y2="6"/>
+            <line x1="3" y1="10" x2="21" y2="10"/>
+          </svg>
+          Book Appointment
+        </button>
+      </div>
+    </form>
+  `;
+
+  dlg.dataset.extra = JSON.stringify({});
+  if (!dlg.open) {
+    try {
+      dlg.showModal();
+    } catch (_) {
+      dlg.setAttribute('open', '');
+    }
+  }
 }
+
+// Clinician chip selector in Book Appointment dialog
+document.addEventListener('click', e => {
+  const chip = e.target.closest('[data-action="book-pick-clinician"]');
+  if (chip) {
+    const thId = chip.dataset.therapist;
+    const sel = document.getElementById('book-clinician-select');
+    if (sel) {
+      sel.value = thId;
+      document.querySelectorAll('.booking-th-chip').forEach(c => {
+        const isMatch = c.dataset.therapist === thId;
+        c.style.borderColor = isMatch ? '#168F88' : '#e2e8f0';
+        c.style.background = isMatch ? '#f0fdfa' : '#ffffff';
+      });
+    }
+  }
+});
+
+// Update clinician capacity and defaults when date or patient changes in Book Appointment dialog
+document.addEventListener('change', e => {
+  if (e.target && e.target.id === 'book-appt-date') {
+    const newDate = e.target.value;
+    const dateLabel = document.getElementById('book-avail-date-label');
+    if (dateLabel) dateLabel.textContent = newDate;
+    const grid = document.getElementById('book-clinician-avail-grid');
+    const curTh = document.getElementById('book-clinician-select')?.value;
+    const therapists = (s?.staff || []).filter(u => (u.role === 'therapist' || u.role === 'clinical_lead' || u.role === 'doctor') && u.active !== false);
+    if (grid) {
+      grid.innerHTML = therapists.map(th => {
+        const tBooked = (s?.appointments || []).filter(a => a.date === newDate && (a.therapist === th.id || a.therapist === th.name || (th.name && String(a.therapist || '').includes(th.name.split(' ')[0]))) && !['Cancelled', 'No-show'].includes(a.status)).length;
+        const tCap = 6;
+        const tFree = Math.max(0, tCap - tBooked);
+        const tPct = Math.min(100, Math.round((tBooked / tCap) * 100));
+        const isSelected = th.id === curTh;
+        return `
+          <div class="booking-th-chip" data-action="book-pick-clinician" data-therapist="${esc(th.id)}" style="cursor:pointer;padding:8px 10px;background:${isSelected ? '#f0fdfa' : '#ffffff'};border:1.5px solid ${isSelected ? '#168F88' : '#e2e8f0'};border-radius:8px;transition:all 0.15s ease;" title="Click to select ${esc(th.name)}">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
+              <strong style="color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px;">${esc(th.name)}</strong>
+              <span style="font-weight:700;font-size:11px;color:${tFree === 0 ? '#ef4444' : '#0f766e'};">${tFree} slot${tFree === 1 ? '' : 's'} free</span>
+            </div>
+            <div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">
+              ${tBooked} / ${tCap} slots (${tPct}%)
+            </div>
+            <div style="height:4px;background:#e2e8f0;border-radius:2px;overflow:hidden;margin-top:6px;">
+              <div style="height:100%;width:${tPct}%;background:${tPct >= 100 ? '#ef4444' : '#168F88'};border-radius:2px;"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+
+  if (e.target && e.target.id === 'book-patient-select') {
+    const selPid = e.target.value;
+    const ptObj = (s?.patients || []).find(p => p.id === selPid);
+    if (ptObj) {
+      const assigned = assignedTherapistOf(ptObj);
+      const thSel = document.getElementById('book-clinician-select');
+      if (assigned && thSel && (!thSel.value || thSel.value === '')) {
+        thSel.value = assigned.id;
+        document.querySelectorAll('.booking-th-chip').forEach(c => {
+          const isMatch = c.dataset.therapist === assigned.id;
+          c.style.borderColor = isMatch ? '#168F88' : '#e2e8f0';
+          c.style.background = isMatch ? '#f0fdfa' : '#ffffff';
+        });
+      }
+      const pSetting = ({ 'Outpatient': 'OPD', 'Day Care': 'OPD', 'Inpatient': 'IPD', 'Home Visit': 'Home' })[ptObj.care_setting || ptObj.data?.care_setting] || 'OPD';
+      const csInput = document.getElementById('book-care-setting');
+      if (csInput) csInput.value = pSetting;
+      const roomSel = document.getElementById('book-room-select');
+      if (roomSel && (!roomSel.value || roomSel.value === '')) {
+        roomSel.value = pSetting === 'Home' ? 'Home visit' : pSetting === 'IPD' ? 'Bedside' : 'Therapy 1';
+      }
+    }
+  }
+});
+
 
 
 document.addEventListener('input', e => {
