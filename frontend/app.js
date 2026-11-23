@@ -3280,9 +3280,9 @@ function renderDashboard() {
             </button>
           </div>
           ${activeTherapists.length > 0 ? activeTherapists.map(th => {
-            const tBooked = filteredAppts.filter(a => a.therapist === th.id || a.therapist === th.name).length;
-            const tCap = 6;
-            const tPct = Math.min(100, Math.round((tBooked / tCap) * 100));
+            const tBooked = filteredAppts.filter(a => a.therapist === th.id || a.therapist === th.name || (th.name && String(a.therapist || '').includes(th.name.split(' ')[0]))).length;
+            const tCap = (dailySlotsPerClinician || 6) * (capacityDays || 1);
+            const tPct = Math.min(100, Math.round((tBooked / Math.max(1, tCap)) * 100));
             return `
               <div class="therapist-avail-item clickable" data-action="dash-open-form" data-value="utilization" title="Open capacity form for ${esc(th.name)}">
                 <div class="therapist-avail-header">
