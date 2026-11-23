@@ -1508,6 +1508,16 @@ def apply(db, action: str, x, actor: User):
         for field, val in data.items():
             if field not in ('patient', 'name', 'phone') and val is not None:
                 updated_data[field] = val
+        if 'care_setting' in data and data['care_setting']:
+            p.care_setting = str(data['care_setting'])
+            updated_data['care_setting'] = str(data['care_setting'])
+        if data.get('age') is not None:
+            try:
+                p.age = int(data['age'])
+            except (ValueError, TypeError):
+                pass
+        if data.get('sex') is not None:
+            p.sex = str(data['sex'])
         if 'referral_source' in data and data['referral_source'] == 'Self / Walk-in':
             if not data.get('referring_doctor'):
                 updated_data.pop('referring_doctor', None)

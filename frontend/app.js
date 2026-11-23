@@ -5145,6 +5145,9 @@ function viewRegistrationSuccess(p, title = 'Patient Journey') {
                 <button type="button" class="light" data-action="open-create-invoice" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 14px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;">
                   💳 Collect Registration Fee
                 </button>
+                <button type="button" class="light" data-action="quick-admit-inpatient" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 14px;border:1.5px solid #2563eb;color:#2563eb;background:#eff6ff;border-radius:8px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:6px;" title="Admit this patient to Inpatient ward and allocate a bed">
+                  🛏️ Admit to Inpatient (IPD) →
+                </button>
               </div>
             </div>
           `)}
@@ -7019,6 +7022,11 @@ function viewPatientProfile() {
           <button type="button" class="light" data-action="open-patient-idcard-modal" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:8px 14px;border-radius:6px;font-weight:600;display:inline-flex;align-items:center;gap:6px;" title="View & Print ID Card with Scannable QR Code">
             🪪 ID Card & QR
           </button>
+          ${(!['IPD', 'Inpatient'].includes(p.care_setting || pData.care_setting)) ? `
+            <button type="button" class="primary" data-action="quick-admit-inpatient" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:8px 14px;border-radius:6px;background:#2563eb;color:#fff;border:none;font-weight:600;display:inline-flex;align-items:center;gap:6px;" title="Convert this Outpatient to Inpatient Ward and allocate a bed">
+              🛏️ Admit Inpatient (IPD)
+            </button>
+          ` : ''}
           <button type="button" class="primary" data-action="book" data-value="${esc(p.id)}" style="font-size:12.5px;padding:8px 14px;border-radius:6px;">
             + Book Appointment
           </button>
@@ -7344,6 +7352,22 @@ function renderProfileDemographicsTab(p, pData) {
               <option value="" ${!pData.blood_group ? 'selected' : ''}>-- Select Blood Group --</option>
               ${['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'].map(bg => `<option value="${bg}" ${pData.blood_group === bg ? 'selected' : ''}>${bg}</option>`).join('')}
             </select>
+          </div>
+        </div>
+
+        <div class="form-row-2" style="margin-top:14px;">
+          <div class="input-field-group">
+            <label>Care Setting <span class="req">*</span></label>
+            <select name="care_setting" required style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;width:100%;">
+              <option value="OPD" ${['OPD', 'Outpatient'].includes(p.care_setting || pData.care_setting) ? 'selected' : ''}>OPD (Outpatient Clinic)</option>
+              <option value="IPD" ${['IPD', 'Inpatient'].includes(p.care_setting || pData.care_setting) ? 'selected' : ''}>IPD (Inpatient Ward Rehabilitation)</option>
+              <option value="Home" ${['Home', 'Home Visit', 'Home Care'].includes(p.care_setting || pData.care_setting) ? 'selected' : ''}>Home Visit (Domiciliary / Community)</option>
+            </select>
+            <small style="color:#64748b;font-size:11.5px;margin-top:4px;display:block;">To assign an inpatient bed immediately, use the "+ Admit Inpatient" button.</small>
+          </div>
+          <div class="input-field-group">
+            <label>Primary Diagnosis / Concern</label>
+            <input name="concern" value="${esc(pData.concern || '')}" placeholder="Chief complaint or diagnosis">
           </div>
         </div>
 
@@ -14163,6 +14187,14 @@ document.addEventListener('click', async e => {
       profileSubTab = 'Patient Journey';
       page = 'Profile & Contacts';
       syncNavGroupForPage('Patient Registration');
+      render();
+      window.scrollTo(0, 0);
+    }
+    else if (a === 'quick-admit-inpatient') {
+      const ptId = b.dataset.patient || selected;
+      selected = ptId;
+      page = 'New Admission';
+      syncNavGroupForPage('New Admission');
       render();
       window.scrollTo(0, 0);
     }
@@ -22448,12 +22480,16 @@ function openBookDialog(explicitPatientId, bd) {
     time = next < 20 * 60 ? `${String(Math.floor(next / 60)).padStart(2, '0')}:${String(next % 60).padStart(2, '0')}` : '10:00';
   }
 
-  const initials = (pt?.name || 'P').split(' ').map(x => x[0]).slice(0, 2).join('').toUpperCase();
   const displayId = pData.patient_id || pt?.patient_code || '';
   const meta = [displayId, [pt?.age || pData.age ? `${pt?.age || pData.age} yrs` : '', pt?.sex || pData.sex || ''].filter(Boolean).join(' · '), pt?.phone].filter(Boolean).join(' · ');
   const patientField = explicitPatientId && pt
     ? `<input type="hidden" name="patient" value="${esc(pt.id)}">
-       <div class="wide book-patient"><span class="book-patient-avatar">${esc(initials)}</span><div><strong>${esc(pt.name)}</strong><span>${esc(meta)}</span></div></div>`
+       <div class="wide book-patient" style="padding:10px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:12px;">
+         <div>
+           <strong style="font-size:15px;color:#0f172a;display:block;">${esc(pt.name)}</strong>
+           <span style="font-size:12px;color:#64748b;display:block;margin-top:2px;">${esc(meta)}</span>
+         </div>
+       </div>`
     : pfield(ptId);
   const durations = [15, 30, 45, 60, 75, 90, 120];
 
