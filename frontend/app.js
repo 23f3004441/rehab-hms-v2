@@ -9728,11 +9728,7 @@ function viewAssessmentQueue() {
         <h1>Clinical Assessment Queue</h1>
         <p>Manage triage intake, musculoskeletal evaluations, objective ROM/MMT measurements, and physician sign-offs.</p>
       </div>
-      <div style="display:flex;gap:10px;align-items:center;">
-        <button type="button" class="primary" data-action="open-new-assessment" style="font-size:13px;padding:8px 16px;font-weight:600;border-radius:6px;cursor:pointer;">
-          + New Assessment
-        </button>
-      </div>
+      <div style="display:flex;gap:10px;align-items:center;"></div>
     </div>
 
 
@@ -11041,9 +11037,6 @@ function viewClinicalAssessment() {
               Review completed evaluations and patients awaiting initial assessment.
             </p>
           </div>
-          <button type="button" class="primary" data-action="set-ast-view-mode" data-value="form" style="background:#168F88;color:#FFFFFF;padding:9px 18px;border-radius:8px;font-weight:600;font-size:13.5px;border:none;cursor:pointer;">
-            + Conduct New Assessment
-          </button>
         </div>
         ${viewAssessmentQueue()}
       </div>
@@ -11068,9 +11061,6 @@ function viewClinicalAssessment() {
               Doctor validation of therapy protocols and clinical contraindications.
             </p>
           </div>
-          <button type="button" class="primary" data-action="set-ast-view-mode" data-value="form" style="background:#168F88;color:#FFFFFF;padding:9px 18px;border-radius:8px;font-weight:600;font-size:13.5px;border:none;cursor:pointer;">
-            + Conduct New Assessment
-          </button>
         </div>
 
         ${viewDoctorReview()}
@@ -11091,6 +11081,28 @@ function viewClinicalAssessment() {
     const regWeakness = ptData.safety_numbness_weakness ? 'Numbness / progressive weakness reported.' : '';
     const regPrecautions = [regAllergies, regFallRisk, regWeakness].filter(Boolean).join('; ');
 
+    const regV = ptData.vitals || {};
+    const regBp = regV.bp || ptData.bp || '';
+    const regPulse = regV.pulse || ptData.pulse || '';
+    const regSpo2 = regV.spo2 || ptData.spo2 || '';
+    const regTemp = regV.temperature || ptData.temperature || '';
+    const regRr = regV.respiratory_rate || ptData.respiratory_rate || '';
+    const regHt = regV.height || ptData.height || '';
+    const regWt = regV.weight || ptData.weight || '';
+    const regBmi = regV.bmi || ptData.bmi || '';
+    const regPain = (regV.pain_score !== undefined && regV.pain_score !== null && regV.pain_score !== '') ? regV.pain_score : (ptData.pain_score !== undefined && ptData.pain_score !== null ? ptData.pain_score : '');
+
+    const vitalsList = [];
+    if (regBp) vitalsList.push(`BP: ${regBp} mmHg`);
+    if (regPulse) vitalsList.push(`HR: ${regPulse} bpm`);
+    if (regSpo2) vitalsList.push(`SpO2: ${regSpo2}%`);
+    if (regTemp) vitalsList.push(`Temp: ${regTemp}°F`);
+    if (regRr) vitalsList.push(`RR: ${regRr}/min`);
+    if (regWt) vitalsList.push(`Weight: ${regWt} kg`);
+    if (regHt) vitalsList.push(`Height: ${regHt} cm`);
+    if (regBmi) vitalsList.push(`BMI: ${regBmi}`);
+    const regVitalsSummary = vitalsList.join(' | ');
+
     astDraft = {
       patientId: pt.id,
       astId: latestAst ? latestAst.id : null,
@@ -11100,10 +11112,24 @@ function viewClinicalAssessment() {
       diagnosis: aData.diagnosis || latestAst?.diagnosis || regConcern || '',
       clinical_findings: aData.clinical_findings || aData.functional_findings || '',
       reported_symptoms: aData.reported_symptoms || aData.chief_complaint || latestAst?.history || regConcern || '',
-      baseline_measurements: aData.baseline_measurements || aData.baseline_notes || latestAst?.baseline || '',
-      precautions: aData.precautions || aData.precautions_notes || latestAst?.precautions || regPrecautions || ''
+      baseline_measurements: aData.baseline_measurements || aData.baseline_notes || latestAst?.baseline || regVitalsSummary || '',
+      precautions: aData.precautions || aData.precautions_notes || latestAst?.precautions || regPrecautions || '',
+      vas_score: aData.vas_score !== undefined ? aData.vas_score : (regPain !== '' ? regPain : '')
     };
   }
+
+  // Baseline intake vitals recorded during patient registration
+  const ptVitals = ptData.vitals || {};
+  const vBp = ptVitals.bp || ptData.bp || '';
+  const vPulse = ptVitals.pulse || ptData.pulse || '';
+  const vSpo2 = ptVitals.spo2 || ptData.spo2 || '';
+  const vTemp = ptVitals.temperature || ptData.temperature || '';
+  const vRr = ptVitals.respiratory_rate || ptData.respiratory_rate || '';
+  const vHeight = ptVitals.height || ptData.height || '';
+  const vWeight = ptVitals.weight || ptData.weight || '';
+  const vBmi = ptVitals.bmi || ptData.bmi || '';
+  const vPain = (ptVitals.pain_score !== undefined && ptVitals.pain_score !== null && ptVitals.pain_score !== '') ? ptVitals.pain_score : (ptData.pain_score !== undefined && ptData.pain_score !== null ? ptData.pain_score : '');
+  const vRecordedAt = ptVitals.recorded_at ? fmtDateShort(ptVitals.recorded_at.slice(0, 10)) : (ptData.registered_at ? fmtDateShort(ptData.registered_at.slice(0, 10)) : 'At Registration');
 
   // Format date nicely like "09 Nov 2026"
   let formattedDate = '09 Nov 2026';
@@ -11238,6 +11264,58 @@ function viewClinicalAssessment() {
             <div style="position:relative;display:flex;align-items:center;">
               <input type="text" id="ast-date-display" value="${esc(formattedDate)}" data-raw="${esc(astDraft.date || C.today())}" placeholder="DD Mon YYYY" style="width:100%;height:44px;padding:0 36px 0 14px;border-radius:10px;border:1px solid #E2E8E7;background:#FFFFFF;font-size:13.5px;color:#111B2E;cursor:pointer;" onfocus="this.type='date'" onblur="if(!this.value)this.type='text'">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#758395" stroke-width="2" style="position:absolute;right:12px;pointer-events:none;"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- Baseline Intake Vitals Recorded at Registration -->
+        <div style="background:#F8FAFC;border:1.5px solid #E2E8F0;border-radius:12px;padding:16px 20px;margin-bottom:22px;box-shadow:0 1px 2px rgba(15,23,42,0.02);">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+            <div style="display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;color:#0F172A;">
+              <span style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;background:#EAF4EC;color:#168F88;font-size:14px;">🩺</span>
+              <span>Baseline Intake Vitals (Recorded at Registration)</span>
+            </div>
+            <span style="font-size:11.5px;color:#0F766E;background:#CCFBF1;padding:3px 10px;border-radius:12px;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+              <span>Registration Intake</span> • <span>${esc(vRecordedAt)}</span>
+            </span>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(105px, 1fr));gap:10px;">
+            <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;padding:8px 10px;text-align:center;">
+              <div style="font-size:10.5px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.5px;">Blood Pressure</div>
+              <div style="font-size:13.5px;font-weight:700;color:#111B2E;margin-top:3px;">${esc(vBp ? `${vBp} mmHg` : '—')}</div>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;padding:8px 10px;text-align:center;">
+              <div style="font-size:10.5px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.5px;">Pulse / HR</div>
+              <div style="font-size:13.5px;font-weight:700;color:#111B2E;margin-top:3px;">${esc(vPulse ? `${vPulse} bpm` : '—')}</div>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;padding:8px 10px;text-align:center;">
+              <div style="font-size:10.5px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.5px;">SpO2</div>
+              <div style="font-size:13.5px;font-weight:700;color:#111B2E;margin-top:3px;">${esc(vSpo2 ? `${vSpo2}%` : '—')}</div>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;padding:8px 10px;text-align:center;">
+              <div style="font-size:10.5px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.5px;">Temperature</div>
+              <div style="font-size:13.5px;font-weight:700;color:#111B2E;margin-top:3px;">${esc(vTemp ? `${vTemp} °F` : '—')}</div>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;padding:8px 10px;text-align:center;">
+              <div style="font-size:10.5px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.5px;">Resp. Rate</div>
+              <div style="font-size:13.5px;font-weight:700;color:#111B2E;margin-top:3px;">${esc(vRr ? `${vRr} /min` : '—')}</div>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;padding:8px 10px;text-align:center;">
+              <div style="font-size:10.5px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.5px;">Height</div>
+              <div style="font-size:13.5px;font-weight:700;color:#111B2E;margin-top:3px;">${esc(vHeight ? `${vHeight} cm` : '—')}</div>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;padding:8px 10px;text-align:center;">
+              <div style="font-size:10.5px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.5px;">Weight</div>
+              <div style="font-size:13.5px;font-weight:700;color:#111B2E;margin-top:3px;">${esc(vWeight ? `${vWeight} kg` : '—')}</div>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;padding:8px 10px;text-align:center;">
+              <div style="font-size:10.5px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.5px;">BMI</div>
+              <div style="font-size:13.5px;font-weight:700;color:#111B2E;margin-top:3px;">${esc(vBmi || '—')}</div>
+            </div>
+            <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;padding:8px 10px;text-align:center;">
+              <div style="font-size:10.5px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.5px;">Intake Pain (VAS)</div>
+              <div style="font-size:13.5px;font-weight:700;color:#111B2E;margin-top:3px;">${esc(vPain !== '' ? `${vPain} / 10` : '—')}</div>
             </div>
           </div>
         </div>
@@ -11625,18 +11703,37 @@ function viewReportsAnalytics() {
   const admissionsCount = admissions.length;
   const homeVisits = s?.home_visits || [];
   const homeVisitsCount = homeVisits.length;
-  const totalFootfall = apptsCount + admissionsCount + homeVisitsCount;
 
-  // Care settings breakdown
-  const opdPatients = patients.filter(p => {
-    const cs = (p.care_setting || p.data?.care_setting || 'OPD').toUpperCase();
-    return cs.includes('OP') || cs.includes('OUT');
-  }).length;
-  const ipdPatients = admissionsCount;
-  const homePatients = homeVisitsCount;
-  const totalCareSettings = (opdPatients + ipdPatients + homePatients) || 1;
-  const opdShare = totalFootfall > 0 ? Math.round((opdPatients / totalCareSettings) * 100) : 0;
-  const ipdShare = totalFootfall > 0 ? Math.round((ipdPatients / totalCareSettings) * 100) : 0;
+  // Care settings categorization: Both IP and OP come under Footfall
+  const ipdAdmissions = admissions.filter(a => (a.status || 'Active').toLowerCase() !== 'discharged');
+  const ipdPatientIds = new Set(ipdAdmissions.map(a => a.patient || a.patient_id));
+
+  const ipdPatientsList = patients.filter(p => {
+    const cs = (p.care_setting || p.data?.care_setting || '').toUpperCase();
+    return cs.includes('IP') || cs.includes('IN') || ipdPatientIds.has(p.id);
+  });
+  const ipdPatientsCount = Math.max(ipdPatientsList.length, ipdAdmissions.length, admissionsCount);
+
+  const homePatientsList = patients.filter(p => {
+    const cs = (p.care_setting || p.data?.care_setting || '').toUpperCase();
+    return cs.includes('HOME');
+  });
+  const homePatientsCount = Math.max(homePatientsList.length, homeVisitsCount);
+
+  const opdPatientsList = patients.filter(p => {
+    return !ipdPatientIds.has(p.id) && !ipdPatientsList.some(ip => ip.id === p.id) && !homePatientsList.some(hp => hp.id === p.id);
+  });
+  const opdPatientsCount = opdPatientsList.length;
+
+  // Both IP and OP encounters are included in Footfall & Encounters
+  const opdEncounters = Math.max(opdPatientsCount, apptsCount);
+  const ipdEncounters = Math.max(ipdPatientsCount, admissionsCount);
+  const homeEncounters = Math.max(homePatientsCount, homeVisitsCount);
+  const totalFootfall = opdEncounters + ipdEncounters + homeEncounters;
+
+  const totalCareSettings = totalFootfall || 1;
+  const opdShare = totalFootfall > 0 ? Math.round((opdEncounters / totalCareSettings) * 100) : 0;
+  const ipdShare = totalFootfall > 0 ? Math.round((ipdEncounters / totalCareSettings) * 100) : 0;
   const homeShare = totalFootfall > 0 ? Math.max(0, 100 - opdShare - ipdShare) : 0;
 
   // Outcomes & goal attainment
@@ -11668,7 +11765,7 @@ function viewReportsAnalytics() {
       <div class="kpi-stat-card">
         <div class="kpi-stat-label">Footfall & Encounters</div>
         <div class="kpi-stat-value">${totalFootfall}</div>
-        <div class="kpi-stat-sub">${patientsCount > 0 ? `${patientsCount} Active Patients` : 'No patient visits recorded'}</div>
+        <div class="kpi-stat-sub">${patientsCount > 0 ? `${patientsCount} Active Patients (${opdEncounters} OPD · ${ipdEncounters} IPD)` : 'No patient visits recorded'}</div>
       </div>
       <div class="kpi-stat-card">
         <div class="kpi-stat-label">Clinical Goal Attainment</div>
@@ -11700,20 +11797,20 @@ function viewReportsAnalytics() {
             ${totalFootfall > 0 ? `
               <tr>
                 <td><b>OPD — Outpatient Clinic</b></td>
-                <td>${opdPatients} active</td>
-                <td>${apptsCount} sessions</td>
+                <td>${opdPatientsCount} active</td>
+                <td>${opdEncounters} visits / sessions</td>
                 <td><span class="badge teal">${opdShare}% share</span></td>
               </tr>
               <tr>
                 <td><b>IPD — Inpatient Rehabilitation</b></td>
-                <td>${admissionsCount} admitted</td>
-                <td>${admissionsCount} bed-days</td>
+                <td>${ipdPatientsCount} admitted</td>
+                <td>${ipdEncounters} bed-days</td>
                 <td><span class="badge role-admin">${ipdShare}% share</span></td>
               </tr>
               <tr>
                 <td><b>Home Visits & Programme</b></td>
-                <td>${homePatients} community</td>
-                <td>${homeVisitsCount} visits</td>
+                <td>${homePatientsCount} community</td>
+                <td>${homeEncounters} visits</td>
                 <td><span class="badge amber">${homeShare}% share</span></td>
               </tr>
             ` : `
