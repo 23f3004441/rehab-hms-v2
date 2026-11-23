@@ -11814,10 +11814,12 @@ function patientHeader() {
 }
 
 function input(label, key, type = 'text', value = '', required = true, extra = '') {
-  return `<label>${label}<input name="${key}" type="${type}" value="${esc(value)}" ${required ? 'required' : ''} ${type === 'number' ? 'min="0" step="any"' : ''} ${extra}></label>`;
+  const isName = /name|doctor|therapist|kin|guardian/i.test(key) || /name/i.test(label);
+  const autoCap = (type === 'text' || !type) ? (isName ? 'autocapitalize="words"' : 'autocapitalize="sentences"') : '';
+  return `<label>${label}<input name="${key}" type="${type}" value="${esc(value)}" ${required ? 'required' : ''} ${type === 'number' ? 'min="0" step="any"' : ''} ${autoCap} ${extra}></label>`;
 }
 function area(label, key, value = '', required = true) {
-  return `<label class="wide">${label}<textarea name="${key}" ${required ? 'required' : ''}>${esc(value)}</textarea></label>`;
+  return `<label class="wide">${label}<textarea name="${key}" autocapitalize="sentences" ${required ? 'required' : ''}>${esc(value)}</textarea></label>`;
 }
 // Referral sources are defined above at REFERRAL_SOURCES.
 // Local calendar date (YYYY-MM-DD) for date-picker limits.
@@ -22518,3 +22520,98 @@ document.addEventListener('change', e => {
     render();
   }
 });
+
+// ==========================================================================
+// GLOBAL INPUT AUTO-CAPITALIZATION & NUMBER SCROLL PREVENTION
+// ==========================================================================
+
+// Prevent mouse-wheel scrolling increment/decrement on all number inputs globally
+window.addEventListener('wheel', function(e) {
+  if (e.target && e.target.tagName === 'INPUT' && e.target.type === 'number') {
+    e.preventDefault();
+  }
+}, { passive: false });
+
+// Global auto-capitalization: ensures the first letter (or words for names) is capitalized as user enters text
+document.addEventListener('input', function(e) {
+  const t = e.target;
+  if (!t || !t.tagName) return;
+
+  const tag = t.tagName.toUpperCase();
+  if (tag === 'INPUT') {
+    const type = (t.type || 'text').toLowerCase();
+    if (!['text', 'search', ''].includes(type)) return;
+
+    const fieldName = (t.name || t.id || '').toLowerCase();
+    // Do not alter passwords, emails, usernames, raw IDs, codes
+    if (
+      type === 'password' ||
+      type === 'email' ||
+      fieldName.includes('password') ||
+      fieldName.includes('email') ||
+      fieldName.includes('username') ||
+      fieldName.includes('code') ||
+      fieldName.includes('aadhaar') ||
+      fieldName.includes('phone') ||
+      fieldName.includes('mobile') ||
+      t.dataset.noCap !== undefined ||
+      t.classList.contains('no-cap')
+    ) return;
+
+    const val = t.value;
+    if (!val) return;
+
+    let nextVal = val;
+    // Name fields: Capitalize each word (e.g. John Doe, Dr. Sharma)
+    if (fieldName.includes('name') || fieldName.includes('doctor') || fieldName.includes('therapist') || fieldName.includes('guardian') || fieldName.includes('kin') || fieldName.includes('contact_person')) {
+      nextVal = val.replace(/(^|[\s\-\.'])([a-z])/g, (m, p1, p2) => p1 + p2.toUpperCase());
+    } else {
+      // General text fields: Capitalize first non-whitespace letter
+      nextVal = val.replace(/^(\s*)([a-z])/, (m, p1, p2) => p1 + p2.toUpperCase());
+    }
+
+    if (nextVal !== val) {
+      const selStart = t.selectionStart;
+      const selEnd = t.selectionEnd;
+      t.value = nextVal;
+      if (selStart !== null && selEnd !== null) {
+        t.setSelectionRange(selStart, selEnd);
+      }
+    }
+  } else if (tag === 'TEXTAREA') {
+    if (t.dataset.noCap !== undefined || t.classList.contains('no-cap')) return;
+
+    const val = t.value;
+    if (!val) return;
+
+    // Capitalize first letter of textarea, and first letter after sentence terminators (. ! ? or newline)
+    const nextVal = val.replace(/(^|[.!?\n]\s*)([a-z])/g, (m, p1, p2) => p1 + p2.toUpperCase());
+    if (nextVal !== val) {
+      const selStart = t.selectionStart;
+      const selEnd = t.selectionEnd;
+      t.value = nextVal;
+      if (selStart !== null && selEnd !== null) {
+        t.setSelectionRange(selStart, selEnd);
+      }
+    }
+  }
+}, true);
+
+document.addEventListener('blur', function(e) {
+  const t = e.target;
+  if (!t || !t.tagName) return;
+  const tag = t.tagName.toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA') {
+    const type = (t.type || 'text').toLowerCase();
+    if (type === 'password' || type === 'email' || type === 'number') return;
+    const fieldName = (t.name || t.id || '').toLowerCase();
+    if (fieldName.includes('password') || fieldName.includes('email') || fieldName.includes('username')) return;
+    const val = t.value;
+    if (!val) return;
+    if (fieldName.includes('name') || fieldName.includes('doctor') || fieldName.includes('therapist') || fieldName.includes('guardian') || fieldName.includes('kin')) {
+      t.value = val.replace(/(^|[\s\-\.'])([a-z])/g, (m, p1, p2) => p1 + p2.toUpperCase());
+    } else {
+      t.value = val.replace(/^(\s*)([a-z])/, (m, p1, p2) => p1 + p2.toUpperCase());
+    }
+  }
+}, true);

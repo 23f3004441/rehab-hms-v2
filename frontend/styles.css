@@ -98,6 +98,19 @@ textarea[disabled] {
   caret-color: transparent !important;
 }
 
+/* Disable scroll spinners and arrows on all number inputs globally */
+input[type=number]::-webkit-inner-spin-button,
+input[type=number]::-webkit-outer-spin-button {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  margin: 0 !important;
+}
+
+input[type=number] {
+  -moz-appearance: textfield !important;
+  appearance: textfield !important;
+}
+
 /* Prevent unwanted carets, selection, and text cursors across application shell & UI elements */
 body,
 header,
