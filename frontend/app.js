@@ -1054,6 +1054,21 @@ function staffMember(id) {
 window.staffMember = staffMember;
 const active = id => (s?.admissions || []).find(a => a.patient === id && a.status === 'Active');
 
+function formatPaymentRef(ref, p, idx) {
+  if (!ref) {
+    const ym = (p?.date || C.today()).replace(/-/g, '').slice(0, 6) || '202611';
+    const num = (idx !== undefined && idx >= 0) ? String(idx + 1).padStart(4, '0') : '0001';
+    return `REC-${ym}-${num}`;
+  }
+  if (ref.startsWith('reg:') || /^[0-9a-f]{8}-[0-9a-f]{4}/i.test(ref)) {
+    const ym = (p?.date || C.today()).replace(/-/g, '').slice(0, 6) || '202611';
+    const num = (idx !== undefined && idx >= 0) ? String(idx + 1).padStart(4, '0') : '0001';
+    return `REC-${ym}-${num}`;
+  }
+  return ref;
+}
+window.formatPaymentRef = formatPaymentRef;
+
 function getPlanDisplayCode(pl) {
   if (!pl) return 'CP-0000';
   if (typeof pl === 'string') {
@@ -11296,7 +11311,7 @@ function viewClinicalAssessment() {
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-top:12px;">
               <div>
                 <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:4px;">Pain Scale (VAS 0–10)</label>
-                <input type="number" id="ast-vas-score" min="0" max="10" value="${esc(astDraft.vas_score || '4')}" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
+                <input type="number" id="ast-vas-score" min="0" max="10" value="${esc(astDraft.vas_score !== undefined && astDraft.vas_score !== null && astDraft.vas_score !== '' ? astDraft.vas_score : '')}" placeholder="—" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
               </div>
               <div>
                 <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:4px;">Joint Range of Motion (ROM)</label>
@@ -11740,7 +11755,7 @@ function viewReportsAnalytics() {
       <table class="schedule-table">
         <thead><tr><th>Date</th><th>Patient</th><th>Care Setting</th><th>Payment Mode</th><th>Reference</th><th>Amount</th><th>Receipt</th></tr></thead>
         <tbody>
-          ${pay.map(p => {
+          ${pay.map((p, idx) => {
             const pt = (s?.patients || []).find(x => x.id === p.patient);
             const cs = pt?.care_setting || pt?.data?.care_setting || 'Outpatient';
             const csShort = /inpatient|ipd/i.test(cs) ? 'IPD' : (/home/i.test(cs) ? 'Home' : 'OPD');
@@ -11751,7 +11766,7 @@ function viewReportsAnalytics() {
               <td><b>${name(p.patient)}</b></td>
               <td><span class="badge-setting ${csCls}" style="font-size:11px;padding:2px 8px;">${csShort}</span></td>
               <td>${esc(p.method)}</td>
-              <td><code>${esc(p.reference || 'REF-AUTO')}</code></td>
+              <td><code>${esc(formatPaymentRef(p.reference, p, idx))}</code></td>
               <td><b>${money(p.amount)}</b></td>
               <td><button type="button" class="small" data-action="print-receipt" data-value="${p.id}">Receipt</button></td>
             </tr>
@@ -14037,9 +14052,9 @@ document.addEventListener('click', async e => {
       render();
       window.scrollTo(0, 0);
     }
-    else if (a === 'success-open-profile') {
-      const pid = b.dataset.patient || regSuccessPatient?.id || selected;
-      selected = pid;
+    else if (a === 'success-open-profile' || a === 'patient-select' || a === 'open-patient-profile') {
+      const pid = b.dataset.patient || b.dataset.value || v || regSuccessPatient?.id || selected;
+      if (pid) selected = pid;
       regSuccessPatient = null;
       page = 'Profile & Contacts';
       profileTab = 'Overview';
@@ -15227,7 +15242,7 @@ document.addEventListener('click', async e => {
             <div><b>Patient:</b> ${esc(pt?.name || name(payObj.patient))}</div>
             <div><b>Care Setting:</b> ${esc(pt?.care_setting || pt?.data?.care_setting || 'Outpatient')}</div>
             <div><b>Payment Method:</b> ${esc(payObj.method || 'Cash')}</div>
-            <div><b>Reference:</b> ${esc(payObj.reference || '—')}</div>
+            <div><b>Reference:</b> ${esc(formatPaymentRef(payObj.reference, payObj))}</div>
           </div>
           <div style="background:#f0fdfa;border:1px solid #ccfbf1;border-radius:8px;padding:14px;display:flex;justify-content:space-between;align-items:center;">
             <span style="font-weight:700;color:#0f172a;">Amount Received</span>
@@ -22623,7 +22638,7 @@ function openBookDialog(explicitPatientId, bd) {
             <span class="book-input-icon">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             </span>
-            <select name="patient" id="book-patient-select" required>
+            <select name="patient" id="book-patient-select" required style="padding-left:42px !important;border:none !important;background:transparent !important;">
               <option value="">Search or select patient...</option>
               ${allPatients.map(p => `
                 <option value="${esc(p.id)}" ${p.id === ptId ? 'selected' : ''}>
@@ -22641,7 +22656,7 @@ function openBookDialog(explicitPatientId, bd) {
             <span class="book-input-icon">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             </span>
-            <select name="therapist" id="book-clinician-select" required>
+            <select name="therapist" id="book-clinician-select" required style="padding-left:42px !important;border:none !important;background:transparent !important;">
               <option value="">Select clinician...</option>
               ${therapists.map(u => `
                 <option value="${esc(u.id)}" ${u.id === therapistDefault ? 'selected' : ''}>
@@ -22659,9 +22674,9 @@ function openBookDialog(explicitPatientId, bd) {
             <span class="book-input-icon">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             </span>
-            <div class="book-time-slot-inner">
-              <input type="date" name="date" id="book-appt-date" value="${date}" min="${today}" required title="Appointment Date">
-              <select name="time" id="book-appt-time" required>
+            <div class="book-time-slot-inner" style="padding-left:40px !important;">
+              <input type="date" name="date" id="book-appt-date" value="${date}" min="${today}" required title="Appointment Date" style="padding-left:6px !important;border:none !important;border-right:1px solid #e2e8f0 !important;background:transparent !important;">
+              <select name="time" id="book-appt-time" required style="padding-left:10px !important;border:none !important;background:transparent !important;">
                 <option value="">Select time slot...</option>
                 ${timeSlots.map(ts => `
                   <option value="${ts.value}" ${ts.value === time ? 'selected' : ''}>
@@ -22680,7 +22695,7 @@ function openBookDialog(explicitPatientId, bd) {
             <span class="book-input-icon">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
             </span>
-            <select name="room" id="book-room-select" required>
+            <select name="room" id="book-room-select" required style="padding-left:42px !important;border:none !important;background:transparent !important;">
               <option value="">Select room...</option>
               <option value="Therapy 1" ${roomDefault === 'Therapy 1' ? 'selected' : ''}>Therapy 1</option>
               <option value="Therapy 2" ${roomDefault === 'Therapy 2' ? 'selected' : ''}>Therapy 2</option>

@@ -13026,45 +13026,63 @@ dialog.modal-book-card {
   display: flex;
   align-items: center;
   justify-content: center;
+  z-index: 2;
+  width: 20px;
+  height: 20px;
 }
 
 .book-input-container select,
 .book-input-container input {
-  width: 100%;
-  height: 42px;
+  width: 100% !important;
+  height: 42px !important;
+  min-height: 42px !important;
   border: none !important;
   outline: none !important;
   background: transparent !important;
-  font-size: 14px;
-  color: #0f172a;
-  padding: 0 14px 0 38px;
-  font-family: inherit;
-  box-sizing: border-box;
+  font-size: 14px !important;
+  color: #0f172a !important;
+  padding: 0 14px 0 42px !important;
+  font-family: inherit !important;
+  box-sizing: border-box !important;
+  position: relative !important;
+  z-index: 1 !important;
 }
 
 .book-input-container select:focus,
 .book-input-container input:focus {
   outline: none !important;
   box-shadow: none !important;
+  border: none !important;
 }
 
 .book-time-slot-inner {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  padding-left: 38px;
+  display: flex !important;
+  align-items: center !important;
+  width: 100% !important;
+  padding-left: 40px !important;
+  position: relative !important;
+  z-index: 1 !important;
 }
 
 .book-time-slot-inner input[type="date"] {
-  width: 132px;
-  padding: 0 8px 0 0;
+  width: 136px !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 8px 0 4px !important;
+  border: none !important;
   border-right: 1px solid #e2e8f0 !important;
-  font-size: 13.5px;
+  border-radius: 0 !important;
+  font-size: 13.5px !important;
+  background: transparent !important;
 }
 
 .book-time-slot-inner select {
-  flex: 1;
-  padding: 0 10px;
+  flex: 1 !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 10px !important;
+  border: none !important;
+  background: transparent !important;
 }
 
 .book-capacity-card {

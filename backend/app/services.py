@@ -1396,7 +1396,12 @@ def apply(db, action: str, x, actor: User):
             if reg_fee_paise > 0:
                 charge(db, entity.id, reg_fee_paise, 'Registration fee', f'invoice:{inv.id}', actor)
             if paid_amt_paise > 0:
-                db.add(Payment(id=uid(), patient=entity.id, date=today(), amount=paid_amt_paise, method=pay_mode or 'Cash', reference=f'reg:{entity.id}', author=actor.id))
+                pmt_count = db.scalar(select(func.count(Payment.id))) or 0
+                pay_ref = str(data.get('payment_reference') or '').strip()
+                if not pay_ref or pay_ref.startswith('reg:'):
+                    ym = today().replace('-', '')[:6]
+                    pay_ref = f"REC-{ym}-{pmt_count + 1:04d}"
+                db.add(Payment(id=uid(), patient=entity.id, date=today(), amount=paid_amt_paise, method=pay_mode or 'Cash', reference=pay_ref, author=actor.id))
 
         # Optional initial-assessment booking at registration. Done only when staff explicitly chose
         # to book AND selected the date, time, therapist and room. It goes through the normal
@@ -2262,11 +2267,16 @@ def apply(db, action: str, x, actor: User):
         inv_data['status'] = inv.status
         inv_data['paid_amount'] = inv.paid_amount
         payments = list(inv_data.get('payments') or [])
-        payments.append({'amount': x.amount, 'method': x.method, 'reference': x.reference, 'date': today(), 'author': actor.name})
+        pmt_count = db.scalar(select(func.count(Payment.id))) or 0
+        pay_ref = str(x.reference or '').strip()
+        if not pay_ref or pay_ref.startswith('reg:'):
+            ym = today().replace('-', '')[:6]
+            pay_ref = f"REC-{ym}-{pmt_count + 1:04d}"
+        payments.append({'amount': x.amount, 'method': x.method, 'reference': pay_ref, 'date': today(), 'author': actor.name})
         inv_data['payments'] = payments
         inv.data = inv_data
         entity = inv
-        db.add(Payment(patient=inv.patient, date=today(), amount=x.amount, method=x.method, reference=x.reference, author=actor.id))
+        db.add(Payment(patient=inv.patient, date=today(), amount=x.amount, method=x.method, reference=pay_ref, author=actor.id))
 
     elif action == 'inventoryItem':
         itm_count = db.scalar(select(func.count(InventoryItem.id))) or 0
@@ -2323,9 +2333,13 @@ def apply(db, action: str, x, actor: User):
         entity = setting
 
     elif action in ('pay', 'payment'):
-        require(x.method in ('Cash', 'Insurance') or x.reference, 'Transaction reference is required.', 422)
+        pmt_count = db.scalar(select(func.count(Payment.id))) or 0
+        pay_ref = str(x.reference or '').strip()
+        if not pay_ref or pay_ref.startswith('reg:'):
+            ym = today().replace('-', '')[:6]
+            pay_ref = f"REC-{ym}-{pmt_count + 1:04d}"
         require(not db.scalar(select(DayClose.id).where(DayClose.date == today(), DayClose.status == 'Closed')), 'Today is closed. Ask an administrator to resolve the accounting period before further receipts.')
-        entity = Payment(patient=pid, date=today(), amount=x.amount, method=x.method, reference=x.reference, author=actor.id)
+        entity = Payment(patient=pid, date=today(), amount=x.amount, method=x.method, reference=pay_ref, author=actor.id)
 
     elif action == 'discharge':
         # Check outstanding billing balance
