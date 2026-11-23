@@ -9839,9 +9839,20 @@ function viewAssessmentQueue() {
                   <div style="font-size:11px;color:#94a3b8;">${item.date}</div>
                 </td>
                 <td style="padding:12px 16px;text-align:right;">
-                  <button type="button" class="light small" data-action="open-ast-form" data-patient="${item.patientId}" data-ast="${item.astObj ? item.astObj.id : ''}" style="font-size:12px;padding:5px 12px;font-weight:600;">
-                    ${item.status === 'Waiting' ? 'Start Assessment →' : item.status === 'Signed' ? 'View Details' : 'Continue Form →'}
-                  </button>
+                  ${item.status === 'Signed' ? `
+                    <div style="display:flex;gap:6px;justify-content:flex-end;align-items:center;">
+                      <button type="button" class="primary small" data-action="ast-proceed-care-plan" data-patient="${item.patientId}" style="background:#168F88;color:#FFFFFF;border:none;padding:5px 12px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:4px;box-shadow:0 1px 3px rgba(22,143,136,0.25);">
+                        <span>+ Care Plan</span> <span style="font-size:13px;">→</span>
+                      </button>
+                      <button type="button" class="light small" data-action="open-ast-form" data-patient="${item.patientId}" data-ast="${item.astObj ? item.astObj.id : ''}" style="font-size:11.5px;padding:5px 9px;font-weight:600;white-space:nowrap;color:#64748b;">
+                        Details
+                      </button>
+                    </div>
+                  ` : `
+                    <button type="button" class="light small" data-action="open-ast-form" data-patient="${item.patientId}" data-ast="${item.astObj ? item.astObj.id : ''}" style="font-size:12px;padding:5px 12px;font-weight:600;">
+                      ${item.status === 'Waiting' ? 'Start Assessment →' : item.status === 'Pending review' ? 'Review & Sign →' : 'Continue Form →'}
+                    </button>
+                  `}
                 </td>
               </tr>
             `;
@@ -12296,11 +12307,20 @@ document.addEventListener('click', async e => {
     else if (a === 'ast-proceed-care-plan') {
       const pid = b.dataset.patient || astSelectedPatient || selected;
       selected = pid;
+      const ptObj = patient(pid);
+      const ptAst = (s?.assessments || []).find(x => x.patient === pid && (x.status === 'Signed' || x.data?.status === 'Signed')) ||
+                    (s?.assessments || []).filter(x => x.patient === pid).pop();
+      const aData = ptAst ? (ptAst.data || {}) : {};
       planDraft = {
         patientId: pid,
-        diagnosis: astDraft?.diagnosis || '',
-        chief_complaint: astDraft?.reported_symptoms || '',
-        precautions: astDraft?.precautions || ''
+        diagnosis: aData.diagnosis || ptAst?.diagnosis || astDraft?.diagnosis || ptObj?.data?.concern || 'Clinical rehabilitation protocol',
+        chief_complaint: aData.reported_symptoms || ptAst?.history || astDraft?.reported_symptoms || ptObj?.data?.concern || '',
+        care_setting: (ptObj?.data || {}).care_setting || ptObj?.care_setting || 'Outpatient',
+        precautions: aData.precautions || ptAst?.precautions || astDraft?.precautions || '',
+        total_sessions: 10,
+        sessions_per_week: 3,
+        rate_per_session: 800,
+        measurable_targets: 'Restore functional mobility, pain relief, and progressive ADL independence'
       };
       page = 'New Care Plan';
       syncNavGroupForPage('Care Planning');
