@@ -7478,13 +7478,28 @@ function renderProfileDemographicsTab(p, pData) {
 
         <div class="form-row-2" style="margin-top:14px;">
           <div class="input-field-group">
-            <label>Care Setting <span class="req">*</span></label>
-            <select name="care_setting" required style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;width:100%;">
-              <option value="OPD" ${['OPD', 'Outpatient'].includes(p.care_setting || pData.care_setting) ? 'selected' : ''}>OPD (Outpatient Clinic)</option>
-              <option value="IPD" ${['IPD', 'Inpatient'].includes(p.care_setting || pData.care_setting) ? 'selected' : ''}>IPD (Inpatient Ward Rehabilitation)</option>
-              <option value="Home" ${['Home', 'Home Visit', 'Home Care'].includes(p.care_setting || pData.care_setting) ? 'selected' : ''}>Home Visit (Domiciliary / Community)</option>
-            </select>
-            <small style="color:#64748b;font-size:11.5px;margin-top:4px;display:block;">To assign an inpatient bed immediately, use the "+ Admit Inpatient" button.</small>
+            <label style="font-size:13px;font-weight:600;color:#334155;margin-bottom:8px;display:block;">Care Setting <span class="req">*</span></label>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <label style="display:flex;align-items:center;gap:6px;padding:8px 14px;border:1.5px solid ${['OPD', 'Outpatient'].includes(p.care_setting || pData.care_setting) ? '#168F88' : '#cbd5e1'};background:${['OPD', 'Outpatient'].includes(p.care_setting || pData.care_setting) ? '#f0fdfa' : '#ffffff'};border-radius:8px;cursor:pointer;font-weight:600;font-size:13px;color:#0f172a;">
+                <input type="radio" name="care_setting" value="OPD" ${['OPD', 'Outpatient'].includes(p.care_setting || pData.care_setting) ? 'checked' : ''} style="accent-color:#168F88;">
+                OPD (Outpatient Clinic)
+              </label>
+              <label style="display:flex;align-items:center;gap:6px;padding:8px 14px;border:1.5px solid ${['IPD', 'Inpatient'].includes(p.care_setting || pData.care_setting) ? '#2563eb' : '#cbd5e1'};background:${['IPD', 'Inpatient'].includes(p.care_setting || pData.care_setting) ? '#eff6ff' : '#ffffff'};border-radius:8px;cursor:pointer;font-weight:600;font-size:13px;color:#0f172a;">
+                <input type="radio" name="care_setting" value="IPD" ${['IPD', 'Inpatient'].includes(p.care_setting || pData.care_setting) ? 'checked' : ''} style="accent-color:#2563eb;">
+                🛏️ IPD (Inpatient Ward)
+              </label>
+              <label style="display:flex;align-items:center;gap:6px;padding:8px 14px;border:1.5px solid ${['Home', 'Home Visit', 'Home Care'].includes(p.care_setting || pData.care_setting) ? '#059669' : '#cbd5e1'};background:${['Home', 'Home Visit', 'Home Care'].includes(p.care_setting || pData.care_setting) ? '#ecfdf5' : '#ffffff'};border-radius:8px;cursor:pointer;font-weight:600;font-size:13px;color:#0f172a;">
+                <input type="radio" name="care_setting" value="Home" ${['Home', 'Home Visit', 'Home Care'].includes(p.care_setting || pData.care_setting) ? 'checked' : ''} style="accent-color:#059669;">
+                🏠 Home Visit
+              </label>
+            </div>
+            ${(!['IPD', 'Inpatient'].includes(p.care_setting || pData.care_setting)) ? `
+              <div style="margin-top:8px;">
+                <button type="button" class="btn-outline-primary small" data-action="quick-admit-inpatient" data-patient="${esc(p.id)}" style="color:#2563eb;border-color:#2563eb;background:#eff6ff;">
+                  🛏️ Allocate Inpatient Bed Now →
+                </button>
+              </div>
+            ` : ''}
           </div>
           <div class="input-field-group">
             <label>Primary Diagnosis / Concern</label>
@@ -8325,6 +8340,10 @@ function viewNewAdmission() {
   const occupiedBedIds = new Set(activeAdmissions.map(a => a.bed));
 
   const availableBeds = allBeds.filter(b => b.status === 'Ready' && !occupiedBedIds.has(b.id));
+  const curPt = allPatients.find(p => p.id === selected) || null;
+  const pData = curPt?.data || {};
+  const ptAssignedDoctor = (curPt ? assignedTherapistOf(curPt) : null)?.id || '';
+  const ptDiagnosis = pData.concern || pData.diagnosis || (s?.assessments || []).find(a => a.patient === selected)?.diagnosis || '';
 
   return `
     <div class="breadcrumb-nav">
@@ -8371,14 +8390,14 @@ function viewNewAdmission() {
             <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
               Admitting Doctor / Clinical Lead <span style="color:#ef4444;">*</span>
               <select name="admitting_doctor" required class="input" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
-                <option value="" selected>-- Select Admitting Doctor --</option>
-                ${allStaff.map(st => `<option value="${st.id}">Dr. ${esc(st.name)} (${esc(roleLabels[st.role] || st.role)})</option>`).join('')}
+                <option value="" ${!ptAssignedDoctor ? 'selected' : ''}>-- Select Admitting Doctor --</option>
+                ${allStaff.map(st => `<option value="${st.id}" ${st.id === ptAssignedDoctor ? 'selected' : ''}>Dr. ${esc(st.name)} (${esc(roleLabels[st.role] || st.role)})</option>`).join('')}
               </select>
             </label>
 
             <label style="grid-column:1/-1;display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
               Primary Admission Reason / Diagnosis <span style="color:#ef4444;">*</span>
-              <input type="text" name="reason" required class="input" placeholder="Intensive Post-Stroke Neuro Rehab, Post-TKR Subacute Rehab..." value="" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
+              <input type="text" name="reason" required class="input" placeholder="Intensive Post-Stroke Neuro Rehab, Post-TKR Subacute Rehab..." value="${esc(ptDiagnosis || '')}" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
             </label>
           </div>
         </div>
@@ -11249,6 +11268,23 @@ function viewClinicalAssessment() {
           </div>
         </div>
 
+        <!-- Inpatient Recommendation Banner for OP Patients -->
+        ${pt && (!['IPD', 'Inpatient'].includes(pt.care_setting || pt.data?.care_setting)) ? `
+          <div style="display:flex;justify-content:space-between;align-items:center;background:#eff6ff;border:1.5px solid #bfdbfe;border-radius:10px;padding:12px 18px;margin-bottom:20px;">
+            <div>
+              <strong style="color:#1e40af;font-size:13.5px;display:flex;align-items:center;gap:6px;">
+                🛏️ Recommend / Order Inpatient Admission (IPD)
+              </strong>
+              <div style="color:#3b82f6;font-size:12px;margin-top:2px;">
+                Patient is currently registered as <b>OPD (Outpatient)</b>. If intensive 24/7 rehabilitation is required, order an Inpatient Ward admission.
+              </div>
+            </div>
+            <button type="button" class="btn-primary small" data-action="quick-admit-inpatient" data-patient="${esc(pt.id)}" style="background:#2563eb;color:#fff;border:none;white-space:nowrap;padding:8px 16px;border-radius:8px;font-weight:600;cursor:pointer;">
+              🛏️ Admit Patient to IPD →
+            </button>
+          </div>
+        ` : ''}
+
         <!-- Form Row 1: Patient name (40%), Patient ID (30%), Assessment date (30%) -->
         <div style="display:grid;grid-template-columns:minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);gap:20px;margin-bottom:20px;">
           <!-- Patient Name Dropdown -->
@@ -11354,32 +11390,33 @@ function viewClinicalAssessment() {
         </div>
 
         <!-- Optional Collapsible Clinical Details (Progressive Disclosure) -->
-        <details class="more-details" style="margin-bottom:24px;">
-          <summary>
-            <span>📊 Detailed Functional Scales, Joint ROM & Extended History (Optional)</span>
-            <span class="more-details__hint">VAS pain score, ROM & manual muscle testing</span>
-          </summary>
-          <div class="more-details__body">
-            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-top:12px;">
-              <div>
-                <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:4px;">Pain Scale (VAS 0–10)</label>
-                <input type="number" id="ast-vas-score" min="0" max="10" value="${esc(astDraft.vas_score || '4')}" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
-              </div>
-              <div>
-                <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:4px;">Joint Range of Motion (ROM)</label>
-                <input type="text" id="ast-rom-notes" value="${esc(astDraft.rom_notes || '')}" placeholder="Knee flexion 95°, Shoulder abd 120°" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
-              </div>
-              <div>
-                <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:4px;">Manual Muscle Testing (MMT)</label>
-                <input type="text" id="ast-mmt-notes" value="${esc(astDraft.mmt_notes || '')}" placeholder="Quadriceps Grade 4/5" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
-              </div>
+        <!-- Detailed Functional Scales, Joint ROM & Extended History (Direct Visible Section) -->
+        <div style="background:#FFFFFF;border:1px solid #E2E8E7;border-radius:10px;padding:16px 18px;margin-bottom:24px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;border-bottom:1px solid #F0F4F2;padding-bottom:10px;">
+            <div style="font-size:14px;font-weight:700;color:#111B2E;display:flex;align-items:center;gap:8px;">
+              <span>📊 Detailed Functional Scales, Joint ROM &amp; Extended History</span>
             </div>
-            <div style="margin-top:12px;">
-              <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:4px;">Past Medical History & Prior Interventions</label>
-              <textarea id="ast-past-history-opt" rows="2" placeholder="Surgical history, prior rehabilitation episodes, chronic comorbidities." style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;resize:vertical;">${esc(astDraft.past_history || '')}</textarea>
+            <span style="font-size:12px;color:#758395;">VAS pain score, ROM &amp; manual muscle testing</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;">
+            <div>
+              <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:6px;">Pain Scale (VAS 0–10)</label>
+              <input type="number" id="ast-vas-score" min="0" max="10" value="${esc(astDraft.vas_score || '4')}" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
+            </div>
+            <div>
+              <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:6px;">Joint Range of Motion (ROM)</label>
+              <input type="text" id="ast-rom-notes" value="${esc(astDraft.rom_notes || '')}" placeholder="Knee flexion 95°, Shoulder abd 120°" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
+            </div>
+            <div>
+              <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:6px;">Manual Muscle Testing (MMT)</label>
+              <input type="text" id="ast-mmt-notes" value="${esc(astDraft.mmt_notes || '')}" placeholder="Quadriceps Grade 4/5" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
             </div>
           </div>
-        </details>
+          <div style="margin-top:14px;">
+            <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:6px;">Past Medical History &amp; Prior Interventions</label>
+            <textarea id="ast-past-history-opt" rows="2" placeholder="Surgical history, prior rehabilitation episodes, chronic comorbidities." style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;resize:vertical;">${esc(astDraft.past_history || '')}</textarea>
+          </div>
+        </div>
 
         <div style="margin:18px -24px 0;">${renderAssessmentConsentBlock(astDraft?.patientId || astSelectedPatient || selected, isSigned)}</div>
 
