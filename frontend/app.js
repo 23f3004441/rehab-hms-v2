@@ -23,7 +23,7 @@ let s = null, user = null, csrf = '', page = 'Dashboard', selected = '', search 
   openNavGroups = {},
   usersRolesTab = 'users', selectedRoleConfigId = 'therapist', userSearch = '', localRoleDraft = null, isCreatingRole = false, newRoleDraft = null, userMenuOpen = false, userRoleFilter = 'All', schedView = 'daily', schedClinicianFilter = 'All', schedSettingFilter = 'All', schedStatusFilter = 'All',
   enquiryStageFilter = 'All', regStep = 1, dirQuickFilter = 'All', dirTherapistFilter = 'All', dirMoreFiltersOpen = false,
-  dirPageSize = 10, dirPageNum = 1, profileSubTab = 'Overview', enquiryDraft = null, regDraft = {}, regDraftSavedTime = null, regSuccessPatient = null, bookDefaults = null, waDialog = null, selectedSuccessSlot = '10:00', successAssessmentBooked = false, dupOverride = false, dupSearchQuery = '', activeRegSection = '', regExtractedSummary = '', isExtractingDoc = false, pendingExtractionReview = null,
+  dirPageSize = 10, dirPageNum = 1, profileSubTab = 'Patient Journey', enquiryDraft = null, regDraft = {}, regDraftSavedTime = null, regSuccessPatient = null, bookDefaults = null, waDialog = null, selectedSuccessSlot = '10:00', successAssessmentBooked = false, dupOverride = false, dupSearchQuery = '', activeRegSection = '', regExtractedSummary = '', isExtractingDoc = false, pendingExtractionReview = null,
   liveQueueTab = 'All', carePlanFilter = 'All', therapySessionFilter = 'All',
   homeVisitFilter = 'All', billingTab = 'invoices', inventoryFilter = 'All',
   astQueueFilter = 'All', astQueueSearch = '', astActiveTab = 'history', astViewMode = 'form', astSavedSuccess = null, planSuccessActivated = null, sessionSuccessCompleted = null,
@@ -4859,10 +4859,10 @@ function openRegistrationFormModal(p) {
   `, '', {}, '', '');
 }
 
-function viewRegistrationSuccess(p) {
+function viewRegistrationSuccess(p, title = 'Patient Journey') {
   const pData = p.data || {};
   const journey = getPatientJourney(p);
-  const patientCode = pData.patient_id || p.id.slice(0, 8);
+  const patientCode = pData.patient_id || p.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase());
   const staffList = s?.staff || s?.users || [];
   const therapistList = staffList.filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
   const preferredTherapistName = pData.preferred_therapist ? (therapistList.find(t => t.id === pData.preferred_therapist)?.name || pData.preferred_therapist) : 'Any Available Physiotherapist';
@@ -4889,10 +4889,10 @@ function viewRegistrationSuccess(p) {
   const asmtAppt = (s?.appointments || []).find(a => a.patient === p.id && a.purpose === 'Initial assessment' && ['Scheduled', 'Booked'].includes(a.status));
   const hasBookedAssessment = !!asmtAppt;
   const todos = [
-    { text: 'Initial assessment slot confirmed', done: hasBookedAssessment },
-    { text: 'Treatment consent (recorded at initial assessment)', done: hasTreatmentConsentFE(pData) },
-    { text: 'ID Proof verified', done: !!(pData.id_proof_number || pData.documents?.some(d => d.category === 'ID proof')) },
-    { text: 'Insurance Pre-authorization', done: pData.payer_type !== 'Insurance' }
+    { text: 'Initial assessment slot confirmed', done: hasBookedAssessment || !!(pData.assessment_appointment_id || pData.assessment_date) },
+    { text: 'Contact info & patient preferences saved to clinical profile', done: true },
+    { text: 'ID Proof verified', done: !!(pData.id_proof_number || pData.documents?.some(d => d.category === 'ID proof') || pData.aadhaar_number) },
+    { text: 'Mandatory PIN profile created', done: !!(p.pin_hash || pData.pin_set || pData.pin) }
   ];
 
   // Booked initial assessment, exactly as saved (nothing inferred from preferences).
@@ -4915,13 +4915,13 @@ function viewRegistrationSuccess(p) {
             ✓
           </div>
           <div>
-            <h2 style="margin:0 0 4px;font-size:18px;color:#065f46;">Patient registered successfully</h2>
+            <h2 style="margin:0 0 4px;font-size:18px;color:#065f46;">${esc(title || 'Patient Journey')}</h2>
             <span style="font-size:13.5px;color:#047857;">Official Patient Identifier: <strong>${esc(patientCode)}</strong> • Record is now live in Patient Directory & Scheduling.</span>
           </div>
         </div>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-          <button type="button" class="primary" data-action="journey-step" data-step="1" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 18px;font-weight:700;background:#0d9488;color:#FFFFFF;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(13,148,136,0.3);">
-            🗺️ Patient Journey Dashboard →
+          <button type="button" class="primary" data-action="set-profile-sub-tab" data-value="Overview" style="font-size:13px;padding:8px 18px;font-weight:700;background:#0d9488;color:#FFFFFF;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(13,148,136,0.3);">
+            📋 Clinical Overview →
           </button>
           <button type="button" class="light" data-action="success-start-assessment" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;">
             🩺 Clinical Assessment
@@ -5149,9 +5149,9 @@ function viewRegistrationSuccess(p) {
             </div>
           `)}
 
-          <!-- Flags Carried to Profile -->
+          <!-- Keys Carried to Profile -->
           <div class="card" style="padding:20px;">
-            <h4 style="margin:0 0 8px;font-size:14px;color:#0f172a;">Flags Carried to Clinical Profile</h4>
+            <h4 style="margin:0 0 8px;font-size:14px;color:#0f172a;">Keys Carried to Clinical Profile</h4>
             <p style="margin:0 0 12px;font-size:12.5px;color:#64748b;">These alerts will be highlighted on the clinical header and pre-filled into the assessment form.</p>
             ${flags.length > 0 ? `
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -6906,83 +6906,7 @@ window.renderPatientJourneyStepper = renderPatientJourneyStepper;
 // CENTRAL PATIENT JOURNEY TAB (Complete 10-Stage Detailed View)
 // ============================================================================
 function renderProfileJourneyTab(p, pData, journey) {
-  if (!journey) journey = getPatientJourney(p);
-
-  return `
-    <div style="display:flex;flex-direction:column;gap:16px;">
-      <!-- Top Overview Bar -->
-      <div class="card" style="padding:16px 20px;border-radius:10px;border:1px solid #e2e8f0;background:#ffffff;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-        <div>
-          <h2 style="margin:0 0 4px;font-size:16px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:8px;">
-            Patient Journey Pipeline & Stage Tracking
-          </h2>
-          <span style="font-size:13px;color:#64748b;">
-            Care Setting: <b>${esc(journey.careSetting)}</b> • Registered: <b>${esc((p.created_at || '').split('T')[0] || C.today())}</b> • Overall Completion: <b>${journey.overallPct}%</b>
-          </span>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <button type="button" class="light" data-action="journey-new-episode" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;border-radius:6px;" title="Initiate a new care plan / clinical episode without re-registering">
-            🔄 New Care Episode
-          </button>
-          <button type="button" class="light" data-action="set-profile-sub-tab" data-value="Overview" style="font-size:12.5px;padding:7px 14px;border-radius:6px;">
-            Switch to Overview Tab
-          </button>
-        </div>
-      </div>
-
-      <!-- 10 Detailed Stage Cards Grid -->
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
-        ${journey.stages.map(st => {
-          const isComp = st.status === 'Completed';
-          const isInProg = st.status === 'In Progress';
-          const isBlock = st.status === 'Blocked';
-
-          const badgeBg = isComp ? '#ecfdf5' : (isInProg ? '#eff6ff' : (isBlock ? '#fffbeb' : '#f8fafc'));
-          const badgeCol = isComp ? '#065f46' : (isInProg ? '#1e40af' : (isBlock ? '#92400e' : '#64748b'));
-          const badgeBorder = isComp ? '#a7f3d0' : (isInProg ? '#bfdbfe' : (isBlock ? '#fde68a' : '#e2e8f0'));
-
-          return `
-            <div class="card" style="padding:18px;border-radius:10px;border:1px solid #e2e8f0;background:#ffffff;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 1px 3px rgba(0,0,0,0.02);border-left:4px solid ${isComp ? '#10b981' : (isInProg ? '#3b82f6' : (isBlock ? '#f59e0b' : '#cbd5e1'))};">
-              <div>
-                <!-- Card Header -->
-                <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px;">
-                  <div style="display:flex;align-items:center;gap:8px;">
-                    <span style="font-size:18px;">${st.icon}</span>
-                    <div>
-                      <div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;">${st.badge}</div>
-                      <h4 style="margin:0;font-size:14.5px;font-weight:700;color:#0f172a;">${esc(st.title)}</h4>
-                    </div>
-                  </div>
-                  <span style="background:${badgeBg};color:${badgeCol};border:1px solid ${badgeBorder};font-size:11px;font-weight:700;padding:3px 8px;border-radius:12px;">
-                    ${isComp ? '✓ Completed' : (isInProg ? '● In Progress' : (isBlock ? '⚠ Blocked' : '○ Pending'))}
-                  </span>
-                </div>
-
-                <!-- Summary Text -->
-                <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;margin-bottom:12px;font-size:13px;color:#1e293b;line-height:1.45;">
-                  <b>${esc(st.summary)}</b>
-                  <div style="font-size:12px;color:#64748b;margin-top:4px;">${esc(st.details)}</div>
-                </div>
-
-                <!-- Metadata Row -->
-                <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#64748b;margin-bottom:14px;">
-                  <span>👤 Staff: <b>${esc(st.staff)}</b></span>
-                  <span>🗓️ Date: <b>${esc(st.date || 'Pending')}</b></span>
-                </div>
-              </div>
-
-              <!-- Action Button Footer -->
-              <div style="border-top:1px solid #f1f5f9;padding-top:12px;display:flex;justify-content:flex-end;">
-                <button type="button" class="${isComp ? 'light' : 'primary'}" data-action="journey-action" data-stage="${st.actionKey}" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:6px 14px;border-radius:6px;cursor:pointer;font-weight:600;">
-                  ${esc(st.actionText)} →
-                </button>
-              </div>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    </div>
-  `;
+  return viewRegistrationSuccess(p, 'Patient Journey');
 }
 window.renderProfileJourneyTab = renderProfileJourneyTab;
 
@@ -7049,14 +6973,15 @@ function viewPatientProfile() {
   const canViewMedical = user.role === 'admin' || user.role === 'clinical_lead';
 
   const journey = getPatientJourney(p);
-  const tab = profileSubTab || 'Overview';
+  const tab = profileSubTab || 'Patient Journey';
 
   return `
     <div class="breadcrumb-nav" style="margin-bottom:14px;font-size:12.5px;">
-      Patient Management <span>/</span> Patient Directory <span>/</span> <b>${esc(p.name)} (${esc(displayId)})</b>
+      Patient Management <span>/</span> <b>Profile & Contacts</b> <span>/</span> <span style="color:#168F88;font-weight:700;">${esc(tab)}</span>
     </div>
 
-    <!-- 1. PATIENT HEADER CARD -->
+    <!-- 1. PATIENT HEADER CARD (shown when viewing clinical sub-tabs; on Patient Journey the ID Card is shown in the left column) -->
+    ${tab.toLowerCase() !== 'patient journey' ? `
     <div class="profile-header-card" style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:22px 24px;margin-bottom:20px;box-shadow:0 2px 8px rgba(0,0,0,0.03);">
       <div style="display:flex;justify-content:space-between;align-items:start;flex-wrap:wrap;gap:18px;">
         <div style="display:flex;gap:18px;align-items:center;">
@@ -7109,10 +7034,11 @@ function viewPatientProfile() {
         </div>
       </div>
     </div>
+    ` : ''}
 
     <!-- 2. SUB-TABS NAVIGATION -->
     <div class="profile-tabs-bar" style="display:flex;gap:4px;border-bottom:1px solid #e2e8f0;margin-bottom:20px;overflow-x:auto;">
-      ${['Overview', 'Demographics', 'Contacts', 'Documents', 'Medical History', 'Episodes', 'Billing', 'Diagnostics'].map(tName => `
+      ${['Patient Journey', 'Overview', 'Demographics', 'Contacts', 'Documents', 'Medical History', 'Episodes', 'Billing', 'Diagnostics'].map(tName => `
         <button type="button" class="profile-tab-btn ${tab.toLowerCase() === tName.toLowerCase() ? 'active' : ''}" data-action="set-profile-sub-tab" data-value="${tName}">
           ${tName}
         </button>
@@ -7121,6 +7047,7 @@ function viewPatientProfile() {
 
     <!-- 3. TAB CONTENT DISPATCH -->
     <div class="profile-tab-content">
+      ${tab.toLowerCase() === 'patient journey' ? renderProfileJourneyTab(p, pData, journey) : ''}
       ${tab.toLowerCase() === 'overview' ? renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone, totalSessions, sessionPct, nextAppt, charges, payments, balance, docs, fin) : ''}
       ${tab.toLowerCase() === 'demographics' ? renderProfileDemographicsTab(p, pData) : ''}
       ${tab.toLowerCase() === 'contacts' ? renderProfileContactsTab(p, pData) : ''}
@@ -14233,7 +14160,7 @@ document.addEventListener('click', async e => {
     else if (a === 'journey-step') {
       const ptId = b.dataset.patient || selected;
       selected = ptId;
-      profileSubTab = 'Overview';
+      profileSubTab = 'Patient Journey';
       page = 'Profile & Contacts';
       syncNavGroupForPage('Patient Registration');
       render();
@@ -14576,7 +14503,7 @@ document.addEventListener('click', async e => {
     }
     else if (a === 'open-profile-overview' || a === 'sub-profile') {
       page = 'Profile & Contacts';
-      profileTab = 'Overview';
+      profileSubTab = 'Patient Journey';
       render();
       window.scrollTo(0, 0);
     }
