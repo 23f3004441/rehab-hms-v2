@@ -1487,7 +1487,7 @@ function render() {
         ${pageView()}
       </main>
 
-      <footer>HospAI • Physiotherapy & Rehabilitation · Server-backed records ${btn('Refresh', 'refresh', '', 'text')}</footer>
+      <footer>HospAI • Physiotherapy & Rehabilitation · Server-backed records</footer>
     </div>
     <div class="sidebar-backdrop" data-action="toggle-sidebar" aria-hidden="true"></div>`;
 
@@ -6727,8 +6727,13 @@ function getPatientJourney(p) {
     // OPD
     const appts = (s?.appointments || []).filter(a => a.patient === pid);
     const evalAppt = appts.find(a => a.purpose === 'Initial assessment' || a.purpose === 'Doctor consultation') || appts[0];
-    const isDone = evalAppt && evalAppt.status === 'Completed';
-    const isInProg = evalAppt && ['Scheduled', 'Booked', 'In session', 'Confirmed'].includes(evalAppt.status);
+    const ptAsts = (s?.assessments || []).filter(a => a.patient === pid);
+    const ptSignedAst = ptAsts.find(a => a.status === 'Signed' || (a.data || {}).status === 'Signed');
+    const ptPlans = (s?.plans || []).filter(p => p.patient === pid);
+    const ptActivePlan = ptPlans.find(p => p.status === 'Active');
+    const ptNotes = (s?.notes || []).filter(n => n.patient === pid);
+    const isDone = (evalAppt && evalAppt.status === 'Completed') || !!ptSignedAst || !!ptActivePlan || ptNotes.length > 0;
+    const isInProg = !isDone && evalAppt && ['Scheduled', 'Booked', 'In session', 'Confirmed'].includes(evalAppt.status);
     st3 = {
       id: 3,
       title: 'Consultation Booking',
@@ -6737,9 +6742,9 @@ function getPatientJourney(p) {
       status: isDone ? 'Completed' : (isInProg ? 'In Progress' : 'Pending'),
       date: evalAppt ? `${evalAppt.date} ${fmtTime12(evalAppt.time)}` : null,
       staff: staffName(evalAppt?.therapist) || 'Front Desk',
-      summary: evalAppt ? `${evalAppt.purpose} in ${evalAppt.room || 'Therapy Room'} (${evalAppt.status})` : 'Initial evaluation consultation slot pending.',
+      summary: isDone ? 'Initial consultation & evaluation completed.' : (evalAppt ? `${evalAppt.purpose} in ${evalAppt.room || 'Therapy Room'} (${evalAppt.status})` : 'Initial evaluation consultation slot pending.'),
       details: evalAppt ? `Therapist: ${staffName(evalAppt.therapist)} • Duration: ${evalAppt.duration || 45} mins` : 'Book a 45-min outpatient clinical evaluation slot.',
-      actionText: evalAppt ? 'View Appointment' : 'Book Consultation Slot',
+      actionText: isDone ? 'View Consultation' : (evalAppt ? 'View Appointment' : 'Book Consultation Slot'),
       actionKey: 'appointment',
       icon: '📅'
     };
@@ -6798,7 +6803,7 @@ function getPatientJourney(p) {
     staff: 'Rehab Multidisciplinary Team',
     summary: activePlan ? `${sessionsDone} of ${totSessions} prescribed sessions documented (${Math.round((sessionsDone / Math.max(1, totSessions)) * 100)}%).` : 'Prerequisite: Approved Care Plan required to deliver treatment.',
     details: activePlan ? `Latest SOAP Note: ${notes.length ? (notes[notes.length - 1].data?.treatment || 'Treatment documented') : 'No therapy notes recorded yet'}` : 'Approved Care Plan establishes authorized treatment modalities.',
-    actionText: 'Open Session Notes',
+    actionText: activePlan ? "Start Today's Session →" : 'Open Session Notes',
     actionKey: 'treatment',
     icon: '⚡'
   };
@@ -6950,7 +6955,7 @@ function renderPatientJourneyStepper(journey, p) {
           const icon = isComp ? '✓' : (isInProg ? '●' : (isBlock ? '⚠' : (idx + 1)));
 
           return `
-            <button type="button" class="journey-step-btn ${isActive ? 'active-step' : ''}" data-action="journey-step" data-step="${st.id}" data-patient="${esc(p.id)}" style="background:${bg};border:1.5px solid ${border};border-radius:8px;padding:8px 4px;text-align:center;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;transition:all 0.15s ease;position:relative;${isActive ? 'box-shadow:0 0 0 2px rgba(22,143,136,0.3);' : ''}" title="${esc(st.title)}: ${st.status} - ${esc(st.summary)}">
+            <button type="button" class="journey-step-btn ${isActive ? 'active-step' : ''}" data-action="journey-action" data-stage="${st.actionKey || st.key}" data-patient="${esc(p.id)}" style="background:${bg};border:1.5px solid ${border};border-radius:8px;padding:8px 4px;text-align:center;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;transition:all 0.15s ease;position:relative;${isActive ? 'box-shadow:0 0 0 2px rgba(22,143,136,0.3);' : ''}" title="${esc(st.title)}: ${st.status} - ${esc(st.summary)}">
               <span style="width:22px;height:22px;border-radius:50%;background:${isComp ? '#10b981' : (isInProg ? '#3b82f6' : (isBlock ? '#f59e0b' : '#e2e8f0'))};color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;">
                 ${icon}
               </span>
@@ -8089,7 +8094,7 @@ function viewBedBoard() {
       <div style="display:flex;gap:10px;align-items:center;">
         <button type="button" class="primary" data-action="nav" data-value="New Admission" style="font-size:13px;padding:8px 16px;font-weight:600;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          + Admit Patient
+          Admit Patient
         </button>
       </div>
     </div>
@@ -14410,49 +14415,30 @@ document.addEventListener('click', async e => {
       }
       render();
     }
-    else if (a === 'journey-step') {
+    else if (a === 'journey-step' || a === 'journey-action') {
       const ptId = (b.dataset.patient && b.dataset.patient !== 'undefined') ? b.dataset.patient : selected;
+      const stepNum = Number(b.dataset.step);
+      const stageKeys = ['registration', 'triage', 'appointment', 'assessment', 'plan', 'treatment', 'review', 'discharge', 'billing', 'followup'];
+      const stage = b.dataset.stage || (stepNum >= 1 && stepNum <= 10 ? stageKeys[stepNum - 1] : null);
       selected = ptId;
-      profileSubTab = 'Patient Journey';
-      page = 'Profile & Contacts';
-      syncNavGroupForPage('Profile & Contacts');
-      render();
-      window.scrollTo(0, 0);
-    }
-    else if (a === 'quick-admit-inpatient') {
-      const ptId = (b.dataset.patient && b.dataset.patient !== 'undefined') ? b.dataset.patient : (regSuccessPatient?.id || selected);
-      selected = ptId;
-      regSuccessPatient = null;
-      page = 'New Admission';
-      syncNavGroupForPage('New Admission');
-      render();
-      window.scrollTo(0, 0);
-    }
-    else if (a === 'journey-new-episode') {
-      const ptId = b.dataset.patient || selected;
-      selected = ptId;
-      astSelectedPatient = ptId;
-      astDraft = { patientId: ptId, assessment_type: 'Re-evaluation' };
-      astViewMode = 'form';
-      page = 'Initial Assessment';
-      syncNavGroupForPage('Clinical Assessment');
-      render();
-      window.scrollTo(0, 0);
-      toast('Initiated new care episode: please record re-assessment.', 'info');
-    }
-    else if (a === 'journey-action') {
-      const ptId = b.dataset.patient || selected;
-      const stage = b.dataset.stage;
-      selected = ptId;
+
+      if (!stage) {
+        profileSubTab = 'Patient Journey';
+        page = 'Profile & Contacts';
+        syncNavGroupForPage('Profile & Contacts');
+        render();
+        window.scrollTo(0, 0);
+        return;
+      }
 
       if (stage === 'registration') {
         profileSubTab = 'Demographics';
         page = 'Profile & Contacts';
-        syncNavGroupForPage('Patient Registration');
+        syncNavGroupForPage('Profile & Contacts');
       } else if (stage === 'triage') {
         profileSubTab = 'Overview';
         page = 'Profile & Contacts';
-        syncNavGroupForPage('Patient Registration');
+        syncNavGroupForPage('Profile & Contacts');
       } else if (stage === 'admission') {
         bedWardFilter = 'All';
         page = 'Bed Board';
@@ -14529,6 +14515,27 @@ document.addEventListener('click', async e => {
       }
       render();
       window.scrollTo(0, 0);
+    }
+    else if (a === 'quick-admit-inpatient') {
+      const ptId = (b.dataset.patient && b.dataset.patient !== 'undefined') ? b.dataset.patient : (regSuccessPatient?.id || selected);
+      selected = ptId;
+      regSuccessPatient = null;
+      page = 'New Admission';
+      syncNavGroupForPage('New Admission');
+      render();
+      window.scrollTo(0, 0);
+    }
+    else if (a === 'journey-new-episode') {
+      const ptId = b.dataset.patient || selected;
+      selected = ptId;
+      astSelectedPatient = ptId;
+      astDraft = { patientId: ptId, assessment_type: 'Re-evaluation' };
+      astViewMode = 'form';
+      page = 'Initial Assessment';
+      syncNavGroupForPage('Clinical Assessment');
+      render();
+      window.scrollTo(0, 0);
+      toast('Initiated new care episode: please record re-assessment.', 'info');
     }
     else if (a === 'nav-new-assessment') {
       const ptId = b.dataset.patient;
@@ -16638,6 +16645,19 @@ document.addEventListener('submit', async e => {
   if (formAction === 'payment') {
     formAction = 'pay';
   }
+  if (form.dataset.form === 'book') {
+    const existingSameDay = (s?.appointments || []).find(a => 
+      a.patient === data.patient && 
+      a.date === data.date && 
+      !['Cancelled', 'No-show', 'No Show'].includes(a.status)
+    );
+    if (existingSameDay) {
+      const el = $('#error');
+      if (el) el.textContent = `Patient already has a session scheduled on ${data.date} (${fmtTime12(existingSameDay.time)}). Only one session per day is permitted.`;
+      button.disabled = false;
+      return;
+    }
+  }
   form.dataset.key ||= requestKey();
   try {
     await transact(formAction, data, form.dataset.key);
@@ -17680,6 +17700,12 @@ function renderSmartTodaysRoster() {
                 const ptPlan = allPlans.find(pl => pl.id === apt.plan || (pl.patient === pt.id && pl.status === 'Active')) || allPlans.find(pl => pl.patient === pt.id) || {};
                 const tot = ptPlan.total_sessions || ptPlan.data?.total_sessions || 12;
                 const done = ptPlan.sessions_done || ptPlan.data?.sessions_done || 0;
+                const planAppts = (s?.appointments || [])
+                  .filter(a => (apt.plan && a.plan === apt.plan) || (!apt.plan && a.patient === apt.patient))
+                  .filter(a => !['Cancelled', 'No-show', 'No Show'].includes(a.status))
+                  .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.time || '').localeCompare(String(b.time || '')));
+                const sessionIdx = planAppts.findIndex(a => a.id === apt.id);
+                const sessionNum = sessionIdx >= 0 ? (sessionIdx + 1) : Math.min(tot, done + 1);
                 const hasDraft = !!smartSessionDrafts[apt.id];
                 const isDone = apt.status === 'Completed';
                 const isInSes = apt.status === 'In session' || hasDraft;
@@ -17737,7 +17763,7 @@ function renderSmartTodaysRoster() {
                     <!-- 3. Treatment Plan / Session -->
                     <td style="padding:12px 14px;">
                       <div style="font-size:12px;font-weight:700;color:#0f766e;">${esc(planCode)}</div>
-                      <div style="font-size:11.5px;color:#475569;margin-top:2px;">Session ${Math.min(tot, done + 1)} of ${tot}</div>
+                      <div style="font-size:11.5px;color:#475569;margin-top:2px;">Session ${sessionNum} of ${tot}</div>
                     </td>
 
                     <!-- 4. Condition / Therapy -->

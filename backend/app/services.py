@@ -1854,13 +1854,18 @@ def apply(db, action: str, x, actor: User):
         while scheduled_count < needed and loop_guard < 120:
             loop_guard += 1
             if cur_d.weekday() != 6:
-                clash = db.scalar(select(Appointment.id).where(
+                patient_clash = db.scalar(select(Appointment.id).where(
+                    Appointment.patient == pid,
+                    Appointment.date == cur_d.isoformat(),
+                    Appointment.status.not_in(['Cancelled', 'No-show'])
+                ))
+                therapist_clash = db.scalar(select(Appointment.id).where(
                     Appointment.date == cur_d.isoformat(),
                     Appointment.time == time_slot,
                     Appointment.therapist == therapist_id,
                     Appointment.status.not_in(['Cancelled', 'No-show'])
                 ))
-                if not clash:
+                if not patient_clash and not therapist_clash:
                     db.add(Appointment(
                         patient=pid,
                         plan=plan.id,
@@ -1968,6 +1973,13 @@ def apply(db, action: str, x, actor: User):
             t_val = dt_time(parts[0], parts[1])
         start = t_val.hour * 60 + t_val.minute
         require(t_val.second == 0 and start + x.duration <= 1440, 'Invalid session time.')
+        existing_patient_appt = db.scalar(select(Appointment.id).where(
+            Appointment.patient == pid,
+            Appointment.date == data['date'],
+            Appointment.status.not_in(['Cancelled', 'No-show'])
+        ))
+        require(existing_patient_appt is None, f"Patient already has a session scheduled on {data['date']}. Only one session per day is permitted.", 409)
+
         for a in db.scalars(select(Appointment).where(Appointment.date == data['date'], Appointment.status.not_in(['Cancelled', 'No-show']))):
             other = int(a.time[:2]) * 60 + int(a.time[3:])
             if a.patient == pid or a.therapist == x.therapist or a.room == x.room:
