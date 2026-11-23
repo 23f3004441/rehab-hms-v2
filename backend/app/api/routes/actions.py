@@ -21,6 +21,7 @@ ACTION_PERMISSIONS = {
     'patientUpdate': ('patient_management', 'edit'),
     'assessment': ('clinical_assessment', 'create'),
     'plan': ('care_planning', 'create'),
+    'schedulePlanSessions': ('care_planning', 'edit'),
     'discharge': ('care_planning', 'sign'),
     'assignPatient': ('patient_management', 'edit'),
     'unassignPatient': ('patient_management', 'edit'),

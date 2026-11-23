@@ -1761,6 +1761,68 @@ def apply(db, action: str, x, actor: User):
                     }
                 ))
 
+    elif action == 'schedulePlanSessions':
+        plan_id = getattr(x, 'plan', None) or data.get('plan_id')
+        plan = db.get(Plan, plan_id)
+        require(plan is not None, 'Care plan not found.', 404)
+        pid = plan.patient
+
+        total = plan.total_sessions or (plan.data or {}).get('total_sessions') or 12
+        done = plan.sessions_done or (plan.data or {}).get('sessions_done') or 0
+        already_booked = db.scalar(select(func.count(Appointment.id)).where(
+            Appointment.plan == plan.id,
+            Appointment.status.in_(['Scheduled', 'Booked', 'Arrived', 'Waiting', 'In session', 'In Progress'])
+        )) or 0
+        needed = max(0, total - done - already_booked)
+
+        if needed == 0:
+            return {'id': plan.id, 'status': 'completed', 'scheduled_count': 0, 'message': 'All sessions for this plan are already scheduled or completed.'}
+
+        start_d_str = str(data.get('start_date') or '').strip()
+        try:
+            start_d = date.fromisoformat(start_d_str) if start_d_str else (date.today() + timedelta(days=1))
+        except Exception:
+            start_d = date.today() + timedelta(days=1)
+        if start_d < date.today():
+            start_d = date.today() + timedelta(days=1)
+
+        time_slot = str(data.get('time') or '10:00').strip()
+        therapist_id = data.get('therapist') or (actor.id if actor.role == 'therapist' else (db.scalar(select(User.id).where(User.role == 'therapist', User.active == True).limit(1)) or actor.id))
+        c_setting = plan.care_setting or (plan.data or {}).get('care_setting') or 'OPD'
+        room_name = data.get('room') or ('Bedside' if c_setting == 'IPD' else ('Home visit' if c_setting == 'Home' else 'Therapy 1'))
+        duration = int(data.get('duration') or 45)
+        per_week = int(data.get('sessions_per_week') or (plan.data or {}).get('sessions_per_week') or 3)
+        interval = max(1, 7 // per_week) if per_week in (1, 2, 3) else 2
+
+        cur_d = start_d
+        scheduled_count = 0
+        loop_guard = 0
+        while scheduled_count < needed and loop_guard < 120:
+            loop_guard += 1
+            if cur_d.weekday() != 6:
+                clash = db.scalar(select(Appointment.id).where(
+                    Appointment.date == cur_d.isoformat(),
+                    Appointment.time == time_slot,
+                    Appointment.therapist == therapist_id,
+                    Appointment.status.not_in(['Cancelled', 'No-show'])
+                ))
+                if not clash:
+                    db.add(Appointment(
+                        patient=pid,
+                        plan=plan.id,
+                        therapist=therapist_id,
+                        date=cur_d.isoformat(),
+                        time=time_slot,
+                        duration=duration,
+                        room=room_name,
+                        status='Scheduled'
+                    ))
+                    scheduled_count += 1
+            cur_d += timedelta(days=interval)
+
+        db.flush()
+        entity = plan
+
     elif action == 'admit':
         settings = db.get(Settings, 1)
         require(settings and settings.data.get('bedPolicyConfirmed'), 'Administrator must confirm overnight-bed and tariff policy in Settings.')

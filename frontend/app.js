@@ -1750,7 +1750,9 @@ function getDashboardMetrics(s, activeDateFilter = 'Today', activeSettingFilter 
   const activePlansCount = filteredPlans.length;
   const reviewsDue = filteredPlans.filter(p => {
     const rev = p.review || (p.data && p.data.review) || p.target_date || (p.data && p.data.target_date);
-    return rev && rev <= todayStr;
+    const dateDue = rev && rev <= todayStr;
+    const progressDue = p.total_sessions && p.sessions_done && p.sessions_done >= Math.ceil(p.total_sessions / 2);
+    return dateDue || progressDue;
   }).length;
 
   // KPI 3: Therapist Utilization
@@ -10556,9 +10558,16 @@ function viewCarePlans() {
                   <span class="badge ${statusClass}">${pl.status}</span>
                 </td>
                 <td style="padding:12px 16px;text-align:right;">
-                  <button type="button" class="light small" data-action="open-plan-details" data-plan="${pl.id}" style="font-size:12px;font-weight:600;">
-                    Open Details →
-                  </button>
+                  <div style="display:flex;gap:6px;justify-content:flex-end;">
+                    <button type="button" class="light small" data-action="open-plan-details" data-plan="${pl.id}" style="font-size:12px;font-weight:600;">
+                      Details →
+                    </button>
+                    ${pl.status === 'Active' ? `
+                      <button type="button" class="btn-outline-primary small" data-action="open-batch-schedule-modal" data-plan="${pl.id}" style="font-size:12px;font-weight:600;padding:4px 10px;border-radius:6px;" title="Auto-schedule recurring treatment sessions">
+                        📅 Auto-Schedule
+                      </button>
+                    ` : ''}
+                  </div>
                 </td>
               </tr>
             `;
@@ -12434,7 +12443,7 @@ document.addEventListener('click', async e => {
         const plData = pl.data || {};
         modal(`Care Plan Details: ${getPlanDisplayCode(pl)}`, `
           <div style="font-size:13px;line-height:1.6;">
-            <p><b>Patient:</b> ${esc(pt.name || 'Patient')} (${pt.data?.patient_id || pl.patient.slice(0, 4)})</p>
+            <p><b>Patient:</b> ${esc(pt.name || 'Patient')} (${getPatientDisplayCode(pt)})</p>
             <p><b>Diagnosis:</b> ${esc(pl.diagnosis || plData.diagnosis || 'Rehab protocol')}</p>
             <p><b>Care Setting:</b> <span class="badge badge-blue">${pl.care_setting || plData.care_setting || 'OPD'}</span></p>
             <p><b>Sessions:</b> ${pl.sessions_done || 0} done of ${pl.total_sessions || 10} total</p>
@@ -12443,9 +12452,52 @@ document.addEventListener('click', async e => {
             <hr style="margin:12px 0;border:0;border-top:1px solid #e2e8f0;">
             <p><b>Goals:</b> ${esc(pl.goals || plData.short_term_goals || 'Restore functional mobility')}</p>
             <p><b>Therapies:</b> ${(plData.therapies || ['Manual Therapy', 'Core Stabilization']).join(', ')}</p>
+            ${pl.status === 'Active' ? `
+              <div style="margin-top:14px;padding-top:12px;border-top:1px solid #e2e8f0;display:flex;justify-content:flex-end;">
+                <button type="button" class="primary" data-action="open-batch-schedule-modal" data-plan="${pl.id}" style="font-size:13px;padding:8px 16px;border-radius:6px;cursor:pointer;">
+                  📅 Auto-Schedule Remaining Sessions →
+                </button>
+              </div>
+            ` : ''}
           </div>
         `, '', {}, 'Close', 'light');
       }
+    }
+    else if (a === 'open-batch-schedule-modal') {
+      const plId = b.dataset.plan || v;
+      const pl = (s?.plans || []).find(x => x.id === plId);
+      if (!pl) return;
+      const pt = patient(pl.patient) || {};
+      const plData = pl.data || {};
+      const tot = pl.total_sessions || plData.total_sessions || 12;
+      const done = pl.sessions_done || plData.sessions_done || 0;
+      const existingBooked = (s?.appointments || []).filter(ap => ap.plan === pl.id && ['Scheduled', 'Booked', 'Arrived', 'Waiting', 'In session', 'In Progress'].includes(ap.status)).length;
+      const remaining = Math.max(0, tot - done - existingBooked);
+
+      const therapists = (s?.staff || []).filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
+      const thOptions = therapists.map(t => [t.id, t.name + ' (' + (t.role === 'clinical_lead' ? 'Lead' : 'Physio') + ')']);
+      const cSetting = pl.care_setting || plData.care_setting || 'OPD';
+      const defRoom = cSetting === 'IPD' ? 'Bedside' : (cSetting === 'Home' ? 'Home visit' : 'Therapy 1');
+
+      modal(`Auto-Schedule Recurring Sessions: ${getPlanDisplayCode(pl)}`, `
+        <div style="font-size:13px;color:#475569;margin-bottom:14px;background:#F0FDFA;border:1px solid #CCFBF1;padding:12px;border-radius:8px;">
+          <b style="color:#0F766E;">Automated Recurring Batch Scheduler</b>
+          <div style="margin-top:3px;">Patient: <b>${esc(pt.name || 'Patient')}</b> (${getPatientDisplayCode(pt)})</div>
+          <div>Care Protocol: <b>${esc(pl.diagnosis || 'Rehab Protocol')}</b> • Setting: <b>${esc(cSetting)}</b></div>
+          <div style="margin-top:4px;color:#0F766E;font-weight:600;">Plan Total: ${tot} sessions | Done: ${done} | Already Booked: ${existingBooked} | <b>To Schedule: ${remaining} session(s)</b></div>
+        </div>
+        ${input('Start Date *', 'start_date', 'date', C.today())}
+        ${input('Preferred Time *', 'time', 'time', '10:00')}
+        ${select('Days per Week', 'sessions_per_week', [
+          ['3', '3 days/week (e.g. Mon, Wed, Fri)'],
+          ['2', '2 days/week (e.g. Tue, Thu)'],
+          ['5', '5 days/week (Daily Mon-Fri)'],
+          ['6', '6 days/week (Mon-Sat)']
+        ], String(plData.sessions_per_week || 3))}
+        ${select('Assigned Therapist', 'therapist', thOptions, thOptions[0]?.[0] || '')}
+        ${input('Room / Location', 'room', 'text', defRoom)}
+        ${input('Session Duration (mins)', 'duration', 'number', plData.session_duration || 45)}
+      `, 'schedulePlanSessions', { plan: pl.id });
     }
     else if (a === 'plan-therapy-toggle') {
       if (!planDraft) planDraft = {};

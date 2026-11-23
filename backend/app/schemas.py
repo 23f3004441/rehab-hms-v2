@@ -374,6 +374,16 @@ class PlanInput(PatientRef):
 
     _blank_dates = field_validator('review', 'target_date', 'start_date', mode='before')(blank_to_none) 
 
+class SchedulePlanSessionsInput(BaseModel):
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    plan: str = Field(min_length=1, max_length=100)
+    start_date: str | None = None
+    time: str = Field(default='10:00', max_length=10)
+    therapist: str | None = None
+    room: str | None = None
+    duration: int = Field(default=45, ge=15, le=180)
+    sessions_per_week: int = Field(default=3, ge=1, le=7) 
+
 class AdmitInput(PatientRef):
     model_config = ConfigDict(extra='ignore')
     bed: Short
@@ -1357,6 +1367,7 @@ SCHEMAS = dict(
     patientUpdate=PatientUpdateInput,
     assessment=AssessmentInput,
     plan=PlanInput,
+    schedulePlanSessions=SchedulePlanSessionsInput,
     admit=AdmitInput,
     book=BookInput,
     status=StatusInput,
