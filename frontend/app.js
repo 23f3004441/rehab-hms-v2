@@ -6953,7 +6953,7 @@ function viewPatientProfile() {
   const canViewMedical = user.role === 'admin' || user.role === 'clinical_lead';
 
   const journey = getPatientJourney(p);
-  const tab = profileSubTab || 'Patient Journey';
+  const tab = profileSubTab || 'Overview';
 
   return `
     <div class="breadcrumb-nav" style="margin-bottom:14px;font-size:12.5px;">
@@ -7014,21 +7014,17 @@ function viewPatientProfile() {
       </div>
     </div>
 
-    <!-- 2. PATIENT JOURNEY STEPPER HEADER -->
-    ${renderPatientJourneyStepper(journey, p)}
-
-    <!-- 3. TEN TABS NAVIGATION -->
+    <!-- 2. SUB-TABS NAVIGATION -->
     <div class="profile-tabs-bar" style="display:flex;gap:4px;border-bottom:1px solid #e2e8f0;margin-bottom:20px;overflow-x:auto;">
-      ${['Patient Journey', 'Overview', 'Demographics', 'Contacts', 'Documents', 'Medical History', 'Episodes', 'Billing', 'Diagnostics'].map(tName => `
+      ${['Overview', 'Demographics', 'Contacts', 'Documents', 'Medical History', 'Episodes', 'Billing', 'Diagnostics'].map(tName => `
         <button type="button" class="profile-tab-btn ${tab.toLowerCase() === tName.toLowerCase() ? 'active' : ''}" data-action="set-profile-sub-tab" data-value="${tName}">
           ${tName}
         </button>
       `).join('')}
     </div>
 
-    <!-- 4. TAB CONTENT DISPATCH -->
+    <!-- 3. TAB CONTENT DISPATCH -->
     <div class="profile-tab-content">
-      ${tab.toLowerCase() === 'patient journey' ? renderProfileJourneyTab(p, pData, journey) : ''}
       ${tab.toLowerCase() === 'overview' ? renderProfileOverviewTab(p, pData, activePlan, diagnosis, sessionsDone, totalSessions, sessionPct, nextAppt, charges, payments, balance, docs, fin) : ''}
       ${tab.toLowerCase() === 'demographics' ? renderProfileDemographicsTab(p, pData) : ''}
       ${tab.toLowerCase() === 'contacts' ? renderProfileContactsTab(p, pData) : ''}
@@ -14053,7 +14049,7 @@ document.addEventListener('click', async e => {
     else if (a === 'journey-step') {
       const ptId = b.dataset.patient || selected;
       selected = ptId;
-      profileSubTab = 'Patient Journey';
+      profileSubTab = 'Overview';
       page = 'Profile & Contacts';
       syncNavGroupForPage('Patient Registration');
       render();
