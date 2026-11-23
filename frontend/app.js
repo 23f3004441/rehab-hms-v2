@@ -7010,10 +7010,8 @@ function viewPatientProfile() {
           <button type="button" class="light" data-action="open-edit-demographics" data-value="${esc(p.id)}" style="font-size:12.5px;padding:8px 14px;border-radius:6px;">
             ✏️ Edit
           </button>
-          ${canSendWA() ? `<button type="button" class="light wa-action-btn" data-action="wa-open" data-value="${esc(p.id)}" style="font-size:12.5px;padding:8px 14px;border-radius:6px;">${WA_ICON} WhatsApp</button>` : ''}
         </div>
       </div>
-      ${canSendWA() ? waStatusLine(p) : ''}
     </div>
 
     <!-- 2. PATIENT JOURNEY STEPPER HEADER -->
@@ -7333,64 +7331,91 @@ function renderProfileDemographicsTab(p, pData) {
   `;
 }
 
-// Sub-tab 3: Contacts
+// Sub-tab 3: Contacts (Lightweight, High-Yield Contact Info Only)
 function renderProfileContactsTab(p, pData) {
+  const relPhone = pData.emergency_phone || pData.caregiver_phone || '';
   return `
-    <div class="card" style="padding:22px;max-width:800px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">
-        <h3 style="margin:0;">Contact Details & Addresses</h3>
-        <span class="badge blue">Front Desk Editable</span>
+    <div class="card" style="padding:22px;max-width:760px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.03);">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;border-bottom:1px solid #f1f5f9;padding-bottom:12px;">
+        <div>
+          <h3 style="margin:0;font-size:16px;font-weight:700;color:#0f172a;">Patient Contact Details</h3>
+          <p style="margin:4px 0 0;font-size:12.5px;color:#64748b;">Primary contact and emergency caregiver information.</p>
+        </div>
+        <span class="badge blue" style="font-size:11.5px;font-weight:600;">Editable</span>
       </div>
 
       <form id="profile-contacts-form">
         <input type="hidden" name="patient" value="${esc(p.id)}">
-        <div class="form-row-2">
-          <div class="input-field-group">
-            <label>Primary Mobile Number <span class="req">*</span></label>
-            <input name="phone" value="${esc(p.phone)}" maxlength="10" required>
-          </div>
-          <div class="input-field-group">
-            <label>Preferred Contact Channel</label>
-            <select name="contact_method">
-              <option value="WhatsApp" ${pData.contact_method === 'WhatsApp' ? 'selected' : ''}>WhatsApp</option>
-              <option value="Phone Call" ${pData.contact_method === 'Phone Call' ? 'selected' : ''}>Phone Call</option>
-              <option value="SMS" ${pData.contact_method === 'SMS' ? 'selected' : ''}>SMS</option>
-            </select>
-          </div>
-        </div>
 
-        <div class="form-row-2" style="margin-top:14px;">
-          <div class="input-field-group">
-            <label>Residential Address</label>
-            <input name="address" value="${esc(pData.address || p.address || '')}" placeholder="House/Flat No., Street, Area">
-          </div>
-          <div class="input-field-group">
-            <label>City</label>
-            <input name="city" value="${esc(pData.city || p.city || 'Hyderabad')}">
-          </div>
-        </div>
-
-        <div style="margin-top:18px;padding-top:14px;border-top:1px solid #f1f5f9;">
-          <h4 style="margin:0 0 10px;">Emergency Contact</h4>
+        <!-- 1. Primary Patient Contact -->
+        <div style="margin-bottom:18px;">
+          <h4 style="margin:0 0 10px;font-size:13.5px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:6px;">
+            <span>📞</span> Primary Phone & Address
+          </h4>
           <div class="form-row-2">
             <div class="input-field-group">
-              <label>Contact Name & Relation</label>
-              <input name="emergency_contact" value="${esc(pData.emergency_contact || p.guardian || '')}" placeholder="Contact person name and relationship">
+              <label style="font-size:12.5px;font-weight:600;color:#334155;">Primary Mobile Number <span class="req">*</span></label>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input name="phone" value="${esc(p.phone)}" maxlength="10" placeholder="10-digit mobile number" style="font-size:13.5px;font-weight:600;" required>
+                ${p.phone ? `
+                  <a href="tel:${esc(p.phone)}" class="light small" style="padding:8px 12px;border-radius:6px;text-decoration:none;font-weight:600;display:inline-flex;align-items:center;gap:4px;" title="Call Patient">
+                    📞 Call
+                  </a>
+                ` : ''}
+              </div>
             </div>
             <div class="input-field-group">
-              <label>Emergency Phone (10 digits)</label>
-              <input name="emergency_phone" type="tel" maxlength="10" value="${esc(pData.emergency_phone || p.caregiver_phone || '')}" placeholder="10-digit mobile number" oninput="this.value=this.value.replace(/\D/g,'').slice(0,10)">
+              <label style="font-size:12.5px;font-weight:600;color:#334155;">Preferred Channel</label>
+              <select name="contact_method">
+                <option value="Phone Call" ${pData.contact_method === 'Phone Call' ? 'selected' : ''}>Phone Call</option>
+                <option value="WhatsApp" ${pData.contact_method === 'WhatsApp' ? 'selected' : ''}>WhatsApp</option>
+                <option value="SMS" ${pData.contact_method === 'SMS' ? 'selected' : ''}>SMS</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row-2" style="margin-top:12px;">
+            <div class="input-field-group">
+              <label style="font-size:12.5px;font-weight:600;color:#334155;">Residential Address</label>
+              <input name="address" value="${esc(pData.address || p.address || '')}" placeholder="Street address / locality">
+            </div>
+            <div class="input-field-group">
+              <label style="font-size:12.5px;font-weight:600;color:#334155;">City</label>
+              <input name="city" value="${esc(pData.city || p.city || 'Hyderabad')}" placeholder="City name">
             </div>
           </div>
         </div>
 
-        <div style="display:flex;gap:12px;margin-top:20px;">
-          <button type="submit" class="primary" style="padding:9px 22px;">Save Contacts</button>
-          <button type="button" class="light" data-action="set-profile-sub-tab" data-value="Overview">Cancel</button>
+        <!-- 2. Emergency Contact / Caregiver -->
+        <div style="margin-top:18px;padding-top:16px;border-top:1px solid #f1f5f9;margin-bottom:18px;">
+          <h4 style="margin:0 0 10px;font-size:13.5px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:6px;">
+            <span>🚨</span> Emergency Contact / Next of Kin
+          </h4>
+          <div class="form-row-2">
+            <div class="input-field-group">
+              <label style="font-size:12.5px;font-weight:600;color:#334155;">Contact Name & Relation</label>
+              <input name="emergency_contact" value="${esc(pData.emergency_contact || p.guardian || '')}" placeholder="e.g. Ramesh Verma (Spouse)">
+            </div>
+            <div class="input-field-group">
+              <label style="font-size:12.5px;font-weight:600;color:#334155;">Emergency Phone Number</label>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input name="emergency_phone" type="tel" maxlength="10" value="${esc(relPhone)}" placeholder="10-digit mobile number" style="font-size:13.5px;" oninput="this.value=this.value.replace(/\\D/g,'').slice(0,10)">
+                ${relPhone ? `
+                  <a href="tel:${esc(relPhone)}" class="light small" style="padding:8px 12px;border-radius:6px;text-decoration:none;font-weight:600;display:inline-flex;align-items:center;gap:4px;" title="Call Emergency Contact">
+                    📞 Call
+                  </a>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:10px;margin-top:20px;padding-top:14px;border-top:1px solid #f1f5f9;">
+          <button type="submit" class="primary" style="padding:9px 22px;font-weight:600;border-radius:6px;">Save Contacts</button>
+          <button type="button" class="light" data-action="set-profile-sub-tab" data-value="Overview" style="border-radius:6px;">Cancel</button>
         </div>
       </form>
     </div>
-    ${canSendWA() ? renderCommunicationPreferences(p) : ''}
   `;
 }
 
