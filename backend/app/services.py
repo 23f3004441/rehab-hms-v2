@@ -2798,6 +2798,32 @@ def serialize(obj):
             continue
         value = getattr(obj, key)
         result[key] = value.isoformat() if isinstance(value, datetime) else value
+
+    # Standardize entity display IDs and aliases across all tables
+    tbl_name = getattr(obj, '__tablename__', '')
+    obj_id = str(getattr(obj, 'id', '') or '')
+    short_hex = obj_id[:4].upper() if len(obj_id) >= 4 else '0001'
+    if tbl_name == 'care_plans':
+        p_code = getattr(obj, 'plan_code', None) or raw_data.get('care_plan_id') or raw_data.get('plan_id') or f"CP-{short_hex}"
+        result['plan_code'] = p_code
+        result['plan_id'] = p_code
+    elif tbl_name == 'patients':
+        pt_code = getattr(obj, 'patient_code', None) or raw_data.get('patient_id') or f"PT-{short_hex}"
+        result['patient_code'] = pt_code
+        result['patient_id'] = pt_code
+    elif tbl_name == 'assessments':
+        ast_code = getattr(obj, 'assessment_code', None) or raw_data.get('assessment_id') or f"AST-{short_hex}"
+        result['assessment_code'] = ast_code
+        result['assessment_id'] = ast_code
+    elif tbl_name == 'invoices':
+        inv_code = getattr(obj, 'invoice_code', None) or raw_data.get('invoice_id') or f"INV-{short_hex}"
+        result['invoice_code'] = inv_code
+        result['invoice_id'] = inv_code
+    elif tbl_name == 'clinical_discharges':
+        ds_code = getattr(obj, 'discharge_code', None) or raw_data.get('discharge_id') or f"DC-{short_hex}"
+        result['discharge_code'] = ds_code
+        result['discharge_id'] = ds_code
+
     return result
 
 def state(db, actor: User, active_only: bool = False, recent_days: int | None = None):

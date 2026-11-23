@@ -1054,6 +1054,76 @@ function staffMember(id) {
 window.staffMember = staffMember;
 const active = id => (s?.admissions || []).find(a => a.patient === id && a.status === 'Active');
 
+function getPlanDisplayCode(pl) {
+  if (!pl) return 'CP-0000';
+  if (typeof pl === 'string') {
+    if (pl.startsWith('CP-') || pl.startsWith('PLAN-')) return pl;
+    const found = (s?.plans || []).find(p => p.id === pl);
+    if (found) return getPlanDisplayCode(found);
+    return pl.length > 8 ? 'CP-' + pl.slice(0, 4).toUpperCase() : pl;
+  }
+  if (pl.plan_code) return pl.plan_code;
+  if (pl.data?.plan_code) return pl.data.plan_code;
+  if (pl.data?.care_plan_id) return pl.data.care_plan_id;
+  if (pl.data?.plan_id) return pl.data.plan_id;
+  if (pl.plan_id) return pl.plan_id;
+  return pl.id && pl.id.length > 8 ? 'CP-' + pl.id.slice(0, 4).toUpperCase() : (pl.id || 'CP-0001');
+}
+window.getPlanDisplayCode = getPlanDisplayCode;
+
+function getPatientDisplayCode(pt) {
+  if (!pt) return 'PT-REC';
+  if (typeof pt === 'string') {
+    if (pt.startsWith('PT-')) return pt;
+    const found = (s?.patients || []).find(p => p.id === pt);
+    if (found) return getPatientDisplayCode(found);
+    return pt.length > 8 ? 'PT-' + pt.slice(0, 4).toUpperCase() : pt;
+  }
+  if (pt.patient_code) return pt.patient_code;
+  if (pt.patient_id) return pt.patient_id;
+  if (pt.data?.patient_id) return pt.data.patient_id;
+  if (pt.data?.patient_code) return pt.data.patient_code;
+  if (pt.display_id) return pt.display_id;
+  return pt.id && pt.id.length > 8 ? 'PT-' + pt.id.slice(0, 4).toUpperCase() : (pt.id || 'PT-0001');
+}
+window.getPatientDisplayCode = getPatientDisplayCode;
+
+function getInvoiceDisplayCode(inv) {
+  if (!inv) return 'INV-0001';
+  if (typeof inv === 'string') {
+    if (inv.startsWith('INV-')) return inv;
+    const found = (s?.invoices || []).find(i => i.id === inv);
+    if (found) return getInvoiceDisplayCode(found);
+    return inv.length > 8 ? 'INV-' + inv.slice(0, 4).toUpperCase() : inv;
+  }
+  return inv.invoice_code || inv.data?.invoice_id || inv.data?.invoice_code || inv.invoice_number || (inv.id && inv.id.length > 8 ? 'INV-' + inv.id.slice(0, 4).toUpperCase() : (inv.id || 'INV-0001'));
+}
+window.getInvoiceDisplayCode = getInvoiceDisplayCode;
+
+function getPaymentDisplayCode(py) {
+  if (!py) return 'REC-0001';
+  if (typeof py === 'string') {
+    if (py.startsWith('REC-') || py.startsWith('TXN-')) return py;
+    const found = (s?.payments || []).find(p => p.id === py);
+    if (found) return getPaymentDisplayCode(found);
+    return py.length > 8 ? 'REC-' + py.slice(0, 4).toUpperCase() : py;
+  }
+  return py.receipt_no || py.data?.receipt_no || py.receipt_id || (py.id && py.id.length > 8 ? 'REC-' + py.id.slice(0, 4).toUpperCase() : (py.id || 'REC-0001'));
+}
+window.getPaymentDisplayCode = getPaymentDisplayCode;
+
+function getAssessmentDisplayCode(ast) {
+  if (!ast) return 'AST-0001';
+  if (typeof ast === 'string') {
+    if (ast.startsWith('AST-') || ast.startsWith('AS-')) return ast;
+    const found = (s?.assessments || []).find(a => a.id === ast);
+    if (found) return getAssessmentDisplayCode(found);
+    return ast.length > 8 ? 'AST-' + ast.slice(0, 4).toUpperCase() : ast;
+  }
+  return ast.assessment_code || ast.data?.assessment_id || ast.data?.assessment_code || ast.assessment_id || (ast.id && ast.id.length > 8 ? 'AST-' + ast.id.slice(0, 4).toUpperCase() : (ast.id || 'AST-0001'));
+}
+window.getAssessmentDisplayCode = getAssessmentDisplayCode;
+
 function btn(label, action, value = '', cls = '') {
   const rights = {
     'sign-note': ['clinical_lead', 'therapist'],
@@ -2032,7 +2102,7 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
               ${list.length > 0 ? list.map(a => {
                 const pt = patient(a.patient);
                 const ptName = pt ? pt.name : 'Patient';
-                const ptId = pt ? (pt.patient_id || pt.display_id || pt.id) : (a.patient || 'PT-REC');
+                const ptId = getPatientDisplayCode(pt || a.patient);
                 const thName = (typeof staffName === 'function' ? staffName(a.therapist) : '') || a.therapist || 'Assigned Therapist';
                 const statusCls = (a.status || 'scheduled').toLowerCase().replace(/\s+/g, '-');
                 return `
@@ -2139,8 +2209,8 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
               ${list.length > 0 ? list.map(p => {
                 const pt = patient(p.patient);
                 const ptName = pt ? pt.name : 'Patient';
-                const ptId = pt ? (pt.patient_id || pt.display_id || pt.id) : (p.patient || 'PT-REC');
-                const planId = p.plan_id || p.id || 'PLAN';
+                const ptId = getPatientDisplayCode(pt || p.patient);
+                const planId = getPlanDisplayCode(p);
                 const revDate = p.review || (p.data && p.data.review) || p.target_date || (p.data && p.data.target_date) || todayStr;
                 const isOverdue = revDate <= todayStr;
                 const setting = p.care_setting || p.setting || (pt?.care_setting) || 'OPD';
@@ -2424,11 +2494,11 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
                 ${filteredPaymentsList.length > 0 ? filteredPaymentsList.map(p => {
                   const pt = patient(p.patient);
                   const ptName = pt ? pt.name : 'Patient';
-                  const ptId = pt ? (pt.patient_id || pt.display_id || pt.id) : (p.patient || 'PT-REC');
+                  const ptId = getPatientDisplayCode(pt || p.patient);
                   const mode = p.method || p.mode || 'Cash';
                   return `
                     <tr>
-                      <td><strong style="color:var(--primary);font-size:12.5px;">${esc(p.id || 'TXN-' + Math.floor(1000 + Math.random()*9000))}</strong></td>
+                      <td><strong style="color:var(--primary);font-size:12.5px;">${esc(getPaymentDisplayCode(p))}</strong></td>
                       <td>
                         <strong style="color:var(--text-primary);">${esc(p.time || '11:00 AM')}</strong>
                         <div style="font-size:11px;color:var(--text-secondary);">${esc(p.date || todayStr)}</div>
@@ -2467,10 +2537,10 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
                 ${pendingInvoices.length > 0 ? pendingInvoices.map(inv => {
                   const pt = patient(inv.patient);
                   const ptName = pt ? pt.name : 'Patient';
-                  const ptId = pt ? (pt.patient_id || pt.display_id || pt.id) : (inv.patient || 'PT-REC');
+                  const ptId = getPatientDisplayCode(pt || inv.patient);
                   return `
                     <tr>
-                      <td><strong style="color:var(--primary);">${esc(inv.invoice_number || inv.id || 'INV')}</strong></td>
+                      <td><strong style="color:var(--primary);">${esc(getInvoiceDisplayCode(inv))}</strong></td>
                       <td>${esc(inv.date || todayStr)}</td>
                       <td>
                         <strong style="color:var(--text-primary);display:block;font-size:13.5px;">${esc(ptName)}</strong>
@@ -2582,7 +2652,7 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
               ${list.length > 0 ? list.map(a => {
                 const pt = patient(a.patient);
                 const ptName = pt ? pt.name : 'Patient';
-                const ptId = pt ? (pt.patient_id || pt.display_id || pt.id) : (a.patient || 'PT-REC');
+                const ptId = getPatientDisplayCode(pt || a.patient);
                 const thName = (typeof staffName === 'function' ? staffName(a.therapist) : '') || a.therapist || 'Assigned Therapist';
                 const statusCls = (a.status || 'scheduled').toLowerCase().replace(/\s+/g, '-');
                 const dayLabel = dateToDay[a.date] || 'Scheduled';
@@ -2681,8 +2751,8 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
               ${list.length > 0 ? list.map(p => {
                 const pt = patient(p.patient);
                 const ptName = pt ? pt.name : 'Patient';
-                const ptId = pt ? (pt.patient_id || pt.display_id || pt.id) : (p.patient || 'PT-REC');
-                const planId = p.plan_id || p.id || 'PLAN';
+                const ptId = getPatientDisplayCode(pt || p.patient);
+                const planId = getPlanDisplayCode(p);
                 const revDate = p.review || (p.data && p.data.review) || p.target_date || (p.data && p.data.target_date) || todayStr;
                 const isOverdue = revDate <= todayStr && p.status === 'Active';
                 const isAchieved = p.status === 'Completed' || (p.data && p.data.outcome_status === 'Achieved');
@@ -2793,7 +2863,7 @@ function renderDashboardCardDetail(cardKey, data, isModal = false) {
                   <tr>
                     <td>
                       <strong style="color:var(--text-primary);display:block;font-size:13.5px;">${esc(pt.name)}</strong>
-                      <span style="font-size:11px;color:var(--text-secondary);">${esc(pt.patient_id || pt.display_id || pt.id)}</span>
+                      <span style="font-size:11px;color:var(--text-secondary);">${esc(getPatientDisplayCode(pt))}</span>
                     </td>
                     <td><span class="badge-setting ${setting.toLowerCase()}">${esc(setting)}</span></td>
                     <td><strong style="color:var(--text-primary);">${esc(bed)}</strong></td>
@@ -3141,7 +3211,7 @@ function renderDashboard() {
               ${queueList.length > 0 ? queueList.map(a => {
                 const pt = patient(a.patient);
                 const ptName = pt ? pt.name : 'Patient';
-                const ptId = (pt?.patient_id || (a.patient && a.patient.length > 8 ? a.patient.slice(0, 8).toUpperCase() : (a.patient || 'PT-REC')));
+                const ptId = getPatientDisplayCode(pt || a.patient);
                 const initials = ptName.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase();
                 const sessionType = a.treatment || a.service || 'Physiotherapy Session';
                 const setting = a.care_setting || (a.room === 'Bedside' ? 'IPD' : (a.room === 'Home visit' ? 'Home' : 'OPD'));
@@ -9485,12 +9555,7 @@ function getAstDisplayCode(ast) {
   return 'AS-' + (ast.id || '').slice(0, 4).toUpperCase();
 }
 
-function getPlanDisplayCode(pl) {
-  if (!pl) return 'CP-0000';
-  if (pl.plan_code) return pl.plan_code;
-  if (pl.data && pl.data.plan_code) return pl.data.plan_code;
-  return 'CP-' + (pl.id || '').slice(0, 4).toUpperCase();
-}
+// Uses the global getPlanDisplayCode and getAstDisplayCode defined in common utilities
 
 // ----------------------------------------------------------------------------
 // 1. ASSESSMENT QUEUE (View: Assessment Queue)
