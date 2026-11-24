@@ -872,7 +872,7 @@ function loginScreen(message = '') {
   $('#dialog').innerHTML = '';
   $('#print').innerHTML = '';
 
-  const cleanMsg = (message && !message.includes('is not defined') && message !== 'Please sign in.') ? message : '';
+  const cleanMsg = (message && !message.includes('is not defined') && !message.includes('Cannot read') && !message.includes('reading') && !message.includes('TypeError') && message !== 'Please sign in.' && !message.includes('401')) ? message : '';
 
   $('#app').innerHTML = `
     <div class="login-split-page">
@@ -961,7 +961,17 @@ async function boot() {
     } catch (_) {}
     await refresh();
   } catch (err) {
-    loginScreen(err.message === 'Please sign in.' ? '' : err.message);
+    if (err.message && (err.message.includes('401') || err.message.includes('sign in') || err.message === 'Please sign in.')) {
+      loginScreen();
+    } else {
+      console.error('Boot error:', err);
+      if (user) {
+        page = getLandingPageForRole(user?.role || 'admin');
+        try { sessionStorage.removeItem('hospai_page'); } catch (_) {}
+        try { await refresh(); return; } catch (_) {}
+      }
+      loginScreen();
+    }
   }
 }
 
@@ -10861,8 +10871,8 @@ function viewNewCarePlan() {
 
   const pData = p.data || {};
   const astData = activeAst.data || {};
-  const diagnosis = activeAst.diagnosis || astData.diagnosis || astData.provisional_diagnosis || ptData.concern || 'Clinical Rehabilitation Protocol';
-  const careSetting = activeAst.care_setting || astData.recommended_care_setting || ptData.care_setting || 'OPD';
+  const diagnosis = activeAst.diagnosis || astData.diagnosis || astData.provisional_diagnosis || pData.concern || 'Clinical Rehabilitation Protocol';
+  const careSetting = activeAst.care_setting || astData.recommended_care_setting || pData.care_setting || 'OPD';
 
   // Smart anatomical goals derived from patient diagnosis
   const diagLower = diagnosis.toLowerCase();
@@ -11168,10 +11178,19 @@ function viewClinicalAssessment() {
     `;
   }
 
-  // Active patient selection (only when explicitly selected or passed)
+  // Active patient selection (safely fallback to selected patient or first registered patient)
   let pt = null;
   if (astSelectedPatient) {
     pt = patient(astSelectedPatient) || allPatients.find(p => p.id === astSelectedPatient) || null;
+  }
+  if (!pt && selected) {
+    pt = patient(selected) || allPatients.find(p => p.id === selected) || null;
+  }
+  if (!pt && allPatients.length > 0) {
+    pt = allPatients[0];
+  }
+  if (pt && !astSelectedPatient) {
+    astSelectedPatient = pt.id;
   }
   const ptData = pt ? (pt.data || {}) : {};
   const ptCode = pt ? (ptData.patient_id || ('PT-' + (pt.id || '').slice(0, 5).toUpperCase())) : '';
@@ -11375,7 +11394,7 @@ function viewClinicalAssessment() {
             <div style="position:relative;display:flex;align-items:center;">
               <select id="ast-patient-picker" data-action="ast-switch-patient" style="width:100%;height:44px;padding:0 36px 0 14px;border-radius:10px;border:1px solid #E2E8E7;background:#FFFFFF;font-size:13.5px;font-weight:600;color:#111B2E;appearance:none;cursor:pointer;">
                 ${allPatients.map(p => {
-                  return `<option value="${p.id}" ${p.id === pt.id ? 'selected' : ''}>${esc(p.name)}</option>`;
+                  return `<option value="${p.id}" ${pt && p.id === pt.id ? 'selected' : ''}>${esc(p.name)}</option>`;
                 }).join('')}
               </select>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#758395" stroke-width="2.5" style="position:absolute;right:14px;pointer-events:none;"><polyline points="6 9 12 15 18 9"/></svg>
@@ -16511,7 +16530,8 @@ document.addEventListener('submit', async e => {
       await refresh();
     } catch (err) {
       if (errBox) errBox.style.display = 'flex';
-      if (errText) errText.textContent = err.message || 'Invalid username or password.';
+      const isAuthErr = err.message && (err.message.includes('Invalid') || err.message.includes('password') || err.message.includes('credentials') || err.message.includes('401') || err.message.includes('not found'));
+      if (errText) errText.textContent = isAuthErr ? 'Invalid username or password.' : (err.message?.includes('reading') || err.message?.includes('Cannot read') ? 'Sign in failed. Please try again.' : (err.message || 'Invalid username or password.'));
     } finally {
       if (button) {
         button.disabled = false;
