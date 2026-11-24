@@ -5586,6 +5586,7 @@ window.sendJourneySummaryWhatsApp = sendJourneySummaryWhatsApp;
 
 function viewRegistrationSuccess(p, title = 'Patient Journey') {
   const pData = p.data || {};
+  const patientName = p?.name || pData?.name || pData?.full_name || 'Patient';
   const journey = getPatientJourney(p);
   const patientCode = pData.patient_id || p.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase());
   const staffList = s?.staff || s?.users || [];
@@ -5640,7 +5641,7 @@ function viewRegistrationSuccess(p, title = 'Patient Journey') {
             ✓
           </div>
           <div>
-            <h2 style="margin:0 0 4px;font-size:18px;color:#065f46;">Patient Journey — ${esc(p.name)}</h2>
+            <h2 style="margin:0 0 4px;font-size:18px;color:#065f46;">Patient Journey — ${esc(patientName)}</h2>
             <span style="font-size:13.5px;color:#047857;">Official Patient Identifier: <strong>${esc(patientCode)}</strong> • Record is now live in Patient Directory & Scheduling.</span>
           </div>
         </div>
@@ -7596,6 +7597,7 @@ window.getPatientJourney = getPatientJourney;
 function renderPatientJourneyStepper(journey, p) {
   if (!journey || !journey.stages || !journey.stages.length) return '';
   const active = journey.activeStage || journey.stages[0];
+  const patientName = p?.name || p?.data?.name || p?.data?.full_name || '';
 
   return `
     <div class="patient-journey-stepper-wrap" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:18px 22px;margin-bottom:18px;box-shadow:0 1px 4px rgba(0,0,0,0.03);">
@@ -7605,7 +7607,7 @@ function renderPatientJourneyStepper(journey, p) {
           <span style="width:30px;height:30px;border-radius:8px;background:#f0fdfa;color:#168F88;display:inline-flex;align-items:center;justify-content:center;font-size:16px;">🗺️</span>
           <div>
             <h3 style="margin:0;font-size:15px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              Patient Care Journey${p?.name ? ` — ${esc(p.name)}` : ''}
+              Patient Care Journey${patientName ? ` — ${esc(patientName)}` : ''}
               <span style="font-size:11px;font-weight:600;background:#f1f5f9;color:#475569;padding:2px 8px;border-radius:12px;">${esc(journey.careSetting)}</span>
               ${journey.hasOpdToIpd && journey.transitionInfo ? `
                 <span style="font-size:11px;font-weight:700;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;padding:2px 8px;border-radius:12px;" title="Registered OPD at ${esc(journey.transitionInfo.regWhen)} → Transitioned to IPD at ${esc(journey.transitionInfo.ipWhen)}">
