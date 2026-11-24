@@ -16214,6 +16214,20 @@ document.addEventListener('click', async e => {
         `, 'followupAction', {}, 'Save Reschedule', 'primary');
       }
     }
+    else if (a === 'book-next-session') {
+      const patientId = b.dataset.patient;
+      const therapistId = b.dataset.therapist;
+      const planId = b.dataset.plan;
+      const d = new Date();
+      d.setDate(d.getDate() + 1);
+      const nextDate = d.toISOString().split('T')[0];
+      openBookDialog(patientId, {
+        date: nextDate,
+        therapist: therapistId,
+        purpose: 'Therapy session',
+        care_plan: planId
+      });
+    }
     else if (a === 'print-receipt') {
       const payObj = (s?.payments || []).find(p => p.id === v);
       if (!payObj) { toast('Payment record not found.', 'error'); return; }
@@ -18626,9 +18640,14 @@ function renderSmartTodaysRoster() {
                     <!-- 9. Actions -->
                     <td style="padding:12px 14px;text-align:right;white-space:nowrap;">
                       ${isDone ? `
-                        <button type="button" class="btn btn-outline" data-action="smart-view-completed" data-appt="${apt.id}" data-patient="${pt.id}" style="font-size:12px;padding:5px 12px;border-radius:6px;background:#fff;border:1px solid #cbd5e1;color:#0f172a;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
-                          👁️ View Session
-                        </button>
+                        <div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">
+                          <button type="button" class="btn btn-outline" data-action="smart-view-completed" data-appt="${apt.id}" data-patient="${pt.id}" style="font-size:12px;padding:5px 12px;border-radius:6px;background:#fff;border:1px solid #cbd5e1;color:#0f172a;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+                            👁️ View Session
+                          </button>
+                          <button type="button" class="btn btn-primary" data-action="book-next-session" data-patient="${pt.id}" data-therapist="${apt.therapist || ''}" data-plan="${apt.plan || apt.care_plan || ''}" style="font-size:12px;padding:5px 12px;border-radius:6px;background:#168F88;border-color:#168F88;color:#fff;font-weight:600;display:inline-flex;align-items:center;gap:4px;box-shadow:0 1px 3px rgba(22,143,136,0.25);" title="Schedule next session for another day">
+                            🗓️ Book Next Session
+                          </button>
+                        </div>
                       ` : (isInSes ? `
                         <button type="button" class="btn btn-primary" data-action="smart-start-session" data-appt="${apt.id}" style="font-size:12px;padding:6px 14px;border-radius:6px;background:#8b5cf6;border-color:#8b5cf6;color:#fff;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
                           Continue Session →
@@ -18638,9 +18657,14 @@ function renderSmartTodaysRoster() {
                           View Details
                         </button>
                       ` : `
-                        <button type="button" class="btn btn-primary" data-action="smart-start-session" data-appt="${apt.id}" style="font-size:12px;padding:6px 14px;border-radius:6px;background:#168F88;border-color:#168F88;color:#fff;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
-                          Start Session →
-                        </button>
+                        <div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">
+                          <button type="button" class="btn btn-outline" data-action="reschedule-appt" data-value="${apt.id}" style="font-size:12px;padding:5px 10px;border-radius:6px;background:#fff;border:1px solid #cbd5e1;color:#475569;font-weight:600;display:inline-flex;align-items:center;gap:4px;" title="Reschedule session date or time">
+                            📅 Reschedule
+                          </button>
+                          <button type="button" class="btn btn-primary" data-action="smart-start-session" data-appt="${apt.id}" style="font-size:12px;padding:6px 14px;border-radius:6px;background:#168F88;border-color:#168F88;color:#fff;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+                            Start Session →
+                          </button>
+                        </div>
                       `))}
                     </td>
 
