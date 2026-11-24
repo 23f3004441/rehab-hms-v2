@@ -1413,6 +1413,10 @@ def apply(db, action: str, x, actor: User):
         # Optional initial-assessment booking at registration.
         if (data.get('book_assessment') or data.get('assessment_date')) and not is_enq:
             asmt_therapist = data.get('assessment_therapist') or assigned_th or (actor.id if actor.role == 'therapist' else '')
+            if not asmt_therapist:
+                first_th = db.scalar(select(User.id).where(User.role.in_(['therapist', 'clinical_lead']), User.active == True).limit(1))
+                if first_th:
+                    asmt_therapist = first_th
             asmt_date = data.get('assessment_date') or today()
             asmt_time = str(data.get('assessment_time') or '10:00').strip()
             if not _re_time.fullmatch(asmt_time):
@@ -1843,18 +1847,25 @@ def apply(db, action: str, x, actor: User):
             therapist_id = actor.id if actor.role == 'therapist' else (db.scalar(select(User.id).where(User.role == 'therapist', User.active == True).limit(1)) or actor.id)
             while sessions_scheduled < tot_sess:
                 if cur_date.weekday() != 6:  # Skip Sunday
-                    room_name = 'Bedside' if c_setting == 'IPD' else ('Home visit' if c_setting == 'Home' else 'Therapy 1')
-                    new_appt = Appointment(
-                        patient=pid,
-                        plan=entity.id,
-                        therapist=therapist_id,
-                        date=cur_date.isoformat(),
-                        time="10:00",
-                        duration=data.get('session_duration', 45),
-                        room=room_name,
-                        status='Scheduled'
-                    )
-                    db.add(new_appt)
+                    existing_sess = db.scalar(select(Appointment.id).where(
+                        Appointment.patient == pid,
+                        Appointment.date == cur_date.isoformat(),
+                        Appointment.status.not_in(['Cancelled', 'No-show'])
+                    ))
+                    if not existing_sess:
+                        room_name = 'Bedside' if c_setting == 'IPD' else ('Home visit' if c_setting == 'Home' else 'Therapy 1')
+                        new_appt = Appointment(
+                            patient=pid,
+                            plan=entity.id,
+                            therapist=therapist_id,
+                            date=cur_date.isoformat(),
+                            time="10:00",
+                            duration=data.get('session_duration', 45),
+                            room=room_name,
+                            purpose='Therapy session',
+                            status='Scheduled'
+                        )
+                        db.add(new_appt)
                     sessions_scheduled += 1
                     cur_date += timedelta(days=(7 // per_week) if per_week > 0 else 2)
                 else:
