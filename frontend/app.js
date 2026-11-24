@@ -23882,6 +23882,8 @@ function renderRoomChips(statusObj, selectedRoomId) {
   return statusObj.rooms.map(rm => {
     const isSelected = rm.id === selectedRoomId;
     const isFullyOccupied = rm.occupied;
+    const isClinicRoom = !['Bedside', 'Home visit'].includes(rm.id);
+
     if (isFullyOccupied) {
       return `
         <div class="booking-room-chip occupied" data-room="${esc(rm.id)}" style="padding:8px 10px;background:#fef2f2;border:1.5px solid #fca5a5;border-radius:8px;opacity:0.9;" title="Full: ${esc(rm.details)}">
@@ -23895,6 +23897,16 @@ function renderRoomChips(statusObj, selectedRoomId) {
           <div style="font-size:10.5px;color:#7f1d1d;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
             ${esc(rm.details)}
           </div>
+          ${isClinicRoom ? `
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;padding-top:6px;border-top:1px dashed #fca5a5;font-size:11px;" onclick="event.stopPropagation();">
+              <span style="color:#7f1d1d;font-weight:600;">Total Beds:</span>
+              <div style="display:inline-flex;align-items:center;gap:3px;">
+                <button type="button" data-action="quick-change-room-beds" data-room="${esc(rm.id)}" data-delta="-1" style="width:20px;height:20px;border-radius:4px;border:1px solid #cbd5e1;background:#fff;font-size:12px;font-weight:bold;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#334155;line-height:1;" title="Decrease beds in ${esc(rm.id)}">−</button>
+                <span style="font-weight:700;font-size:11.5px;min-width:18px;text-align:center;color:#0f172a;">${rm.capacity}</span>
+                <button type="button" data-action="quick-change-room-beds" data-room="${esc(rm.id)}" data-delta="1" style="width:20px;height:20px;border-radius:4px;border:1px solid #cbd5e1;background:#fff;font-size:12px;font-weight:bold;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#334155;line-height:1;" title="Increase beds in ${esc(rm.id)}">+</button>
+              </div>
+            </div>
+          ` : ''}
         </div>
       `;
     }
@@ -23910,6 +23922,16 @@ function renderRoomChips(statusObj, selectedRoomId) {
         <div style="font-size:10.5px;color:${isSelected ? '#0f766e' : '#64748b'};margin-top:4px;font-weight:${isSelected ? '600' : '400'};">
           ${isSelected ? '✓ Selected' : 'Click to select room'}
         </div>
+        ${isClinicRoom ? `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;padding-top:6px;border-top:1px dashed #cbd5e1;font-size:11px;" onclick="event.stopPropagation();">
+            <span style="color:#64748b;font-weight:600;">Total Beds:</span>
+            <div style="display:inline-flex;align-items:center;gap:3px;">
+              <button type="button" data-action="quick-change-room-beds" data-room="${esc(rm.id)}" data-delta="-1" style="width:20px;height:20px;border-radius:4px;border:1px solid #cbd5e1;background:#fff;font-size:12px;font-weight:bold;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#334155;line-height:1;" title="Decrease beds in ${esc(rm.id)}">−</button>
+              <span style="font-weight:700;font-size:11.5px;min-width:18px;text-align:center;color:#0f172a;">${rm.capacity}</span>
+              <button type="button" data-action="quick-change-room-beds" data-room="${esc(rm.id)}" data-delta="1" style="width:20px;height:20px;border-radius:4px;border:1px solid #cbd5e1;background:#fff;font-size:12px;font-weight:bold;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#334155;line-height:1;" title="Increase beds in ${esc(rm.id)}">+</button>
+            </div>
+          </div>
+        ` : ''}
       </div>
     `;
   }).join('');
@@ -23969,6 +23991,9 @@ function updateBookingAvailability(targetDate, targetTime) {
       <span style="font-size:11px;background:#ecfdf5;color:#047857;padding:3px 9px;border-radius:12px;font-weight:700;border:1px solid #a7f3d0;">
         Free: ${roomStatus.freeCount}
       </span>
+      <button type="button" class="btn light small" data-action="quick-manage-room-beds" style="font-size:11px;padding:3px 9px;border-radius:12px;border:1px solid #168F88;background:#f0fdfa;cursor:pointer;font-weight:700;color:#0f766e;display:inline-flex;align-items:center;gap:4px;" title="Change the number of beds for each room">
+        ⚙️ Change Beds
+      </button>
     `;
   }
 
@@ -24221,6 +24246,9 @@ function openBookDialog(explicitPatientId, bd) {
             <span style="font-size:11px;background:#ecfdf5;color:#047857;padding:3px 9px;border-radius:12px;font-weight:700;border:1px solid #a7f3d0;">
               Free: ${roomStatus.freeCount}
             </span>
+            <button type="button" class="btn light small" data-action="quick-manage-room-beds" style="font-size:11px;padding:3px 9px;border-radius:12px;border:1px solid #168F88;background:#f0fdfa;cursor:pointer;font-weight:700;color:#0f766e;display:inline-flex;align-items:center;gap:4px;" title="Change the number of beds for each room">
+              ⚙️ Change Beds
+            </button>
           </div>
         </div>
         <div id="book-room-avail-grid" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:8px;">
@@ -24307,6 +24335,43 @@ document.addEventListener('click', e => {
       const min = parseInt(input.min, 10) || 1;
       input.value = Math.max(min, (parseInt(input.value, 10) || 1) - 1);
     }
+  }
+
+  const manageBedsBtn = e.target.closest('[data-action="quick-manage-room-beds"]');
+  if (manageBedsBtn) {
+    e.preventDefault();
+    openManageRoomBedsModal();
+    return;
+  }
+
+  const changeBedBtn = e.target.closest('[data-action="quick-change-room-beds"]');
+  if (changeBedBtn) {
+    e.stopPropagation();
+    e.preventDefault();
+    const room = changeBedBtn.dataset.room;
+    const delta = parseInt(changeBedBtn.dataset.delta, 10);
+    const allBeds = s?.beds || [];
+    const roomBeds = allBeds.filter(b => b.room === room);
+    const curCap = roomBeds.length || 1;
+    const targetCap = Math.max(1, Math.min(50, curCap + delta));
+    if (targetCap === curCap) return;
+
+    changeBedBtn.disabled = true;
+    transact('roomBedConfigure', { room, target_capacity: targetCap })
+      .then(async () => {
+        toast(`${room} bed capacity updated to ${targetCap}!`);
+        await refresh();
+        const curDate = document.getElementById('book-appt-date')?.value;
+        const curTime = document.getElementById('book-appt-time')?.value;
+        updateBookingAvailability(curDate, curTime);
+      })
+      .catch(err => {
+        toast(err?.message || 'Could not update bed count.', 'error');
+      })
+      .finally(() => {
+        changeBedBtn.disabled = false;
+      });
+    return;
   }
 });
 
