@@ -11419,33 +11419,35 @@ function viewClinicalAssessment() {
           </div>
         </div>
 
-        <!-- Optional Collapsible Clinical Details (Progressive Disclosure) -->
-        <details class="more-details" style="margin-bottom:24px;">
-          <summary>
-            <span>📊 Detailed Functional Scales, Joint ROM & Extended History (Optional)</span>
-            <span class="more-details__hint">VAS pain score, ROM & manual muscle testing</span>
-          </summary>
-          <div class="more-details__body">
-            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-top:12px;">
-              <div>
-                <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:4px;">Pain Scale (VAS 0–10)</label>
-                <input type="number" id="ast-vas-score" min="0" max="10" value="${esc(astDraft.vas_score !== undefined && astDraft.vas_score !== null && astDraft.vas_score !== '' ? astDraft.vas_score : '')}" placeholder="—" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
-              </div>
-              <div>
-                <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:4px;">Joint Range of Motion (ROM)</label>
-                <input type="text" id="ast-rom-notes" value="${esc(astDraft.rom_notes || '')}" placeholder="Knee flexion 95°, Shoulder abd 120°" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
-              </div>
-              <div>
-                <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:4px;">Manual Muscle Testing (MMT)</label>
-                <input type="text" id="ast-mmt-notes" value="${esc(astDraft.mmt_notes || '')}" placeholder="Quadriceps Grade 4/5" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;">
-              </div>
+        <!-- Detailed Functional Scales, Joint ROM & Extended History (Static Section) -->
+        <div style="background:#FBFDFD;border:1px solid #E2E8E7;border-radius:10px;padding:16px 18px;margin-bottom:24px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;border-bottom:1px solid #EDF2F1;padding-bottom:10px;flex-wrap:wrap;gap:8px;">
+            <div style="font-size:13px;font-weight:700;color:#111B2E;display:flex;align-items:center;gap:6px;">
+              <span>📊</span>
+              <span>Detailed Functional Scales, Joint ROM & Extended History</span>
             </div>
-            <div style="margin-top:12px;">
-              <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:4px;">Past Medical History & Prior Interventions</label>
-              <textarea id="ast-past-history-opt" rows="2" placeholder="Surgical history, prior rehabilitation episodes, chronic comorbidities." style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid #E2E8E7;font-size:13px;resize:vertical;">${esc(astDraft.past_history || '')}</textarea>
+            <span style="font-size:11.5px;color:#758395;font-weight:500;">VAS pain score, ROM & manual muscle testing</span>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;">
+            <div>
+              <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:6px;">Pain Scale (VAS 0–10)</label>
+              <input type="number" id="ast-vas-score" min="0" max="10" value="${esc(astDraft.vas_score !== undefined && astDraft.vas_score !== null && astDraft.vas_score !== '' ? astDraft.vas_score : '')}" placeholder="—" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#FFFFFF;font-size:13px;">
+            </div>
+            <div>
+              <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:6px;">Joint Range of Motion (ROM)</label>
+              <input type="text" id="ast-rom-notes" value="${esc(astDraft.rom_notes || '')}" placeholder="Knee flexion 95°, Shoulder abd 120°" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#FFFFFF;font-size:13px;">
+            </div>
+            <div>
+              <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:6px;">Manual Muscle Testing (MMT)</label>
+              <input type="text" id="ast-mmt-notes" value="${esc(astDraft.mmt_notes || '')}" placeholder="Quadriceps Grade 4/5" style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#FFFFFF;font-size:13px;">
             </div>
           </div>
-        </details>
+          <div style="margin-top:14px;">
+            <label style="font-size:12.5px;font-weight:600;color:#111B2E;display:block;margin-bottom:6px;">Past Medical History & Prior Interventions</label>
+            <textarea id="ast-past-history-opt" rows="2" placeholder="Surgical history, prior rehabilitation episodes, chronic comorbidities." style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid #E2E8E7;background:#FFFFFF;font-size:13px;resize:vertical;">${esc(astDraft.past_history || '')}</textarea>
+          </div>
+        </div>
 
         <div style="margin:18px -24px 0;">${renderAssessmentConsentBlock(astDraft?.patientId || astSelectedPatient || selected, isSigned)}</div>
 
