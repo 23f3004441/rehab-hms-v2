@@ -2068,8 +2068,14 @@ def apply(db, action: str, x, actor: User):
 
         for a in db.scalars(select(Appointment).where(Appointment.date == data['date'], Appointment.status.not_in(['Cancelled', 'No-show']))):
             other = int(a.time[:2]) * 60 + int(a.time[3:])
-            if a.patient == pid or a.therapist == x.therapist or a.room == x.room:
-                require(not (start < other + a.duration and other < start + x.duration), 'Patient, therapist or room has an overlapping session.')
+            if start < other + a.duration and other < start + x.duration:
+                if a.patient == pid:
+                    require(False, f"Patient already has an active session scheduled at {a.time}.", 409)
+                if a.therapist == x.therapist:
+                    th_title = therapist.name if therapist else "Selected clinician"
+                    require(False, f"{th_title} already has an active session scheduled at {a.time}. Please choose another time or clinician.", 409)
+                if a.room == x.room and x.room not in {'Bedside', 'Home visit'}:
+                    require(False, f"Room '{x.room}' is already occupied at {a.time}. Please select an available room.", 409)
         appt_dict = {k: v for k, v in data.items() if k in {'patient', 'plan', 'therapist', 'date', 'duration', 'room', 'purpose'}}
         entity = Appointment(**appt_dict, time=t_val.strftime('%H:%M'), status='Scheduled')
 

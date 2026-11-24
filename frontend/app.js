@@ -17491,6 +17491,31 @@ document.addEventListener('submit', async e => {
       button.disabled = false;
       return;
     }
+
+    // Precise pre-validation for room and clinician conflicts
+    const startMins = parseInt(data.time.slice(0, 2), 10) * 60 + parseInt(data.time.slice(3), 10);
+    const duration = parseInt(data.duration, 10) || 45;
+    for (const a of (s?.appointments || [])) {
+      if (a.date !== data.date || ['Cancelled', 'No-show', 'No Show'].includes(a.status)) continue;
+      const otherMins = parseInt(a.time.slice(0, 2), 10) * 60 + parseInt(a.time.slice(3), 10);
+      const aDur = parseInt(a.duration, 10) || 45;
+      if (startMins < otherMins + aDur && otherMins < startMins + duration) {
+        if (a.room === data.room && !['Bedside', 'Home visit'].includes(data.room)) {
+          const el = $('#error');
+          if (el) el.textContent = `Room '${data.room}' is already occupied at ${fmtTime12(a.time)}. Please select an available room from the list below.`;
+          button.disabled = false;
+          return;
+        }
+        if (a.therapist === data.therapist) {
+          const thObj = (s?.staff || []).find(u => u.id === data.therapist);
+          const thName = thObj ? thObj.name : 'Selected clinician';
+          const el = $('#error');
+          if (el) el.textContent = `${thName} already has a scheduled session at ${fmtTime12(a.time)}. Please choose another clinician or time slot.`;
+          button.disabled = false;
+          return;
+        }
+      }
+    }
   }
   form.dataset.key ||= requestKey();
   try {
@@ -23629,8 +23654,198 @@ document.addEventListener('keydown', e => {
 
 
 // ------------------------------------------------------------------------------------------------
+// Room Occupancy & Capacity Monitoring
+// ------------------------------------------------------------------------------------------------
+function getRoomOccupancyStatus(targetDate, targetTime, duration = 45) {
+  const rooms = [
+    { id: 'Therapy 1', name: 'Therapy 1', type: 'clinic' },
+    { id: 'Therapy 2', name: 'Therapy 2', type: 'clinic' },
+    { id: 'Neuro gym', name: 'Neuro gym', type: 'clinic' },
+    { id: 'Bedside', name: 'Bedside', type: 'bedside' },
+    { id: 'Home visit', name: 'Home visit', type: 'home' }
+  ];
+  if (!targetTime) {
+    return {
+      rooms: rooms.map(r => ({ ...r, occupied: false, details: 'Present & Available' })),
+      presentCount: rooms.length,
+      filledCount: 0,
+      freeCount: rooms.length
+    };
+  }
+
+  const curStart = parseInt(targetTime.slice(0, 2), 10) * 60 + parseInt(targetTime.slice(3), 10);
+  const curEnd = curStart + duration;
+
+  const appts = (s?.appointments || []).filter(a =>
+    a.date === targetDate && !['Cancelled', 'No-show', 'No Show'].includes(a.status)
+  );
+
+  let filledCount = 0;
+  const evaluatedRooms = rooms.map(r => {
+    // Only physical clinic rooms conflict (Bedside and Home visits support concurrent staff)
+    const conflict = appts.find(a => {
+      if (a.room !== r.id) return false;
+      if (['Bedside', 'Home visit'].includes(r.id)) return false;
+      const aStart = parseInt(a.time.slice(0, 2), 10) * 60 + parseInt(a.time.slice(3), 10);
+      const aDur = parseInt(a.duration, 10) || 45;
+      const aEnd = aStart + aDur;
+      return curStart < aEnd && aStart < curEnd;
+    });
+
+    if (conflict) {
+      filledCount++;
+      const ptObj = (s?.patients || []).find(p => p.id === conflict.patient);
+      const ptName = ptObj ? ptObj.name : 'Patient';
+      const thObj = (s?.staff || []).find(u => u.id === conflict.therapist);
+      const thName = thObj ? thObj.name : '';
+      return {
+        ...r,
+        occupied: true,
+        details: `Booked by ${ptName} (${fmtTime12(conflict.time)}${thName ? ' · ' + thName : ''})`,
+        conflictAppt: conflict
+      };
+    }
+    return {
+      ...r,
+      occupied: false,
+      details: 'Present & Available'
+    };
+  });
+
+  return {
+    rooms: evaluatedRooms,
+    presentCount: rooms.length,
+    filledCount: filledCount,
+    freeCount: Math.max(0, rooms.length - filledCount)
+  };
+}
+
+function renderRoomChips(statusObj, selectedRoomId) {
+  return statusObj.rooms.map(rm => {
+    const isSelected = rm.id === selectedRoomId;
+    const isOccupied = rm.occupied;
+    if (isOccupied) {
+      return `
+        <div class="booking-room-chip occupied" data-room="${esc(rm.id)}" style="padding:8px 10px;background:#fef2f2;border:1.5px solid #fca5a5;border-radius:8px;opacity:0.9;" title="Occupied: ${esc(rm.details)}">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
+            <strong style="color:#991b1b;display:flex;align-items:center;gap:4px;">
+              <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#ef4444;"></span>
+              ${esc(rm.id)}
+            </strong>
+            <span style="font-weight:700;font-size:10px;color:#b91c1c;background:#fee2e2;padding:1px 6px;border-radius:4px;">Filled</span>
+          </div>
+          <div style="font-size:10.5px;color:#7f1d1d;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+            ${esc(rm.details)}
+          </div>
+        </div>
+      `;
+    }
+    return `
+      <div class="booking-room-chip available" data-action="book-pick-room" data-room="${esc(rm.id)}" style="cursor:pointer;padding:8px 10px;background:${isSelected ? '#f0fdfa' : '#ffffff'};border:1.5px solid ${isSelected ? '#168F88' : '#cbd5e1'};border-radius:8px;box-shadow:${isSelected ? '0 0 0 2px rgba(22,143,136,0.2)' : 'none'};transition:all 0.15s ease;" title="Click to select ${esc(rm.id)}">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
+          <strong style="color:#0f172a;display:flex;align-items:center;gap:4px;">
+            <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#10b981;"></span>
+            ${esc(rm.id)}
+          </strong>
+          <span style="font-weight:700;font-size:10px;color:#047857;background:#d1fae5;padding:1px 6px;border-radius:4px;">Present</span>
+        </div>
+        <div style="font-size:10.5px;color:${isSelected ? '#0f766e' : '#64748b'};margin-top:4px;font-weight:${isSelected ? '600' : '400'};">
+          ${isSelected ? '✓ Selected' : 'Click to select'}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function updateBookingAvailability(targetDate, targetTime) {
+  if (!targetDate) targetDate = document.getElementById('book-appt-date')?.value || C.today();
+  if (!targetTime) targetTime = document.getElementById('book-appt-time')?.value || '10:00';
+
+  // Update date labels
+  const dateLabel = document.getElementById('book-avail-date-label');
+  if (dateLabel) dateLabel.textContent = targetDate;
+  const roomDateLabel = document.getElementById('book-room-date-label');
+  if (roomDateLabel) roomDateLabel.textContent = targetDate;
+  const roomTimeLabel = document.getElementById('book-room-time-label');
+  if (roomTimeLabel) roomTimeLabel.textContent = fmtTime12(targetTime);
+
+  // Clinician grid update
+  const clinGrid = document.getElementById('book-clinician-avail-grid');
+  const curTh = document.getElementById('book-clinician-select')?.value;
+  const therapists = (s?.staff || []).filter(u => (u.role === 'therapist' || u.role === 'clinical_lead' || u.role === 'doctor') && u.active !== false);
+  if (clinGrid) {
+    clinGrid.innerHTML = therapists.map(th => {
+      const tBooked = (s?.appointments || []).filter(a => a.date === targetDate && (a.therapist === th.id || a.therapist === th.name || (th.name && String(a.therapist || '').includes(th.name.split(' ')[0]))) && !['Cancelled', 'No-show'].includes(a.status)).length;
+      const tCap = 6;
+      const tFree = Math.max(0, tCap - tBooked);
+      const tPct = Math.min(100, Math.round((tBooked / tCap) * 100));
+      const isSelected = th.id === curTh;
+      return `
+        <div class="booking-th-chip" data-action="book-pick-clinician" data-therapist="${esc(th.id)}" style="cursor:pointer;padding:8px 10px;background:${isSelected ? '#f0fdfa' : '#ffffff'};border:1.5px solid ${isSelected ? '#168F88' : '#e2e8f0'};border-radius:8px;transition:all 0.15s ease;" title="Click to select ${esc(th.name)}">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
+            <strong style="color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px;">${esc(th.name)}</strong>
+            <span style="font-weight:700;font-size:11px;color:${tFree === 0 ? '#ef4444' : '#0f766e'};">${tFree} slot${tFree === 1 ? '' : 's'} free</span>
+          </div>
+          <div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">
+            ${tBooked} / ${tCap} slots (${tPct}%)
+          </div>
+          <div style="height:4px;background:#e2e8f0;border-radius:2px;overflow:hidden;margin-top:6px;">
+            <div style="height:100%;width:${tPct}%;background:${tPct >= 100 ? '#ef4444' : '#168F88'};border-radius:2px;"></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // Room status re-evaluation
+  const roomStatus = getRoomOccupancyStatus(targetDate, targetTime);
+  const roomBadge = document.getElementById('book-room-summary-badge');
+  if (roomBadge) {
+    roomBadge.innerHTML = `
+      <span style="font-size:11px;background:#f1f5f9;color:#334155;padding:3px 9px;border-radius:12px;font-weight:700;border:1px solid #cbd5e1;">
+        Present: ${roomStatus.presentCount}
+      </span>
+      <span style="font-size:11px;background:${roomStatus.filledCount > 0 ? '#fee2e2' : '#f1f5f9'};color:${roomStatus.filledCount > 0 ? '#b91c1c' : '#64748b'};padding:3px 9px;border-radius:12px;font-weight:700;border:1px solid ${roomStatus.filledCount > 0 ? '#fca5a5' : '#cbd5e1'};">
+        Filled: ${roomStatus.filledCount}
+      </span>
+      <span style="font-size:11px;background:#ecfdf5;color:#047857;padding:3px 9px;border-radius:12px;font-weight:700;border:1px solid #a7f3d0;">
+        Free: ${roomStatus.freeCount}
+      </span>
+    `;
+  }
+
+  // Room Select dropdown options update
+  const roomSel = document.getElementById('book-room-select');
+  if (roomSel) {
+    const curVal = roomSel.value;
+    const curOccupied = roomStatus.rooms.find(r => r.id === curVal)?.occupied;
+    let nextVal = curVal;
+    if (curOccupied) {
+      const firstFree = roomStatus.rooms.find(r => !r.occupied);
+      if (firstFree) nextVal = firstFree.id;
+    }
+    roomSel.innerHTML = `
+      <option value="">Select room...</option>
+      ${roomStatus.rooms.map(r => `
+        <option value="${esc(r.id)}" ${r.id === nextVal ? 'selected' : ''}>
+          ${esc(r.id)} — ${r.occupied ? '🔴 Filled (' + esc(r.details) + ')' : '🟢 Present & Free'}
+        </option>
+      `).join('')}
+    `;
+    roomSel.value = nextVal;
+  }
+
+  // Room Grid chips update
+  const roomGrid = document.getElementById('book-room-avail-grid');
+  if (roomGrid) {
+    const activeRoom = document.getElementById('book-room-select')?.value;
+    roomGrid.innerHTML = renderRoomChips(roomStatus, activeRoom);
+  }
+}
+
+// ------------------------------------------------------------------------------------------------
 // Book Appointment dialog (Matching User Image 2 Specification & Design)
-// 2x2 grid (Patient *, Clinician *, Time Slot *, Room) + Clinician Availability capacity
+// 2x2 grid (Patient *, Clinician *, Time Slot *, Room) + Clinician & Room Availability
 // ------------------------------------------------------------------------------------------------
 function openBookDialog(explicitPatientId, bd) {
   bd = bd || {};
@@ -23649,7 +23864,6 @@ function openBookDialog(explicitPatientId, bd) {
   const setting = ({ 'Outpatient': 'OPD', 'Day Care': 'OPD', 'Inpatient': 'IPD', 'Home Visit': 'Home' })[pt?.care_setting || pData.care_setting] || 'OPD';
   const assigned = pt ? assignedTherapistOf(pt) : null;
   const therapistDefault = bd.therapist || (assigned && therapists.some(u => u.id === assigned.id) ? assigned.id : (therapists[0]?.id || ''));
-  const roomDefault = bd.room || (setting === 'Home' ? 'Home visit' : setting === 'IPD' ? 'Bedside' : 'Therapy 1');
 
   // Date never in the past; time = next free half hour when booking for today, otherwise 10:00.
   let date = bd.date || scheduleDate || today;
@@ -23660,6 +23874,17 @@ function openBookDialog(explicitPatientId, bd) {
     const next = Math.ceil((n.getHours() * 60 + n.getMinutes() + 1) / 30) * 30;
     time = next < 20 * 60 ? `${String(Math.floor(next / 60)).padStart(2, '0')}:${String(next % 60).padStart(2, '0')}` : '10:00';
   }
+
+  // Room status & intelligent auto-selection:
+  const roomStatus = getRoomOccupancyStatus(date, time, bd.duration || 45);
+  let desiredRoom = bd.room || (setting === 'Home' ? 'Home visit' : setting === 'IPD' ? 'Bedside' : 'Therapy 1');
+  const desiredObj = roomStatus.rooms.find(r => r.id === desiredRoom);
+  if (desiredObj && desiredObj.occupied) {
+    // If desired room is occupied, auto-pick the first available room
+    const firstFree = roomStatus.rooms.find(r => !r.occupied && (setting === 'Home' ? r.id === 'Home visit' : setting === 'IPD' ? r.id === 'Bedside' : r.type === 'clinic'));
+    if (firstFree) desiredRoom = firstFree.id;
+  }
+  const roomDefault = desiredRoom;
 
   const timeSlots = [
     { value: '09:00', label: '09:00 AM' },
@@ -23769,17 +23994,17 @@ function openBookDialog(explicitPatientId, bd) {
             </span>
             <select name="room" id="book-room-select" required style="padding-left:42px !important;border:none !important;background:transparent !important;">
               <option value="">Select room...</option>
-              <option value="Therapy 1" ${roomDefault === 'Therapy 1' ? 'selected' : ''}>Therapy 1</option>
-              <option value="Therapy 2" ${roomDefault === 'Therapy 2' ? 'selected' : ''}>Therapy 2</option>
-              <option value="Neuro gym" ${roomDefault === 'Neuro gym' ? 'selected' : ''}>Neuro gym</option>
-              <option value="Bedside" ${roomDefault === 'Bedside' ? 'selected' : ''}>Bedside</option>
-              <option value="Home visit" ${roomDefault === 'Home visit' ? 'selected' : ''}>Home visit</option>
+              ${roomStatus.rooms.map(r => `
+                <option value="${esc(r.id)}" ${r.id === roomDefault ? 'selected' : ''}>
+                  ${esc(r.id)} — ${r.occupied ? '🔴 Filled (' + esc(r.details) + ')' : '🟢 Present & Free'}
+                </option>
+              `).join('')}
             </select>
           </div>
         </div>
       </div>
 
-      <!-- Doctor & Therapist Availability Section (Moved from Main Dashboard to Booking) -->
+      <!-- Doctor & Therapist Availability Section -->
       <div class="book-capacity-card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
           <div>
@@ -23816,6 +24041,35 @@ function openBookDialog(explicitPatientId, bd) {
         </div>
       </div>
 
+      <!-- Room & Bed Availability Section (Real-time Filled vs Present) -->
+      <div class="book-capacity-card" style="margin-top:12px;background:#f8fafc;border-color:#e2e8f0;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px;">
+          <div>
+            <strong style="font-size:12.5px;color:var(--text-primary);display:flex;align-items:center;gap:6px;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#168F88" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+              Room &amp; Bed Availability at <span id="book-room-time-label">${fmtTime12(time)}</span> (<span id="book-room-date-label">${date}</span>)
+            </strong>
+            <p style="font-size:11.5px;color:var(--text-secondary);margin:2px 0 0;">
+              Live room status · Click any available room to auto-select
+            </p>
+          </div>
+          <div id="book-room-summary-badge" style="display:flex;align-items:center;gap:6px;">
+            <span style="font-size:11px;background:#f1f5f9;color:#334155;padding:3px 9px;border-radius:12px;font-weight:700;border:1px solid #cbd5e1;">
+              Present: ${roomStatus.presentCount}
+            </span>
+            <span style="font-size:11px;background:${roomStatus.filledCount > 0 ? '#fee2e2' : '#f1f5f9'};color:${roomStatus.filledCount > 0 ? '#b91c1c' : '#64748b'};padding:3px 9px;border-radius:12px;font-weight:700;border:1px solid ${roomStatus.filledCount > 0 ? '#fca5a5' : '#cbd5e1'};">
+              Filled: ${roomStatus.filledCount}
+            </span>
+            <span style="font-size:11px;background:#ecfdf5;color:#047857;padding:3px 9px;border-radius:12px;font-weight:700;border:1px solid #a7f3d0;">
+              Free: ${roomStatus.freeCount}
+            </span>
+          </div>
+        </div>
+        <div id="book-room-avail-grid" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:8px;">
+          ${renderRoomChips(roomStatus, roomDefault)}
+        </div>
+      </div>
+
       <p id="error" role="alert" style="margin:12px 0 0;font-size:13px;color:#ef4444;font-weight:500;"></p>
 
       <!-- Footer Buttons (Matching Image 2) -->
@@ -23844,7 +24098,7 @@ function openBookDialog(explicitPatientId, bd) {
   }
 }
 
-// Clinician chip selector in Book Appointment dialog
+// Clinician & Room chip selector in Book Appointment dialog
 document.addEventListener('click', e => {
   const chip = e.target.closest('[data-action="book-pick-clinician"]');
   if (chip) {
@@ -23859,40 +24113,51 @@ document.addEventListener('click', e => {
       });
     }
   }
+
+  const roomChip = e.target.closest('[data-action="book-pick-room"]');
+  if (roomChip) {
+    const roomId = roomChip.dataset.room;
+    const sel = document.getElementById('book-room-select');
+    if (sel) {
+      sel.value = roomId;
+      document.querySelectorAll('.booking-room-chip.available').forEach(c => {
+        const isMatch = c.dataset.room === roomId;
+        c.style.borderColor = isMatch ? '#168F88' : '#cbd5e1';
+        c.style.background = isMatch ? '#f0fdfa' : '#ffffff';
+        c.style.boxShadow = isMatch ? '0 0 0 2px rgba(22,143,136,0.2)' : 'none';
+        const sub = c.querySelector('div:last-child');
+        if (sub) {
+          sub.textContent = isMatch ? '✓ Selected' : 'Click to select';
+          sub.style.color = isMatch ? '#0f766e' : '#64748b';
+          sub.style.fontWeight = isMatch ? '600' : '400';
+        }
+      });
+    }
+  }
 });
 
-// Update clinician capacity and defaults when date or patient changes in Book Appointment dialog
+// Update clinician & room capacity and defaults when date, time, room, or patient changes in Book Appointment dialog
 document.addEventListener('change', e => {
-  if (e.target && e.target.id === 'book-appt-date') {
-    const newDate = e.target.value;
-    const dateLabel = document.getElementById('book-avail-date-label');
-    if (dateLabel) dateLabel.textContent = newDate;
-    const grid = document.getElementById('book-clinician-avail-grid');
-    const curTh = document.getElementById('book-clinician-select')?.value;
-    const therapists = (s?.staff || []).filter(u => (u.role === 'therapist' || u.role === 'clinical_lead' || u.role === 'doctor') && u.active !== false);
-    if (grid) {
-      grid.innerHTML = therapists.map(th => {
-        const tBooked = (s?.appointments || []).filter(a => a.date === newDate && (a.therapist === th.id || a.therapist === th.name || (th.name && String(a.therapist || '').includes(th.name.split(' ')[0]))) && !['Cancelled', 'No-show'].includes(a.status)).length;
-        const tCap = 6;
-        const tFree = Math.max(0, tCap - tBooked);
-        const tPct = Math.min(100, Math.round((tBooked / tCap) * 100));
-        const isSelected = th.id === curTh;
-        return `
-          <div class="booking-th-chip" data-action="book-pick-clinician" data-therapist="${esc(th.id)}" style="cursor:pointer;padding:8px 10px;background:${isSelected ? '#f0fdfa' : '#ffffff'};border:1.5px solid ${isSelected ? '#168F88' : '#e2e8f0'};border-radius:8px;transition:all 0.15s ease;" title="Click to select ${esc(th.name)}">
-            <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
-              <strong style="color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px;">${esc(th.name)}</strong>
-              <span style="font-weight:700;font-size:11px;color:${tFree === 0 ? '#ef4444' : '#0f766e'};">${tFree} slot${tFree === 1 ? '' : 's'} free</span>
-            </div>
-            <div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">
-              ${tBooked} / ${tCap} slots (${tPct}%)
-            </div>
-            <div style="height:4px;background:#e2e8f0;border-radius:2px;overflow:hidden;margin-top:6px;">
-              <div style="height:100%;width:${tPct}%;background:${tPct >= 100 ? '#ef4444' : '#168F88'};border-radius:2px;"></div>
-            </div>
-          </div>
-        `;
-      }).join('');
-    }
+  if (e.target && (e.target.id === 'book-appt-date' || e.target.id === 'book-appt-time')) {
+    const curDate = document.getElementById('book-appt-date')?.value;
+    const curTime = document.getElementById('book-appt-time')?.value;
+    updateBookingAvailability(curDate, curTime);
+  }
+
+  if (e.target && e.target.id === 'book-room-select') {
+    const chosenRoom = e.target.value;
+    document.querySelectorAll('.booking-room-chip.available').forEach(c => {
+      const isMatch = c.dataset.room === chosenRoom;
+      c.style.borderColor = isMatch ? '#168F88' : '#cbd5e1';
+      c.style.background = isMatch ? '#f0fdfa' : '#ffffff';
+      c.style.boxShadow = isMatch ? '0 0 0 2px rgba(22,143,136,0.2)' : 'none';
+      const sub = c.querySelector('div:last-child');
+      if (sub) {
+        sub.textContent = isMatch ? '✓ Selected' : 'Click to select';
+        sub.style.color = isMatch ? '#0f766e' : '#64748b';
+        sub.style.fontWeight = isMatch ? '600' : '400';
+      }
+    });
   }
 
   if (e.target && e.target.id === 'book-patient-select') {
@@ -23916,6 +24181,9 @@ document.addEventListener('change', e => {
       if (roomSel && (!roomSel.value || roomSel.value === '')) {
         roomSel.value = pSetting === 'Home' ? 'Home visit' : pSetting === 'IPD' ? 'Bedside' : 'Therapy 1';
       }
+      const curDate = document.getElementById('book-appt-date')?.value;
+      const curTime = document.getElementById('book-appt-time')?.value;
+      updateBookingAvailability(curDate, curTime);
     }
   }
 });
