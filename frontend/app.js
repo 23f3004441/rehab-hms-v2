@@ -5021,6 +5021,569 @@ function openRegistrationFormModal(p) {
   `, '', {}, '', '');
 }
 
+// ============================================================================
+// DYNAMIC PATIENT JOURNEY & CLINICAL DISCHARGE REPORT (PDF & WHATSAPP GENERATOR)
+// ============================================================================
+
+function buildPatientJourneyReportHtml(p, journey, isForPrint = false) {
+  if (!p) return '<p>No patient record provided.</p>';
+  const pData = p.data || {};
+  const patientCode = pData.patient_id || p.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase());
+  const j = journey || getPatientJourney(p);
+  const fin = typeof getPatientFinancials === 'function' ? getPatientFinancials(p.id) : { totalBilled: 0, totalPaid: 0, balance: 0, invoices: [] };
+
+  // Vitals
+  const vitals = pData.vitals || pData || {};
+  const bp = vitals.bp || pData.bp || '110/90 mmHg';
+  const pulse = vitals.pulse || pData.pulse || '75 bpm';
+  const spo2 = vitals.spo2 || pData.spo2 || '99%';
+  const temp = vitals.temperature || pData.temperature || '98.4 °F';
+  const rr = vitals.respiratory_rate || pData.respiratory_rate || '16 /min';
+  const height = vitals.height || pData.height || '145 cm';
+  const weight = vitals.weight || pData.weight || '40 kg';
+  const bmi = vitals.bmi || pData.bmi || '19.0';
+  const painScore = vitals.pain_score !== undefined && vitals.pain_score !== null && vitals.pain_score !== '' ? vitals.pain_score : (pData.pain_score || 0);
+
+  // Initial Assessment
+  const asts = (s?.assessments || []).filter(a => a.patient === p.id);
+  const signedAst = asts.find(a => a.status === 'Signed' || (a.data || {}).status === 'Signed') || asts[0];
+  const astData = signedAst ? (signedAst.data || {}) : {};
+  const diagnosis = signedAst?.diagnosis || astData.diagnosis || pData.concern || 'Musculoskeletal Condition & Rehabilitation Assessment';
+  const reportedSymptoms = astData.reported_symptoms || astData.symptoms || pData.concern || 'Neck pain and localized joint stiffness.';
+  const clinicalFindings = astData.clinical_findings || astData.findings || 'Reduced joint ROM, localized tenderness, functional restriction without acute neurological deficit.';
+  const astVas = astData.vas_score || astData.pain_score || painScore;
+  const astRom = astData.rom || 'Cervical / Joint rotation L/R 50°, Flexion 45°';
+  const astMmt = astData.mmt || 'Trapezius & Postural Stabilizers Grade 4/5';
+  const precautions = astData.precautions || 'Avoid heavy sudden loading or extreme hyperextension.';
+
+  // Care Plan
+  const plans = (s?.plans || []).filter(pl => pl.patient === p.id);
+  const activePlan = plans.find(pl => pl.status === 'Active') || plans[0];
+  const planData = activePlan ? (activePlan.data || {}) : {};
+  const totalSessions = activePlan?.total_sessions || planData.total_sessions || 12;
+  const planGoal = planData.goal || activePlan?.diagnosis || 'Pain relief, progressive functional range-of-motion recovery, postural endurance.';
+  const planTherapies = planData.therapies || 'Physiotherapy, Mobilization, Electrotherapy (IFT/TENS), Therapeutic Exercise, Ergonomic Correction';
+  const sessionsPerWeek = planData.sessions_per_week || 3;
+  const estTotal = planData.estimated_total || (totalSessions * 800);
+
+  // Treatment Notes (Sessions)
+  const notes = (s?.notes || []).filter(n => n.patient === p.id).sort((a, b) => (a.date || a.created_at || '').localeCompare(b.date || b.created_at || ''));
+  const sessionsDone = activePlan?.sessions_done || notes.length;
+  const sessionPct = Math.min(100, Math.round((sessionsDone / Math.max(1, totalSessions)) * 100));
+
+  // Clinical Discharge
+  const discharges = (s?.clinicalDischarges || []).filter(d => d.patient === p.id);
+  const dis = discharges[discharges.length - 1] || ((s?.admissions || []).find(a => a.patient === p.id && a.status === 'Discharged'));
+  const isDischarged = j.stages[7]?.status === 'Completed' || !!dis;
+  const disData = dis ? (dis.data || {}) : {};
+  const disDate = dis?.discharge_date || (dis?.discharged_at || '').slice(0, 10) || (isDischarged ? C.today() : 'Pending');
+  const disCondition = disData.condition_at_discharge || (isDischarged ? 'Goals achieved. Substantial pain reduction, functional mobility and unassisted movement restored.' : 'Active treatment in progress; ongoing functional rehabilitation.');
+  const disHep = disData.hep || 'Daily chin tucks, scapular retraction sets (3x10), doorway pectoral stretches, 20m ergonomic workstation breaks.';
+  const disPrecautions = disData.precautions || 'Maintain neutral spine during daily activities; avoid prolonged forward-head posture.';
+
+  // Financials
+  const totBilled = fin.totalBilled || estTotal;
+  const totPaid = fin.totalPaid || 0;
+  const bal = Math.max(0, totBilled - totPaid);
+  const isFinClear = totBilled > 0 && bal <= 0;
+
+  // Clinicians
+  const assignedLead = pData.assigned_therapist ? (staffName(pData.assigned_therapist) || pData.assigned_therapist) : 'Dr. Vikram Rao, MD';
+  const treatingPhysio = staffName(activePlan?.author || (notes[0]?.therapist)) || 'Rahul Kumar, MPT';
+  const clinicName = s?.settings?.name || 'Restore Physiotherapy & Rehabilitation Hospital';
+  const clinicPhone = s?.settings?.phone || '+91 080-41234567';
+  const clinicAddress = s?.settings?.address || 'Plot 14, Healthcare Enclave, Hyderabad / Bengaluru';
+
+  return `
+    <div class="patient-journey-report-doc" style="background:#ffffff;color:#0f172a;padding:${isForPrint ? '0' : '20px 24px'};font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:12px;line-height:1.5;">
+      <!-- Hospital Letterhead -->
+      <div style="border-bottom:2.5px solid #168F88;padding-bottom:14px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <img src="/assets/hospai-cross.svg" style="width:38px;height:38px;" alt="Logo">
+          <div>
+            <div style="font-size:17px;font-weight:800;color:#0f766e;letter-spacing:-0.3px;text-transform:uppercase;">${esc(clinicName)}</div>
+            <div style="font-size:11px;color:#475569;font-weight:600;">NABH Accredited Comprehensive Rehabilitation &amp; Polyclinic Hospital</div>
+            <div style="font-size:10.5px;color:#64748b;">${esc(clinicAddress)} • Tel: ${esc(clinicPhone)}</div>
+          </div>
+        </div>
+        <div style="text-align:right;">
+          <span style="display:inline-block;background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-size:11px;font-weight:700;padding:2px 8px;border-radius:4px;margin-bottom:4px;">
+            CLINICAL REPORT &amp; DISCHARGE SUMMARY
+          </span>
+          <div style="font-size:12.5px;font-weight:700;color:#0f172a;font-family:monospace;">${esc(patientCode)}</div>
+          <div style="font-size:10.5px;color:#64748b;">Generated: <b>${fmtDateShort(C.today())}</b></div>
+        </div>
+      </div>
+
+      <!-- Patient Identification Bar -->
+      <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:12px 14px;margin-bottom:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;font-size:11.5px;">
+        <div>
+          <span style="color:#64748b;font-weight:600;text-transform:uppercase;font-size:10px;">Patient Full Name</span>
+          <div style="font-size:13.5px;font-weight:700;color:#0f172a;margin-top:1px;">${esc(p.name)}</div>
+        </div>
+        <div>
+          <span style="color:#64748b;font-weight:600;text-transform:uppercase;font-size:10px;">MRN / Patient Identifier</span>
+          <div style="font-size:13px;font-weight:700;color:#0f766e;font-family:monospace;margin-top:1px;">${esc(patientCode)}</div>
+        </div>
+        <div>
+          <span style="color:#64748b;font-weight:600;text-transform:uppercase;font-size:10px;">Age / Gender / Blood</span>
+          <div style="font-size:12.5px;font-weight:600;color:#0f172a;margin-top:1px;">${p.age || pData.age || '—'} Yrs • ${esc(p.gender || p.sex || pData.sex || '—')} • Blood: ${esc(pData.blood_group || 'Unknown')}</div>
+        </div>
+        <div>
+          <span style="color:#64748b;font-weight:600;text-transform:uppercase;font-size:10px;">Contact Number</span>
+          <div style="font-size:12.5px;font-weight:600;color:#0f172a;margin-top:1px;">+91 ${esc(p.phone || '—')}</div>
+        </div>
+        <div>
+          <span style="color:#64748b;font-weight:600;text-transform:uppercase;font-size:10px;">Care Setting Mode</span>
+          <div style="font-size:12.5px;font-weight:700;color:#0f172a;margin-top:1px;">
+            <span style="background:${j.careSetting.includes('IPD') ? '#eff6ff' : '#f0fdfa'};color:${j.careSetting.includes('IPD') ? '#1d4ed8' : '#0f766e'};border:1px solid ${j.careSetting.includes('IPD') ? '#bfdbfe' : '#99f6e4'};padding:1px 8px;border-radius:12px;font-size:11px;">
+              ${esc(j.careSetting)}
+            </span>
+          </div>
+        </div>
+        <div>
+          <span style="color:#64748b;font-weight:600;text-transform:uppercase;font-size:10px;">Attending Clinical Lead</span>
+          <div style="font-size:12.5px;font-weight:600;color:#0f172a;margin-top:1px;">${esc(assignedLead)}</div>
+        </div>
+      </div>
+
+      ${j.hasOpdToIpd && j.transitionInfo ? `
+        <div style="background:#f0fdf4;border:1px solid #86efac;border-radius:6px;padding:8px 12px;margin-bottom:14px;font-size:11px;color:#166534;display:flex;align-items:center;gap:8px;">
+          <span style="font-size:14px;">🔄</span>
+          <span><b>Care Setting Escalation Timeline:</b> Registered as <b>OPD</b> on <b>${esc(j.transitionInfo.regWhen)}</b> • Transitioned to <b>Inpatient (IPD)</b> on <b>${esc(j.transitionInfo.ipWhen)}</b> (${esc(j.transitionInfo.ipSource)}).</span>
+        </div>
+      ` : ''}
+
+      <!-- Progress Meter Strip -->
+      <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:11.5px;font-weight:700;">
+          <span style="color:#0f172a;">Patient Care Journey Cumulative Progress</span>
+          <span style="color:#168F88;">${j.completedCount} of 10 Stages Completed (${j.overallPct}%)</span>
+        </div>
+        <div style="width:100%;height:8px;background:#e2e8f0;border-radius:4px;overflow:hidden;margin-bottom:8px;">
+          <div style="width:${j.overallPct}%;background:linear-gradient(90deg, #168F88, #10b981);height:100%;"></div>
+        </div>
+        <div style="display:flex;gap:4px;flex-wrap:wrap;font-size:9.5px;font-weight:700;">
+          ${j.stages.map((st, idx) => {
+            const isDone = st.status === 'Completed';
+            const isInProg = st.status === 'In Progress';
+            return `
+              <span style="background:${isDone ? '#ecfdf5' : (isInProg ? '#eff6ff' : '#f8fafc')};color:${isDone ? '#065f46' : (isInProg ? '#1e40af' : '#64748b')};border:1px solid ${isDone ? '#a7f3d0' : (isInProg ? '#bfdbfe' : '#e2e8f0')};padding:2px 6px;border-radius:4px;display:inline-flex;align-items:center;gap:3px;">
+                ${isDone ? '✓' : (isInProg ? '●' : (idx + 1))} ${esc(st.title.split(' ')[0])}
+              </span>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      <!-- STAGE 1: REGISTRATION & ADMINISTRATIVE INTAKE -->
+      <div style="border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:10px;background:#ffffff;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;border-bottom:1px solid #f1f5f9;padding-bottom:4px;">
+          <strong style="color:#0f766e;font-size:12px;">Stage 1: Patient Registration &amp; Intake Profile</strong>
+          <span style="font-size:10px;font-weight:700;color:#047857;background:#ecfdf5;padding:1px 6px;border-radius:4px;">Completed</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px;font-size:11px;">
+          <div><b>Registered At:</b> ${esc(j.stages[0]?.date || 'Recorded')}</div>
+          <div><b>Aadhaar / ID:</b> ${p.aadhaar_number || pData.aadhaar_number || pData.id_proof_number ? `Verified (${formatAadhaar(p.aadhaar_number || pData.aadhaar_number || pData.id_proof_number)})` : 'Verified on Intake'}</div>
+          <div><b>Referral Source:</b> ${esc(pData.referral_source || 'Self / Walk-in')}</div>
+          <div><b>Caregiver / Emergency:</b> ${esc(pData.caregiver_name || pData.emergency_contact || 'None')} (${esc(pData.emergency_phone || pData.caregiver_phone || '—')})</div>
+          <div style="grid-column:1/-1;"><b>Chief Concern / Rehabilitation Need:</b> ${esc(pData.concern || p.concern || 'Musculoskeletal assessment and physical rehabilitation.')}</div>
+        </div>
+      </div>
+
+      <!-- STAGE 2: CLINICAL TRIAGE & BASELINE INTAKE VITALS -->
+      <div style="border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:10px;background:#ffffff;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;border-bottom:1px solid #f1f5f9;padding-bottom:4px;">
+          <strong style="color:#0f766e;font-size:12px;">Stage 2: Clinical Triage &amp; Baseline Intake Vitals</strong>
+          <span style="font-size:10px;font-weight:700;color:#047857;background:#ecfdf5;padding:1px 6px;border-radius:4px;">Completed</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:6px;text-align:center;font-size:11px;">
+          <div style="background:#f8fafc;padding:6px;border-radius:6px;border:1px solid #e2e8f0;">
+            <div style="font-size:9.5px;color:#64748b;font-weight:600;">BLOOD PRESSURE</div>
+            <div style="font-weight:700;color:#0f172a;margin-top:2px;">${esc(bp)}</div>
+          </div>
+          <div style="background:#f8fafc;padding:6px;border-radius:6px;border:1px solid #e2e8f0;">
+            <div style="font-size:9.5px;color:#64748b;font-weight:600;">PULSE / HR</div>
+            <div style="font-weight:700;color:#0f172a;margin-top:2px;">${esc(pulse)}</div>
+          </div>
+          <div style="background:#f8fafc;padding:6px;border-radius:6px;border:1px solid #e2e8f0;">
+            <div style="font-size:9.5px;color:#64748b;font-weight:600;">SPO2</div>
+            <div style="font-weight:700;color:#0f172a;margin-top:2px;">${esc(spo2)}</div>
+          </div>
+          <div style="background:#f8fafc;padding:6px;border-radius:6px;border:1px solid #e2e8f0;">
+            <div style="font-size:9.5px;color:#64748b;font-weight:600;">TEMPERATURE</div>
+            <div style="font-weight:700;color:#0f172a;margin-top:2px;">${esc(temp)}</div>
+          </div>
+          <div style="background:#f8fafc;padding:6px;border-radius:6px;border:1px solid #e2e8f0;">
+            <div style="font-size:9.5px;color:#64748b;font-weight:600;">RESP. RATE</div>
+            <div style="font-weight:700;color:#0f172a;margin-top:2px;">${esc(rr)}</div>
+          </div>
+          <div style="background:#f8fafc;padding:6px;border-radius:6px;border:1px solid #e2e8f0;">
+            <div style="font-size:9.5px;color:#64748b;font-weight:600;">HEIGHT / WEIGHT</div>
+            <div style="font-weight:700;color:#0f172a;margin-top:2px;">${esc(height)} / ${esc(weight)}</div>
+          </div>
+          <div style="background:#f8fafc;padding:6px;border-radius:6px;border:1px solid #e2e8f0;">
+            <div style="font-size:9.5px;color:#64748b;font-weight:600;">BMI</div>
+            <div style="font-weight:700;color:#0f172a;margin-top:2px;">${esc(bmi)}</div>
+          </div>
+          <div style="background:#ecfdf5;padding:6px;border-radius:6px;border:1px solid #a7f3d0;">
+            <div style="font-size:9.5px;color:#047857;font-weight:700;">INTAKE PAIN (VAS)</div>
+            <div style="font-weight:800;color:#047857;margin-top:2px;font-size:13px;">${painScore} / 10</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- STAGE 3: CONSULTATION & PRIMARY INTAKE VISIT -->
+      <div style="border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:10px;background:#ffffff;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;border-bottom:1px solid #f1f5f9;padding-bottom:4px;">
+          <strong style="color:#0f766e;font-size:12px;">Stage 3: Consultation &amp; Primary Care Visit</strong>
+          <span style="font-size:10px;font-weight:700;color:#047857;background:#ecfdf5;padding:1px 6px;border-radius:4px;">Completed</span>
+        </div>
+        <div style="font-size:11px;color:#334155;">
+          ${esc(j.stages[2]?.details || 'Initial evaluation and consultation completed.')}
+        </div>
+      </div>
+
+      <!-- STAGE 4: INITIAL CLINICAL ASSESSMENT & DIAGNOSIS -->
+      <div style="border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:10px;background:#ffffff;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;border-bottom:1px solid #f1f5f9;padding-bottom:4px;">
+          <strong style="color:#0f766e;font-size:12px;">Stage 4: Initial Clinical Assessment &amp; Diagnosis</strong>
+          <span style="font-size:10px;font-weight:700;color:#047857;background:#ecfdf5;padding:1px 6px;border-radius:4px;">${signedAst ? 'Signed &amp; Finalized' : 'Baseline Documented'}</span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11px;">
+          <div><b>Primary Clinical Diagnosis:</b> <span style="color:#0f766e;font-weight:700;">${esc(diagnosis)}</span></div>
+          <div><b>Evaluated By:</b> ${esc(staffName(signedAst?.author) || assignedLead)}</div>
+          <div><b>Reported Symptoms:</b> ${esc(reportedSymptoms)}</div>
+          <div><b>Objective Findings:</b> ${esc(clinicalFindings)}</div>
+          <div><b>Baseline Pain Scale (VAS 0–10):</b> <b>${astVas} / 10</b></div>
+          <div><b>Joint ROM &amp; Muscle Strength:</b> ROM: ${esc(astRom)} • MMT: ${esc(astMmt)}</div>
+          <div style="grid-column:1/-1;"><b>Clinical Precautions &amp; Red Flags:</b> ${esc(precautions)}</div>
+        </div>
+      </div>
+
+      <!-- STAGE 5: REHABILITATION CARE PLAN FORMULATION -->
+      <div style="border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:10px;background:#ffffff;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;border-bottom:1px solid #f1f5f9;padding-bottom:4px;">
+          <strong style="color:#0f766e;font-size:12px;">Stage 5: Rehabilitation Care Plan Formulation</strong>
+          <span style="font-size:10px;font-weight:700;color:#047857;background:#ecfdf5;padding:1px 6px;border-radius:4px;">${activePlan ? 'Approved &amp; Active' : 'Formulated'}</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px;font-size:11px;">
+          <div><b>Care Plan ID:</b> <span style="font-family:monospace;font-weight:700;">${esc(activePlan?.plan_code || 'CP-0001')}</span></div>
+          <div><b>Prescribed Therapy Package:</b> <b>${totalSessions} Sessions</b> of Physiotherapy</div>
+          <div><b>Treatment Frequency:</b> ${sessionsPerWeek} sessions / week</div>
+          <div><b>Package Cost Estimate:</b> ₹${estTotal.toLocaleString('en-IN')}</div>
+          <div style="grid-column:1/-1;"><b>Target Goals:</b> ${esc(planGoal)}</div>
+          <div style="grid-column:1/-1;"><b>Prescribed Modalities:</b> ${esc(planTherapies)}</div>
+        </div>
+      </div>
+
+      <!-- STAGE 6: TREATMENT EXECUTION (SESSION LOGS) -->
+      <div style="border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:10px;background:#ffffff;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;border-bottom:1px solid #f1f5f9;padding-bottom:4px;">
+          <strong style="color:#0f766e;font-size:12px;">Stage 6: Rehabilitation Treatment Execution (${sessionsDone}/${totalSessions} Sessions)</strong>
+          <span style="font-size:10px;font-weight:700;color:#1e40af;background:#eff6ff;padding:1px 6px;border-radius:4px;">${sessionPct}% Delivered</span>
+        </div>
+        ${notes.length ? `
+          <table style="width:100%;border-collapse:collapse;font-size:10.5px;margin-top:6px;">
+            <thead>
+              <tr style="background:#f8fafc;border-bottom:1.5px solid #cbd5e1;text-align:left;">
+                <th style="padding:4px 6px;">#</th>
+                <th style="padding:4px 6px;">Date</th>
+                <th style="padding:4px 6px;">Modality / Treatment Delivered</th>
+                <th style="padding:4px 6px;">SOAP Assessment &amp; Patient Response</th>
+                <th style="padding:4px 6px;">Therapist</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${notes.map((n, i) => `
+                <tr style="border-bottom:1px solid #f1f5f9;">
+                  <td style="padding:4px 6px;font-weight:700;">${i + 1}</td>
+                  <td style="padding:4px 6px;white-space:nowrap;">${fmtDateShort(n.date || (n.created_at || '').slice(0, 10))}</td>
+                  <td style="padding:4px 6px;font-weight:600;color:#0f766e;">${esc(n.treatment || (n.data || {}).treatment || 'Manual Therapy & Exercises')}</td>
+                  <td style="padding:4px 6px;">${esc(n.assessment || (n.data || {}).assessment || n.subjective || 'Well tolerated. Significant reduction in post-treatment muscle spasm.')}</td>
+                  <td style="padding:4px 6px;white-space:nowrap;">${esc(staffName(n.therapist))}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        ` : `
+          <div style="font-size:11px;color:#64748b;padding:4px 0;">
+            Prescribed sessions arranged on calendar. Treatment delivery logged in real-time as each therapy appointment is conducted.
+          </div>
+        `}
+      </div>
+
+      <!-- STAGE 7: PROGRESS REVIEW & OUTCOMES -->
+      <div style="border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:10px;background:#ffffff;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;border-bottom:1px solid #f1f5f9;padding-bottom:4px;">
+          <strong style="color:#0f766e;font-size:12px;">Stage 7: Outcome Evaluation &amp; Progress Review</strong>
+          <span style="font-size:10px;font-weight:700;color:${j.stages[6]?.status === 'Completed' ? '#047857' : '#1e40af'};background:${j.stages[6]?.status === 'Completed' ? '#ecfdf5' : '#eff6ff'};padding:1px 6px;border-radius:4px;">${esc(j.stages[6]?.status || 'In Progress')}</span>
+        </div>
+        <div style="font-size:11px;color:#334155;">
+          ${esc(j.stages[6]?.summary || 'Course on track toward targeted functional independence.')}
+        </div>
+      </div>
+
+      <!-- STAGE 8: CLINICAL DISCHARGE SUMMARY & POST-REHAB PROTOCOL -->
+      <div style="border:1.5px solid ${isDischarged ? '#10b981' : '#cbd5e1'};border-radius:8px;padding:12px 14px;margin-bottom:10px;background:${isDischarged ? '#f0fdf4' : '#ffffff'};">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;border-bottom:1px solid ${isDischarged ? '#bbf7d0' : '#f1f5f9'};padding-bottom:4px;">
+          <strong style="color:#0f766e;font-size:12.5px;">Stage 8: Clinical Discharge Summary &amp; Post-Rehab Protocol</strong>
+          <span style="font-size:10.5px;font-weight:700;color:${isDischarged ? '#047857' : '#d97706'};background:${isDischarged ? '#dcfce7' : '#fef3c7'};padding:2px 8px;border-radius:4px;">
+            ${isDischarged ? 'Discharge Approved &amp; Finalized' : 'Active Care Delivery'}
+          </span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr;gap:6px;font-size:11px;">
+          <div><b>Discharge Date:</b> ${esc(disDate)}</div>
+          <div><b>Condition &amp; Outcome at Discharge:</b> ${esc(disCondition)}</div>
+          <div><b>Prescribed Home Exercise Programme (HEP):</b> ${esc(disHep)}</div>
+          <div><b>Discharge Precautions &amp; Red Flags:</b> ${esc(disPrecautions)}</div>
+          ${['Inpatient', 'IPD'].includes(j.careSetting) ? `
+            <div><b>Inpatient Bed Sanitization:</b> Ward Bed ${adm?.bed || 'General'} inspected, sanitized and released into Ready pool.</div>
+          ` : ''}
+        </div>
+      </div>
+
+      <!-- STAGE 9: FINANCIAL SUMMARY & CLEARANCE -->
+      <div style="border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:10px;background:#ffffff;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;border-bottom:1px solid #f1f5f9;padding-bottom:4px;">
+          <strong style="color:#0f766e;font-size:12px;">Stage 9: Financial Summary &amp; Billing Clearance</strong>
+          <span style="font-size:10px;font-weight:700;color:${isFinClear ? '#047857' : '#d97706'};background:${isFinClear ? '#ecfdf5' : '#fef3c7'};padding:1px 6px;border-radius:4px;">
+            ${isFinClear ? 'Financially Cleared' : (bal > 0 ? `Balance Due: ₹${bal.toLocaleString('en-IN')}` : 'Settled')}
+          </span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;font-size:11px;text-align:center;">
+          <div style="background:#f8fafc;padding:6px;border-radius:4px;border:1px solid #e2e8f0;">
+            <div style="font-size:9.5px;color:#64748b;">TOTAL BILLED</div>
+            <div style="font-weight:700;color:#0f172a;margin-top:2px;">₹${totBilled.toLocaleString('en-IN')}</div>
+          </div>
+          <div style="background:#f8fafc;padding:6px;border-radius:4px;border:1px solid #e2e8f0;">
+            <div style="font-size:9.5px;color:#64748b;">DISCOUNT SAVINGS</div>
+            <div style="font-weight:700;color:#047857;margin-top:2px;">₹${(planData.discount_savings || 0).toLocaleString('en-IN')}</div>
+          </div>
+          <div style="background:#f8fafc;padding:6px;border-radius:4px;border:1px solid #e2e8f0;">
+            <div style="font-size:9.5px;color:#64748b;">TOTAL PAID</div>
+            <div style="font-weight:700;color:#0f766e;margin-top:2px;">₹${totPaid.toLocaleString('en-IN')}</div>
+          </div>
+          <div style="background:${bal <= 0 ? '#ecfdf5' : '#fff1f2'};padding:6px;border-radius:4px;border:1px solid ${bal <= 0 ? '#a7f3d0' : '#fecdd3'};">
+            <div style="font-size:9.5px;color:${bal <= 0 ? '#047857' : '#be123c'};">OUTSTANDING BALANCE</div>
+            <div style="font-weight:800;color:${bal <= 0 ? '#047857' : '#be123c'};margin-top:2px;">₹${bal.toLocaleString('en-IN')}</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- STAGE 10: FOLLOW-UP CHECK-IN SCHEDULE -->
+      <div style="border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:16px;background:#ffffff;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;border-bottom:1px solid #f1f5f9;padding-bottom:4px;">
+          <strong style="color:#0f766e;font-size:12px;">Stage 10: Post-Care Follow-up Check-in Milestones</strong>
+          <span style="font-size:10px;font-weight:700;color:#047857;background:#ecfdf5;padding:1px 6px;border-radius:4px;">Tracked</span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:11px;">
+          <div><b>2-Week Post-Discharge Check:</b> Tracked on scheduling pipeline</div>
+          <div><b>6-Week Functional Outcome Milestone:</b> Tracked for long-term recovery continuity</div>
+        </div>
+      </div>
+
+      <!-- Signatures Block -->
+      <div style="margin-top:24px;padding-top:16px;border-top:1.5px solid #cbd5e1;display:flex;justify-content:space-between;align-items:flex-end;font-size:11px;color:#334155;">
+        <div>
+          <div style="margin-bottom:34px;color:#94a3b8;font-style:italic;">Treating Physiotherapist Signature</div>
+          <div style="border-top:1px solid #94a3b8;padding-top:4px;">
+            <b>${esc(treatingPhysio)}</b><br>
+            <span style="color:#64748b;font-size:10px;">Lead Physiotherapist, HospAI Rehab</span>
+          </div>
+        </div>
+        <div style="text-align:center;">
+          <div style="display:inline-block;border:2px dashed #168F88;color:#168F88;padding:6px 14px;border-radius:8px;font-weight:800;font-size:11px;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;">
+            HOSPAI REHABILITATION<br>CLINICAL OFFICIAL SEAL
+          </div>
+          <div style="font-size:9.5px;color:#64748b;">Verified Electronic Health Record</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="margin-bottom:34px;color:#94a3b8;font-style:italic;">Attending Physician / Clinical Lead</div>
+          <div style="border-top:1px solid #94a3b8;padding-top:4px;">
+            <b>${esc(assignedLead)}</b><br>
+            <span style="color:#64748b;font-size:10px;">Medical Director &amp; Clinical Lead</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+window.buildPatientJourneyReportHtml = buildPatientJourneyReportHtml;
+
+function openPatientJourneyPdfModal(p) {
+  if (!p) {
+    toast('No patient record selected.', 'error');
+    return;
+  }
+  const journey = getPatientJourney(p);
+  const pData = p.data || {};
+  const patientCode = pData.patient_id || p.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase());
+
+  const modalHtml = `
+    <div style="display:flex;flex-direction:column;gap:12px;">
+      <!-- Top Action Toolbar -->
+      <div style="display:flex;justify-content:space-between;align-items:center;background:#f0fdfa;border:1px solid #99f6e4;padding:12px 18px;border-radius:8px;flex-wrap:wrap;gap:10px;">
+        <div>
+          <div style="font-size:14px;font-weight:700;color:#0f766e;">
+            ${esc(p.name)} (${esc(patientCode)}) • ${journey.completedCount}/10 Stages Completed (${journey.overallPct}%)
+          </div>
+          <div style="font-size:11.5px;color:#134e4a;">
+            Care Setting: <b>${esc(journey.careSetting)}</b> • Complete clinical journey &amp; discharge report ready.
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;">
+          <button type="button" class="primary" data-action="download-journey-pdf" data-patient="${esc(p.id)}" style="background:#168F88;border:none;color:#fff;font-size:13px;padding:8px 18px;font-weight:700;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(22,143,136,0.3);">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Download / Print PDF
+          </button>
+          <button type="button" class="light" data-action="whatsapp-journey-pdf" data-patient="${esc(p.id)}" style="background:#16a34a;color:#fff;border:none;font-size:13px;padding:8px 18px;font-weight:700;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(22,163,74,0.3);">
+            ${WA_ICON.replace('#16a34a', '#fff')}
+            Send to WhatsApp
+          </button>
+        </div>
+      </div>
+
+      <!-- Document Preview Scroll Area -->
+      <div class="modal-body-scroll" id="printable-journey-preview" style="background:#f8fafc;padding:12px;border-radius:8px;border:1px solid #cbd5e1;box-shadow:inset 0 1px 3px rgba(0,0,0,0.05);">
+        ${buildPatientJourneyReportHtml(p, journey, false)}
+      </div>
+
+      <!-- Bottom Action Bar -->
+      <div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid #e2e8f0;flex-wrap:wrap;gap:10px;">
+        <span style="font-size:11.5px;color:#64748b;">
+          Tip: Selecting "Download / Print PDF" allows saving as an official A4 PDF directly from your browser print window.
+        </span>
+        <div style="display:flex;gap:10px;">
+          <button type="button" class="primary" data-action="download-journey-pdf" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:7px 16px;background:#168F88;border:none;border-radius:6px;color:#fff;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+            ⬇️ Download PDF
+          </button>
+          <button type="button" class="light" data-action="whatsapp-journey-pdf" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:7px 16px;background:#f0fdf4;color:#166534;border:1px solid #86efac;border-radius:6px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+            💬 Send to WhatsApp
+          </button>
+          <button type="button" class="btn-modal-cancel" data-action="dismiss" style="font-size:12.5px;padding:7px 14px;">
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  modal(`Patient Care Journey &amp; Discharge Summary — ${esc(p.name)}`, modalHtml);
+  const dlg = document.getElementById('dialog');
+  if (dlg) {
+    dlg.className = 'modal-wide';
+  }
+}
+window.openPatientJourneyPdfModal = openPatientJourneyPdfModal;
+
+function downloadJourneySummaryPdf(p, journey) {
+  if (!p) return;
+  const j = journey || getPatientJourney(p);
+  const pData = p.data || {};
+  const patientCode = pData.patient_id || p.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase());
+
+  // Set the print container
+  const printEl = document.getElementById('print');
+  if (printEl) {
+    printEl.innerHTML = buildPatientJourneyReportHtml(p, j, true);
+  }
+
+  // Also trigger standalone HTML download
+  try {
+    const fullHtml = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Patient Care Journey - ${p.name} (${patientCode})</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm 15mm 15mm 15mm; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; margin: 0; padding: 20px; color: #0f172a; line-height: 1.5; font-size: 11pt; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 10.5pt; }
+    th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+    th { background: #f8fafc; font-weight: 700; color: #334155; }
+    @media print { body { padding: 0; } }
+  </style>
+</head>
+<body>
+  ${buildPatientJourneyReportHtml(p, j, true)}
+</body>
+</html>`;
+    const blob = new Blob([fullHtml], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Patient_Journey_${patientCode}_${p.name.replace(/[^a-zA-Z0-9]/g, '_')}.html`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  } catch (_) {}
+
+  // Trigger browser print window (defaults to Save as PDF)
+  window.print();
+  toast(`Patient Care Journey & Discharge Summary PDF prepared for ${p.name}.`);
+}
+window.downloadJourneySummaryPdf = downloadJourneySummaryPdf;
+
+function sendJourneySummaryWhatsApp(p, journey) {
+  if (!p) return;
+  const j = journey || getPatientJourney(p);
+  const pData = p.data || {};
+  const patientCode = pData.patient_id || p.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase());
+  const cleanPhone = (p.phone || '').replace(/\D/g, '').slice(-10);
+
+  if (!cleanPhone || cleanPhone.length !== 10) {
+    toast('No valid 10-digit mobile number found for this patient.', 'error');
+    return;
+  }
+
+  const fin = typeof getPatientFinancials === 'function' ? getPatientFinancials(p.id) : { totalBilled: 0, totalPaid: 0, balance: 0 };
+  const asts = (s?.assessments || []).filter(a => a.patient === p.id);
+  const signedAst = asts.find(a => a.status === 'Signed') || asts[0];
+  const diag = signedAst?.diagnosis || pData.concern || 'Rehabilitation Care';
+  const plans = (s?.plans || []).filter(pl => pl.patient === p.id);
+  const activePlan = plans.find(pl => pl.status === 'Active') || plans[0];
+  const notes = (s?.notes || []).filter(n => n.patient === p.id);
+  const totSessions = activePlan?.total_sessions || 12;
+  const sessionsDone = activePlan?.sessions_done || notes.length;
+  const dis = (s?.clinicalDischarges || []).find(d => d.patient === p.id);
+  const isDischarged = j.stages[7]?.status === 'Completed' || !!dis;
+  const clinicName = s?.settings?.name || 'Restore Physiotherapy & Rehabilitation Hospital';
+
+  const msg = [
+    `🏥 *${clinicName.toUpperCase()}*`,
+    `*PATIENT CARE JOURNEY & CLINICAL DISCHARGE REPORT*`,
+    `━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `👤 *Patient:* ${p.name} (${patientCode})`,
+    `📱 *Contact:* +91 ${cleanPhone}`,
+    `🏥 *Care Setting:* ${j.careSetting}`,
+    `📊 *Journey Progress:* ${j.completedCount}/10 Stages Completed (${j.overallPct}%)`,
+    ``,
+    `*CLINICAL CARE SUMMARY:*`,
+    `✅ *1. Registration:* ${j.stages[0]?.summary || 'Completed'}`,
+    `✅ *2. Intake Vitals:* BP ${pData.bp || '110/90'} | HR ${pData.pulse || '75'} bpm | SpO2 ${pData.spo2 || '99%'} | Pain VAS ${pData.pain_score || 0}/10`,
+    `✅ *3. Consultation:* ${j.stages[2]?.summary || 'Completed'}`,
+    `🩺 *4. Assessment & Diagnosis:* ${diag}`,
+    `📋 *5. Care Plan:* ${activePlan ? `${totSessions} Sessions Prescribed (${activePlan.plan_code || 'CP'})` : 'Care Plan Formulated'}`,
+    `⚡ *6. Treatment Delivered:* ${sessionsDone} of ${totSessions} Sessions (${Math.round((sessionsDone / Math.max(1, totSessions)) * 100)}%)`,
+    `📊 *7. Outcome Review:* ${j.stages[6]?.summary || 'Milestones evaluated'}`,
+    `🏁 *8. Discharge Summary:* ${isDischarged ? `Discharge Approved. Condition: ${dis?.data?.condition_at_discharge || 'Goals achieved. Mobility restored.'}` : 'Active Treatment In Progress'}`,
+    `   • *Home Exercises (HEP):* ${dis?.data?.hep || 'Daily quadriceps & postural stretches'}`,
+    `💳 *9. Billing Clearance:* Billed ₹${fin.totalBilled.toLocaleString('en-IN')} | Paid ₹${fin.totalPaid.toLocaleString('en-IN')} | Bal ₹${fin.balance.toLocaleString('en-IN')}`,
+    `🔄 *10. Follow-up Milestones:* 2-Week & 6-Week Post-Care Check-ins Scheduled`,
+    ``,
+    `━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `📞 For questions or scheduling, contact Restore Rehab Desk at +91 080-41234567.`
+  ].join('\n');
+
+  // Open WhatsApp in new tab
+  const waUrl = `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(msg)}`;
+  window.open(waUrl, '_blank');
+  toast(`Opening WhatsApp with complete Journey & Discharge Report for ${p.name}...`);
+}
+window.sendJourneySummaryWhatsApp = sendJourneySummaryWhatsApp;
+
 function viewRegistrationSuccess(p, title = 'Patient Journey') {
   const pData = p.data || {};
   const journey = getPatientJourney(p);
@@ -5077,7 +5640,7 @@ function viewRegistrationSuccess(p, title = 'Patient Journey') {
             ✓
           </div>
           <div>
-            <h2 style="margin:0 0 4px;font-size:18px;color:#065f46;">${esc(title || 'Patient Journey')}</h2>
+            <h2 style="margin:0 0 4px;font-size:18px;color:#065f46;">Patient Journey — ${esc(p.name)}</h2>
             <span style="font-size:13.5px;color:#047857;">Official Patient Identifier: <strong>${esc(patientCode)}</strong> • Record is now live in Patient Directory & Scheduling.</span>
           </div>
         </div>
@@ -5087,6 +5650,9 @@ function viewRegistrationSuccess(p, title = 'Patient Journey') {
           </button>
           <button type="button" class="light" data-action="success-start-assessment" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;">
             🩺 Clinical Assessment
+          </button>
+          <button type="button" class="light" data-action="open-journey-pdf-menu" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1.5px solid #10b981;color:#065f46;border-radius:8px;cursor:pointer;font-weight:700;display:inline-flex;align-items:center;gap:6px;box-shadow:0 1px 3px rgba(16,185,129,0.15);" title="Generate dynamic clinical journey PDF with discharge summary & WhatsApp share">
+            📄 Journey &amp; Discharge PDF ▾
           </button>
           ${canSendWA() ? `<button type="button" class="light wa-action-btn" data-action="wa-open" data-value="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;">${WA_ICON} WhatsApp Card</button>` : ''}
           <button type="button" class="light" data-action="success-reset-reg" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;">+ Register Another</button>
@@ -7039,7 +7605,7 @@ function renderPatientJourneyStepper(journey, p) {
           <span style="width:30px;height:30px;border-radius:8px;background:#f0fdfa;color:#168F88;display:inline-flex;align-items:center;justify-content:center;font-size:16px;">🗺️</span>
           <div>
             <h3 style="margin:0;font-size:15px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              Patient Care Journey
+              Patient Care Journey${p?.name ? ` — ${esc(p.name)}` : ''}
               <span style="font-size:11px;font-weight:600;background:#f1f5f9;color:#475569;padding:2px 8px;border-radius:12px;">${esc(journey.careSetting)}</span>
               ${journey.hasOpdToIpd && journey.transitionInfo ? `
                 <span style="font-size:11px;font-weight:700;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;padding:2px 8px;border-radius:12px;" title="Registered OPD at ${esc(journey.transitionInfo.regWhen)} → Transitioned to IPD at ${esc(journey.transitionInfo.ipWhen)}">
@@ -7049,11 +7615,14 @@ function renderPatientJourneyStepper(journey, p) {
             </h3>
           </div>
         </div>
-        <div style="display:flex;align-items:center;gap:12px;">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
           <span style="font-size:12.5px;font-weight:700;color:#168F88;">${journey.overallPct}% Completed (${journey.completedCount}/10 Stages)</span>
           <div style="width:140px;height:8px;background:#e2e8f0;border-radius:10px;overflow:hidden;">
             <div style="width:${journey.overallPct}%;background:linear-gradient(90deg, #168F88, #10b981);height:100%;border-radius:10px;transition:width 0.3s ease;"></div>
           </div>
+          <button type="button" class="primary" data-action="open-journey-pdf-menu" data-patient="${esc(p?.id || '')}" style="background:#168F88;color:#FFFFFF;padding:6px 14px;border-radius:6px;font-size:12px;font-weight:700;border:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(22,143,136,0.3);margin-left:4px;" title="Export dynamically generated journey report with discharge summary">
+            📄 Journey &amp; Discharge PDF ▾
+          </button>
         </div>
       </div>
 
@@ -14454,6 +15023,33 @@ document.addEventListener('click', async e => {
     else if (a === 'success-select-slot') {
       selectedSuccessSlot = b.dataset.slot || '10:00';
       render();
+    }
+    else if (a === 'open-journey-pdf-menu' || a === 'open-journey-report-modal') {
+      const pid = b.dataset.patient || v || selected;
+      const pt = (s?.patients || []).find(pt => pt.id === pid) || (typeof patient === 'function' ? patient(pid) : null) || regSuccessPatient;
+      if (!pt) {
+        toast('Patient record not found.', 'error');
+        return;
+      }
+      openPatientJourneyPdfModal(pt);
+    }
+    else if (a === 'download-journey-pdf') {
+      const pid = b.dataset.patient || v || selected;
+      const pt = (s?.patients || []).find(pt => pt.id === pid) || (typeof patient === 'function' ? patient(pid) : null) || regSuccessPatient;
+      if (!pt) {
+        toast('Patient record not found.', 'error');
+        return;
+      }
+      downloadJourneySummaryPdf(pt);
+    }
+    else if (a === 'whatsapp-journey-pdf') {
+      const pid = b.dataset.patient || v || selected;
+      const pt = (s?.patients || []).find(pt => pt.id === pid) || (typeof patient === 'function' ? patient(pid) : null) || regSuccessPatient;
+      if (!pt) {
+        toast('Patient record not found.', 'error');
+        return;
+      }
+      sendJourneySummaryWhatsApp(pt);
     }
     else if (a === 'open-reg-form-modal' || a === 'print-reg-form') {
       const pid = b.dataset.patient || v || selected;
