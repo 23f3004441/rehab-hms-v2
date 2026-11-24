@@ -4796,7 +4796,7 @@ function getDefaultRegDraft() {
     height: '',
     weight: '',
     bmi: '',
-    pain_score: '0',
+    pain_score: '',
     preferred_date: C.today(),
     preferred_time: '',
     preferred_therapist: '',
@@ -6332,6 +6332,10 @@ function viewNewRegistration() {
                     <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Calculated BMI</label>
                     <input type="text" id="reg-bmi" name="bmi" value="${esc(d.bmi || '')}" readonly placeholder="—" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #e2e8f0;background:#f1f5f9;font-size:13px;font-weight:600;color:#334155;">
                   </div>
+                  <div>
+                    <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Pain Scale (VAS 0–10)</label>
+                    <input type="number" id="reg-pain" name="pain_score" value="${esc(d.pain_score || '')}" min="0" max="10" placeholder="0 - 10" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;">
+                  </div>
                 </div>
               </div>
 
@@ -6954,13 +6958,27 @@ function renderPatientJourneyStepper(journey, p) {
           const textCol = isComp ? '#065f46' : (isInProg ? '#1e40af' : (isBlock ? '#92400e' : '#64748b'));
           const icon = isComp ? '✓' : (isInProg ? '●' : (isBlock ? '⚠' : (idx + 1)));
 
+          const stepNames = {
+            registration: 'Registration',
+            triage: 'Triage',
+            appointment: 'Consultation',
+            assessment: 'Assessment',
+            plan: 'Care Plan',
+            treatment: 'Treatment',
+            review: 'Review',
+            discharge: 'Discharge',
+            billing: 'Billing',
+            followup: 'Follow-up'
+          };
+          const stepName = stepNames[st.key] || st.title || st.key;
+
           return `
-            <button type="button" class="journey-step-btn ${isActive ? 'active-step' : ''}" data-action="journey-action" data-stage="${st.actionKey || st.key}" data-patient="${esc(p.id)}" style="background:${bg};border:1.5px solid ${border};border-radius:8px;padding:8px 4px;text-align:center;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;transition:all 0.15s ease;position:relative;${isActive ? 'box-shadow:0 0 0 2px rgba(22,143,136,0.3);' : ''}" title="${esc(st.title)}: ${st.status} - ${esc(st.summary)}">
+            <button type="button" class="journey-step-btn ${isActive ? 'active-step' : ''}" data-action="journey-action" data-stage="${st.actionKey || st.key}" data-step="${st.id}" data-patient="${esc(p.id)}" style="background:${bg};border:1.5px solid ${border};border-radius:8px;padding:8px 4px;text-align:center;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;transition:all 0.15s ease;position:relative;${isActive ? 'box-shadow:0 0 0 2px rgba(22,143,136,0.3);' : ''}" title="${esc(st.title)}: ${st.status} - ${esc(st.summary)}">
               <span style="width:22px;height:22px;border-radius:50%;background:${isComp ? '#10b981' : (isInProg ? '#3b82f6' : (isBlock ? '#f59e0b' : '#e2e8f0'))};color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;">
                 ${icon}
               </span>
               <span style="font-size:10.5px;font-weight:700;color:${textCol};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">
-                ${st.id}. ${esc(st.key.slice(0, 7))}
+                ${st.id}. ${esc(stepName)}
               </span>
               <span style="font-size:9.5px;color:${textCol};opacity:0.85;white-space:nowrap;">
                 ${st.status}
@@ -9693,11 +9711,8 @@ function viewAssessmentQueue() {
     } else {
       const aData = latestAst.data || {};
       const curCareSetting = latestAst.care_setting || aData.recommended_care_setting || ptData.care_setting || pt.care_setting || 'OPD';
-      const astPain = aData.vas_score !== undefined && aData.vas_score !== null && aData.vas_score !== '' ? aData.vas_score :
-        (aData.pain_now !== undefined && aData.pain_now !== null && aData.pain_now !== '' ? aData.pain_now :
-        (aData.pain_score !== undefined && aData.pain_score !== null && aData.pain_score !== '' ? aData.pain_score :
-        (ptData.vitals?.pain_score !== undefined && ptData.vitals?.pain_score !== null && ptData.vitals?.pain_score !== '' ? ptData.vitals.pain_score :
-        (ptData.pain_score !== undefined && ptData.pain_score !== null && ptData.pain_score !== '' ? ptData.pain_score : null))));
+      const astRawPain = aData.pain ?? aData.vas_score ?? latestAst.pain_score ?? aData.pain_score ?? aData.pain_now ?? (aData.data && (aData.data.vas_score ?? aData.data.pain_score)) ?? ptData.vitals?.pain_score ?? ptData.pain_score;
+      const astPain = (astRawPain !== undefined && astRawPain !== null && astRawPain !== '' && String(astRawPain) !== 'null') ? astRawPain : null;
       queueItems.push({
         id: latestAst.id,
         patientId: pt.id,
@@ -9814,9 +9829,11 @@ function viewAssessmentQueue() {
               '<span class="badge badge-blue">OPD</span>';
 
             const hasValidPain = item.arrivalPain !== null && item.arrivalPain !== undefined && item.arrivalPain !== '' && String(item.arrivalPain) !== 'null';
-            const painNum = hasValidPain ? (parseInt(item.arrivalPain, 10) || 0) : 0;
-            const painColor = painNum >= 7 ? '#e11d48' : painNum >= 4 ? '#d97706' : '#059669';
-            const painDisplay = hasValidPain ? `<span style="font-weight:700;color:${painColor};font-size:13px;">${painNum} / 10</span>` : `<span style="color:#94a3b8;font-weight:500;font-size:13px;">—</span>`;
+            const painNum = hasValidPain ? parseInt(item.arrivalPain, 10) : null;
+            const painColor = (painNum !== null && !isNaN(painNum)) ? (painNum >= 7 ? '#e11d48' : painNum >= 4 ? '#d97706' : '#059669') : '#94a3b8';
+            const painDisplay = (hasValidPain && painNum !== null && !isNaN(painNum)) ? `<span style="font-weight:700;color:${painColor};font-size:13px;">${painNum} / 10</span>` : `<span style="color:#94a3b8;font-weight:500;font-size:13px;">—</span>`;
+            const ptPlans = (s?.plans || []).filter(p => p.patient === item.patientId);
+            const hasActivePlan = ptPlans.some(p => p.status === 'Active');
 
             return `
               <tr style="border-bottom:1px solid #f1f5f9;">
@@ -9846,9 +9863,15 @@ function viewAssessmentQueue() {
                 <td style="padding:12px 16px;text-align:right;">
                   ${item.status === 'Signed' ? `
                     <div style="display:flex;gap:6px;justify-content:flex-end;align-items:center;">
-                      <button type="button" class="primary small" data-action="ast-proceed-care-plan" data-patient="${item.patientId}" style="background:#168F88;color:#FFFFFF;border:none;padding:5px 12px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:4px;box-shadow:0 1px 3px rgba(22,143,136,0.25);">
-                        <span>+ Care Plan</span> <span style="font-size:13px;">→</span>
-                      </button>
+                      ${hasActivePlan ? `
+                        <button type="button" class="primary small" data-action="nav" data-value="Care Plans" style="background:#0f766e;color:#FFFFFF;border:none;padding:5px 12px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:4px;box-shadow:0 1px 3px rgba(15,118,110,0.25);">
+                          <span>View Care Plan</span> <span style="font-size:13px;">→</span>
+                        </button>
+                      ` : `
+                        <button type="button" class="primary small" data-action="ast-proceed-care-plan" data-patient="${item.patientId}" style="background:#168F88;color:#FFFFFF;border:none;padding:5px 12px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:4px;box-shadow:0 1px 3px rgba(22,143,136,0.25);">
+                          <span>+ Care Plan</span> <span style="font-size:13px;">→</span>
+                        </button>
+                      `}
                       <button type="button" class="light small" data-action="open-ast-form" data-patient="${item.patientId}" data-ast="${item.astObj ? item.astObj.id : ''}" style="font-size:11.5px;padding:5px 9px;font-weight:600;white-space:nowrap;color:#64748b;">
                         Details
                       </button>
@@ -11041,22 +11064,13 @@ function viewClinicalAssessment() {
     `;
   }
 
-  // Active patient selection (prioritizes astSelectedPatient -> selected -> newest created patient -> first)
+  // Active patient selection (only when explicitly selected or passed)
   let pt = null;
   if (astSelectedPatient) {
-    pt = patient(astSelectedPatient);
+    pt = patient(astSelectedPatient) || allPatients.find(p => p.id === astSelectedPatient) || null;
   }
-  if (!pt && selected) {
-    pt = patient(selected);
-    if (pt) astSelectedPatient = pt.id;
-  }
-  if (!pt) {
-    const unassessed = allPatients.filter(p => !(s?.assessments || []).some(a => a.patient === p.id && (a.status === 'Signed' || a.data?.status === 'Signed')));
-    pt = unassessed.length > 0 ? unassessed[0] : allPatients[0];
-    if (pt) astSelectedPatient = pt.id;
-  }
-  const ptData = pt.data || {};
-  const ptCode = ptData.patient_id || ('PT-' + (pt.id || '').slice(0, 5).toUpperCase());
+  const ptData = pt ? (pt.data || {}) : {};
+  const ptCode = pt ? (ptData.patient_id || ('PT-' + (pt.id || '').slice(0, 5).toUpperCase())) : '';
 
   // If in queue or review view mode, render those embedded views
   if (astViewMode === 'queue' && typeof viewAssessmentQueue === 'function') {
@@ -11109,12 +11123,28 @@ function viewClinicalAssessment() {
   }
 
   // Find latest assessment for this patient
-  const ptAsts = (s?.assessments || []).filter(a => a.patient === pt.id);
+  const ptAsts = pt ? (s?.assessments || []).filter(a => a.patient === pt.id) : [];
   const latestAst = ptAsts[ptAsts.length - 1];
   const aData = latestAst ? (latestAst.data || {}) : {};
 
   // Initialize draft if switching patients or empty
-  if (!astDraft || astDraft.patientId !== pt.id) {
+  if (!pt) {
+    astDraft = {
+      patientId: '',
+      astId: null,
+      status: 'Draft',
+      date: C.today(),
+      assessment_type: 'Initial assessment',
+      diagnosis: '',
+      clinical_findings: '',
+      reported_symptoms: '',
+      precautions: '',
+      vas_score: '',
+      rom_notes: '',
+      mmt_notes: '',
+      past_history: ''
+    };
+  } else if (!astDraft || astDraft.patientId !== pt.id) {
     const regConcern = ptData.concern || ptData.complaint || '';
     const regAllergies = ptData.allergies ? `Allergies: ${ptData.allergies}` : '';
     const regFallRisk = ptData.safety_recent_fall ? 'Recent fall risk reported; monitor balance and transfers.' : '';
@@ -11154,7 +11184,10 @@ function viewClinicalAssessment() {
       reported_symptoms: regConcern || '',
       baseline_measurements: aData.baseline_measurements || aData.baseline_notes || regVitalsSummary || '',
       precautions: aData.precautions || aData.precautions_notes || latestAst?.precautions || regPrecautions || '',
-      vas_score: aData.vas_score !== undefined ? aData.vas_score : (regPain !== '' ? regPain : '')
+      vas_score: (aData.vas_score !== undefined && aData.vas_score !== null) ? aData.vas_score : (aData.pain !== undefined && aData.pain !== null ? aData.pain : (regPain !== '' ? regPain : '')),
+      rom_notes: aData.rom_notes || '',
+      mmt_notes: aData.mmt_notes || '',
+      past_history: aData.past_history || ''
     };
   }
 
@@ -11213,35 +11246,41 @@ function viewClinicalAssessment() {
 
         <!-- Right Actions & Patient Chip -->
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <button type="button" class="light" data-action="open-new-diagnostic-request" data-value="${esc(pt.id)}" style="display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:7px 14px;border-radius:20px;border:1px solid #168F88;color:#168F88;font-weight:600;background:#F0FDFA;cursor:pointer;">
-            🧪 Request Diagnostic Test
-          </button>
-          <div style="display:flex;align-items:center;gap:8px;background:#FFFFFF;padding:7px 16px;border-radius:24px;border:1px solid #E2E8E7;box-shadow:0 1px 3px rgba(17,27,46,0.03);">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#168F88" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            <span style="font-size:13.5px;font-weight:600;color:#111B2E;">${esc(pt.name)} <span style="color:#758395;font-weight:500;">• ${esc(ptCode)}</span></span>
-          </div>
+          ${pt ? `
+            <button type="button" class="light" data-action="open-new-diagnostic-request" data-value="${esc(pt.id)}" style="display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:7px 14px;border-radius:20px;border:1px solid #168F88;color:#168F88;font-weight:600;background:#F0FDFA;cursor:pointer;">
+              🧪 Request Diagnostic Test
+            </button>
+            <div style="display:flex;align-items:center;gap:8px;background:#FFFFFF;padding:7px 16px;border-radius:24px;border:1px solid #E2E8E7;box-shadow:0 1px 3px rgba(17,27,46,0.03);">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#168F88" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              <span style="font-size:13.5px;font-weight:600;color:#111B2E;">${esc(pt.name)} <span style="color:#758395;font-weight:500;">• ${esc(ptCode)}</span></span>
+            </div>
+          ` : `
+            <div style="display:flex;align-items:center;gap:8px;background:#F8FAFC;padding:7px 16px;border-radius:24px;border:1px solid #E2E8F0;">
+              <span style="font-size:13px;font-weight:600;color:#64748B;">No patient selected</span>
+            </div>
+          `}
         </div>
       </div>
 
 
 
       <!-- SUCCESS / NEXT STEPS PROMPT BANNER -->
-      ${(astSavedSuccess && astSavedSuccess.patientId === pt.id) ? `
+      ${astSavedSuccess ? `
         <div style="background:#EAF4EC;border:1.5px solid #168F88;border-radius:12px;padding:18px 22px;margin-bottom:22px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;box-shadow:0 4px 12px rgba(22,143,136,0.12);">
           <div style="display:flex;align-items:center;gap:14px;">
             <div style="width:42px;height:42px;border-radius:50%;background:#168F88;color:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;flex-shrink:0;">
               ✓
             </div>
             <div>
-              <div style="font-size:16px;font-weight:700;color:#111B2E;">Clinical Assessment Saved for ${esc(pt.name)} (${esc(ptCode)})!</div>
+              <div style="font-size:16px;font-weight:700;color:#111B2E;">Clinical Assessment Saved for ${esc(astSavedSuccess.patientName)} (${esc(astSavedSuccess.patientCode)})!</div>
               <div style="font-size:13px;color:#047857;margin-top:2px;">Baseline evaluation status: <b>${esc(astSavedSuccess.status)}</b>. Ready for rehabilitation program formulation.</div>
             </div>
           </div>
           <div style="display:flex;gap:10px;align-items:center;">
-            <button type="button" class="primary" data-action="ast-proceed-care-plan" data-patient="${esc(pt.id)}" style="background:#168F88;color:#FFFFFF;padding:9px 20px;border-radius:8px;font-size:13.5px;font-weight:700;border:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(22,143,136,0.3);">
+            <button type="button" class="primary" data-action="ast-proceed-care-plan" data-patient="${esc(astSavedSuccess.patientId)}" style="background:#168F88;color:#FFFFFF;padding:9px 20px;border-radius:8px;font-size:13.5px;font-weight:700;border:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(22,143,136,0.3);">
               Next Step: Create Goal-Based Care Plan →
             </button>
-            <button type="button" class="light" data-action="ast-proceed-scheduling" data-patient="${esc(pt.id)}" style="background:#FFFFFF;border:1px solid #CBD5E1;color:#111B2E;padding:9px 16px;border-radius:8px;font-size:13.5px;font-weight:600;cursor:pointer;">
+            <button type="button" class="light" data-action="ast-proceed-scheduling" data-patient="${esc(astSavedSuccess.patientId)}" style="background:#FFFFFF;border:1px solid #CBD5E1;color:#111B2E;padding:9px 16px;border-radius:8px;font-size:13.5px;font-weight:600;cursor:pointer;">
               Schedule Therapy Sessions
             </button>
           </div>
@@ -11737,13 +11776,13 @@ function viewReportsAnalytics() {
   const homeVisits = s?.home_visits || [];
   const homeVisitsCount = homeVisits.length;
 
-  // Care settings categorization: Both IP and OP come under Footfall
+  // Care settings categorization: Both IP and OP registrations count under Footfall
   const ipdAdmissions = admissions.filter(a => (a.status || 'Active').toLowerCase() !== 'discharged');
   const ipdPatientIds = new Set(ipdAdmissions.map(a => a.patient || a.patient_id));
 
   const ipdPatientsList = patients.filter(p => {
     const cs = (p.care_setting || p.data?.care_setting || '').toUpperCase();
-    return cs.includes('IP') || cs.includes('IN') || ipdPatientIds.has(p.id);
+    return cs.includes('IPD') || cs.includes('INPATIENT') || ipdPatientIds.has(p.id);
   });
   const ipdPatientsCount = Math.max(ipdPatientsList.length, ipdAdmissions.length, admissionsCount);
 
@@ -11758,11 +11797,11 @@ function viewReportsAnalytics() {
   });
   const opdPatientsCount = opdPatientsList.length;
 
-  // Both IP and OP encounters are included in Footfall & Encounters
+  // Both IP and OP registrations and encounters are included in Footfall & Encounters
   const opdEncounters = Math.max(opdPatientsCount, apptsCount);
   const ipdEncounters = Math.max(ipdPatientsCount, admissionsCount);
   const homeEncounters = Math.max(homePatientsCount, homeVisitsCount);
-  const totalFootfall = opdEncounters + ipdEncounters + homeEncounters;
+  const totalFootfall = Math.max(patientsCount, (opdEncounters + ipdEncounters + homeEncounters));
 
   const totalCareSettings = totalFootfall || 1;
   const opdShare = totalFootfall > 0 ? Math.round((opdEncounters / totalCareSettings) * 100) : 0;
@@ -12347,7 +12386,8 @@ document.addEventListener('click', async e => {
         const reportedSymptoms = $('#ast-reported-symptoms')?.value?.trim() || astDraft?.reported_symptoms || ptObj.data?.concern || '';
         const baselineMeasurements = $('#ast-baseline-measurements')?.value?.trim() || astDraft?.baseline_measurements || '';
         const precautions = $('#ast-precautions')?.value?.trim() || astDraft?.precautions || '';
-        const vasScore = Number($('#ast-vas-score')?.value) || astDraft?.vas_score || 4;
+        const vasInputVal = $('#ast-vas-score')?.value?.trim();
+        const vasScore = (vasInputVal !== '' && vasInputVal !== undefined && !isNaN(Number(vasInputVal))) ? Number(vasInputVal) : ((astDraft?.vas_score !== '' && astDraft?.vas_score !== undefined && !isNaN(Number(astDraft.vas_score))) ? Number(astDraft.vas_score) : null);
         const romNotes = $('#ast-rom-notes')?.value?.trim() || astDraft?.rom_notes || '';
         const mmtNotes = $('#ast-mmt-notes')?.value?.trim() || astDraft?.mmt_notes || '';
         const pastHistoryOpt = $('#ast-past-history-opt')?.value?.trim() || astDraft?.past_history || '';
@@ -12360,6 +12400,8 @@ document.addEventListener('click', async e => {
           history: reportedSymptoms + (pastHistoryOpt ? ` | Prior History: ${pastHistoryOpt}` : ''),
           baseline: baselineMeasurements,
           pain: vasScore,
+          vas_score: vasScore,
+          pain_score: vasScore,
           rom: clinicalFindings + (romNotes ? `; ROM: ${romNotes}` : ''),
           strength: clinicalFindings + (mmtNotes ? `; MMT: ${mmtNotes}` : ''),
           gait: 'Recorded',
@@ -12379,6 +12421,7 @@ document.addEventListener('click', async e => {
             baseline_measurements: baselineMeasurements,
             precautions: precautions,
             vas_score: vasScore,
+            pain_score: vasScore,
             rom_notes: romNotes,
             mmt_notes: mmtNotes,
             past_history: pastHistoryOpt,
@@ -12396,14 +12439,8 @@ document.addEventListener('click', async e => {
 
         // Reset details of previous patient so the form is clean like a fresh page
         astDraft = null;
-        const remainingUnassessed = (s?.patients || []).filter(p => p.id !== pId && !(s?.assessments || []).some(a => a.patient === p.id && (a.status === 'Signed' || a.data?.status === 'Signed')));
-        if (remainingUnassessed.length > 0) {
-          astSelectedPatient = remainingUnassessed[0].id;
-          selected = remainingUnassessed[0].id;
-        } else {
-          astSelectedPatient = null;
-          selected = null;
-        }
+        astSelectedPatient = null;
+        selected = null;
         await refresh();
         toast(isFinal ? `✓ Clinical assessment saved and signed for ${ptObj.name || 'patient'}!` : `Draft assessment saved for ${ptObj.name || 'patient'}.`, 'success');
       } catch (err) {

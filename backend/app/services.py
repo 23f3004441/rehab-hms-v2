@@ -1584,8 +1584,12 @@ def apply(db, action: str, x, actor: User):
                     })
                     existing_data['amendments'] = amends
                 else:
+                    nested_data = data.get('data') if isinstance(data.get('data'), dict) else {}
+                    for k, v in nested_data.items():
+                        if v is not None:
+                            existing_data[k] = v
                     for k, v in data.items():
-                        if k not in ('patient', 'assessment_id') and v is not None:
+                        if k not in ('patient', 'assessment_id', 'data') and v is not None:
                             existing_data[k] = v
                     
                     if data.get('doctor_action') == 'approve' or req_status == 'Signed':
@@ -1608,14 +1612,24 @@ def apply(db, action: str, x, actor: User):
         if not entity:
             ast_count = db.scalar(select(func.count(Assessment.id))) or 0
             as_code = f"AS-{ast_count + 1:04d}"
+            nested_data = data.get('data') if isinstance(data.get('data'), dict) else {}
+            vas_val = data.get('vas_score')
+            if vas_val is None or str(vas_val).strip() == '':
+                vas_val = nested_data.get('vas_score') or data.get('pain_score') or nested_data.get('pain_score')
+            
             ast_data = {
+                **nested_data,
                 **data,
                 'assessment_id': as_code,
-                'date': data.get('assessment_date') or today(),
+                'date': data.get('assessment_date') or nested_data.get('date') or today(),
                 'clinician': actor.name,
                 'clinician_role': actor.role,
                 'status': req_status
             }
+            if vas_val is not None and str(vas_val).strip() != '':
+                ast_data['vas_score'] = vas_val
+                ast_data['pain_score'] = vas_val
+
             if req_status == 'Signed':
                 ast_data['signed_by'] = actor.name
                 ast_data['signed_at'] = now().strftime('%d %b %Y, %H:%M')
@@ -1636,7 +1650,7 @@ def apply(db, action: str, x, actor: User):
             if getattr(x, 'fee', 0) > 0:
                 charge(db, pid, x.fee, 'Physiotherapy clinical assessment', 'assessment:' + entity.id, actor)
 
-        # Update patient record with diagnosis and setting
+        # Update patient record with diagnosis, setting and pain score
         p_rec = db.get(Patient, pid)
         if p_rec:
             p_data = dict(p_rec.data or {})
@@ -1645,6 +1659,12 @@ def apply(db, action: str, x, actor: User):
             if entity.care_setting:
                 p_data['care_setting'] = entity.care_setting
                 p_rec.care_setting = entity.care_setting
+            vas_to_save = entity.data.get('vas_score') or entity.data.get('pain_score')
+            if vas_to_save is not None and str(vas_to_save).strip() != '':
+                p_data['pain_score'] = str(vas_to_save)
+                vitals = dict(p_data.get('vitals') or {})
+                vitals['pain_score'] = str(vas_to_save)
+                p_data['vitals'] = vitals
             p_rec.data = p_data
 
     elif action == 'plan':
