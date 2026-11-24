@@ -11402,21 +11402,12 @@ function viewClinicalAssessment() {
           </div>
         </div>
 
-        <!-- Form Row 4: Baseline measurements (1fr), Precautions (1fr) -->
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:24px;">
-          <div>
-            <label style="font-size:13px;font-weight:600;color:#111B2E;display:block;margin-bottom:6px;">
-              Baseline measurements
-            </label>
-            <textarea id="ast-baseline-measurements" rows="3" placeholder="Record validated baseline measurements." style="width:100%;padding:12px 14px;border-radius:10px;border:1px solid #E2E8E7;background:#FFFFFF;font-size:13.5px;color:#111B2E;resize:vertical;min-height:90px;">${esc(astDraft.baseline_measurements || '')}</textarea>
-          </div>
-
-          <div>
-            <label style="font-size:13px;font-weight:600;color:#111B2E;display:block;margin-bottom:6px;">
-              Precautions & Red Flags <span style="color:#D95468;">*</span>
-            </label>
-            <textarea id="ast-precautions" rows="3" placeholder="Document relevant precautions, allergies, and red flags." style="width:100%;padding:12px 14px;border-radius:10px;border:1px solid #E2E8E7;background:#FFFFFF;font-size:13.5px;color:#111B2E;resize:vertical;min-height:90px;">${esc(astDraft.precautions || '')}</textarea>
-          </div>
+        <!-- Form Row 4: Precautions & Red Flags -->
+        <div style="margin-bottom:24px;">
+          <label style="font-size:13px;font-weight:600;color:#111B2E;display:block;margin-bottom:6px;">
+            Precautions & Red Flags <span style="color:#D95468;">*</span>
+          </label>
+          <textarea id="ast-precautions" rows="3" placeholder="Document relevant precautions, allergies, and red flags." style="width:100%;padding:12px 14px;border-radius:10px;border:1px solid #E2E8E7;background:#FFFFFF;font-size:13.5px;color:#111B2E;resize:vertical;min-height:90px;">${esc(astDraft.precautions || '')}</textarea>
         </div>
 
         <!-- Detailed Functional Scales, Joint ROM & Extended History (Static Section) -->
