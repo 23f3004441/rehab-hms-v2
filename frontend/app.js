@@ -18519,15 +18519,15 @@ function renderSmartTodaysRoster() {
           <table class="table-modern todays-sessions-table" style="width:100%;margin:0;border-collapse:collapse;font-size:12.5px;">
             <thead>
               <tr style="background:#f8fafc;border-bottom:1.5px solid #cbd5e1;color:#475569;font-size:11.5px;text-transform:uppercase;letter-spacing:0.5px;">
-                <th style="padding:10px 14px;text-align:left;white-space:nowrap;width:110px;">Session Time</th>
-                <th style="padding:10px 14px;text-align:left;min-width:170px;">Patient Details</th>
+                <th style="padding:10px 14px;text-align:left;min-width:180px;">Patient Details</th>
                 <th style="padding:10px 14px;text-align:left;min-width:130px;">Plan / Session</th>
+                <th style="padding:10px 14px;text-align:left;white-space:nowrap;width:120px;">Session Time</th>
                 <th style="padding:10px 14px;text-align:left;min-width:190px;">Condition / Therapy</th>
                 <th style="padding:10px 14px;text-align:left;min-width:130px;">Therapist</th>
                 <th style="padding:10px 14px;text-align:left;min-width:110px;">Room</th>
                 <th style="padding:10px 14px;text-align:center;width:80px;">Duration</th>
                 <th style="padding:10px 14px;text-align:center;width:110px;">Status</th>
-                <th style="padding:10px 14px;text-align:right;width:140px;min-width:140px;">Actions</th>
+                <th style="padding:10px 14px;text-align:right;width:310px;min-width:310px;">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -18578,13 +18578,7 @@ function renderSmartTodaysRoster() {
                 return `
                   <tr style="border-bottom:1px solid #f1f5f9;transition:background 0.12s ease;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='transparent'">
                     
-                    <!-- 1. Session Time -->
-                    <td style="padding:12px 14px;white-space:nowrap;">
-                      <div style="font-weight:700;color:#0f172a;font-size:13.5px;">${apt.time || '10:00 AM'}</div>
-                      <div style="font-size:11px;color:#64748b;margin-top:2px;">${apt.date || todayStr}</div>
-                    </td>
-
-                    <!-- 2. Patient Details -->
+                    <!-- 1. Patient Details -->
                     <td style="padding:12px 14px;">
                       <div style="display:flex;align-items:center;gap:10px;">
                         <div style="width:32px;height:32px;border-radius:50%;font-size:12px;font-weight:700;background:#f0fdfa;color:#0f766e;border:1px solid #ccfbf1;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
@@ -18597,10 +18591,16 @@ function renderSmartTodaysRoster() {
                       </div>
                     </td>
 
-                    <!-- 3. Treatment Plan / Session -->
+                    <!-- 2. Treatment Plan / Session -->
                     <td style="padding:12px 14px;">
                       <div style="font-size:12px;font-weight:700;color:#0f766e;">${esc(planCode)}</div>
                       <div style="font-size:11.5px;color:#475569;margin-top:2px;">Session ${sessionNum} of ${tot}</div>
+                    </td>
+
+                    <!-- 3. Session Time (3rd Column) -->
+                    <td style="padding:12px 14px;white-space:nowrap;">
+                      <div style="font-weight:700;color:#0f172a;font-size:13.5px;">${apt.time || '10:00 AM'}</div>
+                      <div style="font-size:11px;color:#64748b;margin-top:2px;">${apt.date || todayStr}</div>
                     </td>
 
                     <!-- 4. Condition / Therapy -->
@@ -18637,31 +18637,35 @@ function renderSmartTodaysRoster() {
                       </span>
                     </td>
 
-                    <!-- 9. Actions -->
-                    <td style="padding:12px 14px;text-align:right;white-space:nowrap;">
+                    <!-- 9. Actions (Even dimensions: 146px width x 34px height) -->
+                    <td style="padding:10px 14px;text-align:right;white-space:nowrap;width:310px;">
                       ${isDone ? `
-                        <div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">
-                          <button type="button" class="btn btn-outline" data-action="smart-view-completed" data-appt="${apt.id}" data-patient="${pt.id}" style="font-size:12px;padding:5px 12px;border-radius:6px;background:#fff;border:1px solid #cbd5e1;color:#0f172a;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+                        <div style="display:inline-flex;gap:8px;align-items:center;justify-content:flex-end;">
+                          <button type="button" class="btn" data-action="smart-view-completed" data-appt="${apt.id}" data-patient="${pt.id}" style="width:146px;height:34px;box-sizing:border-box;border-radius:6px;background:#fff;border:1.5px solid #cbd5e1;color:#334155;font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;padding:0;margin:0;" title="View completed session details and clinical notes">
                             👁️ View Session
                           </button>
-                          <button type="button" class="btn btn-primary" data-action="book-next-session" data-patient="${pt.id}" data-therapist="${apt.therapist || ''}" data-plan="${apt.plan || apt.care_plan || ''}" style="font-size:12px;padding:5px 12px;border-radius:6px;background:#168F88;border-color:#168F88;color:#fff;font-weight:600;display:inline-flex;align-items:center;gap:4px;box-shadow:0 1px 3px rgba(22,143,136,0.25);" title="Schedule next session for another day">
+                          <button type="button" class="btn primary" data-action="book-next-session" data-patient="${pt.id}" data-therapist="${apt.therapist || ''}" data-plan="${apt.plan || apt.care_plan || ''}" style="width:146px;height:34px;box-sizing:border-box;border-radius:6px;background:#168F88;border:1.5px solid #168F88;color:#fff;font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;box-shadow:0 1px 3px rgba(22,143,136,0.25);padding:0;margin:0;" title="Schedule next session for another day">
                             🗓️ Book Next Session
                           </button>
                         </div>
                       ` : (isInSes ? `
-                        <button type="button" class="btn btn-primary" data-action="smart-start-session" data-appt="${apt.id}" style="font-size:12px;padding:6px 14px;border-radius:6px;background:#8b5cf6;border-color:#8b5cf6;color:#fff;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
-                          Continue Session →
-                        </button>
+                        <div style="display:inline-flex;gap:8px;align-items:center;justify-content:flex-end;">
+                          <button type="button" class="btn primary" data-action="smart-start-session" data-appt="${apt.id}" style="width:146px;height:34px;box-sizing:border-box;border-radius:6px;background:#8b5cf6;border:1.5px solid #8b5cf6;color:#fff;font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;padding:0;margin:0;" title="Continue in-progress clinical session">
+                            Continue Session →
+                          </button>
+                        </div>
                       ` : (isCancelled ? `
-                        <button type="button" class="btn btn-outline" data-action="smart-view-completed" data-appt="${apt.id}" data-patient="${pt.id}" style="font-size:12px;padding:5px 12px;border-radius:6px;background:#fff;border:1px solid #cbd5e1;color:#64748b;font-weight:600;">
-                          View Details
-                        </button>
+                        <div style="display:inline-flex;gap:8px;align-items:center;justify-content:flex-end;">
+                          <button type="button" class="btn" data-action="smart-view-completed" data-appt="${apt.id}" data-patient="${pt.id}" style="width:146px;height:34px;box-sizing:border-box;border-radius:6px;background:#fff;border:1.5px solid #cbd5e1;color:#64748b;font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;padding:0;margin:0;" title="View cancellation details">
+                            View Details
+                          </button>
+                        </div>
                       ` : `
-                        <div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">
-                          <button type="button" class="btn btn-outline" data-action="reschedule-appt" data-value="${apt.id}" style="font-size:12px;padding:5px 10px;border-radius:6px;background:#fff;border:1px solid #cbd5e1;color:#475569;font-weight:600;display:inline-flex;align-items:center;gap:4px;" title="Reschedule session date or time">
+                        <div style="display:inline-flex;gap:8px;align-items:center;justify-content:flex-end;">
+                          <button type="button" class="btn" data-action="reschedule-appt" data-value="${apt.id}" style="width:146px;height:34px;box-sizing:border-box;border-radius:6px;background:#fff;border:1.5px solid #cbd5e1;color:#334155;font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;padding:0;margin:0;" title="Reschedule session date or time">
                             📅 Reschedule
                           </button>
-                          <button type="button" class="btn btn-primary" data-action="smart-start-session" data-appt="${apt.id}" style="font-size:12px;padding:6px 14px;border-radius:6px;background:#168F88;border-color:#168F88;color:#fff;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+                          <button type="button" class="btn primary" data-action="smart-start-session" data-appt="${apt.id}" style="width:146px;height:34px;box-sizing:border-box;border-radius:6px;background:#168F88;border:1.5px solid #168F88;color:#fff;font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;box-shadow:0 1px 3px rgba(22,143,136,0.25);padding:0;margin:0;" title="Start clinical session">
                             Start Session →
                           </button>
                         </div>
