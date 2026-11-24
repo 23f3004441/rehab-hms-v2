@@ -9491,13 +9491,45 @@ function viewTherapySchedule() {
   const pts = s?.patients || [];
   const todayStr = C.today();
 
-  // Build real follow-up reminders from discharged patients & upcoming scheduled appointments
   const addDays = (iso, days) => {
     const dt = new Date(`${iso}T00:00:00`);
     dt.setDate(dt.getDate() + days);
     return dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   };
-  const remindersList = [];
+
+  // Format header date nicely
+  const formatSchedHeaderDate = (dStr) => {
+    try {
+      const dt = new Date(`${dStr}T00:00:00`);
+      const opts = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' };
+      const formatted = dt.toLocaleDateString('en-IN', opts);
+      if (dStr === todayStr) return `${formatted} · Today`;
+      if (dStr === addDays(todayStr, 1)) return `${formatted} · Tomorrow`;
+      if (dStr === addDays(todayStr, -1)) return `${formatted} · Yesterday`;
+      return formatted;
+    } catch {
+      return dStr;
+    }
+  };
+
+  // 7-day quick date picker strip starting from today
+  const next7Days = Array.from({ length: 7 }, (_, i) => addDays(todayStr, i));
+  const dayStripHtml = next7Days.map((d, i) => {
+    const dayDt = new Date(`${d}T00:00:00`);
+    const dayName = i === 0 ? 'Today' : dayDt.toLocaleDateString('en-IN', { weekday: 'short' });
+    const dayNum = dayDt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+    const count = (s?.appointments || []).filter(a => (a.date || '').slice(0, 10) === d && a.status !== 'Cancelled').length;
+    const isSel = d === scheduleDate;
+    return `
+      <button type="button" data-action="view-day-schedule" data-value="${d}" title="View appointments for ${d}" style="padding:5px 11px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;border:1px solid ${isSel ? '#168F88' : '#cbd5e1'};background:${isSel ? '#168F88' : '#fff'};color:${isSel ? '#fff' : '#334155'};display:inline-flex;align-items:center;gap:6px;box-shadow:${isSel ? '0 1px 3px rgba(22,143,136,0.3)' : 'none'};transition:all 0.15s ease;">
+        <span>${dayName}, ${dayNum}</span>
+        <span style="background:${isSel ? 'rgba(255,255,255,0.28)' : (count > 0 ? '#e6f4ee' : '#f1f5f9')};color:${isSel ? '#fff' : (count > 0 ? '#0e6f68' : '#64748b')};padding:1px 6px;border-radius:10px;font-size:11px;font-weight:700;">${count}</span>
+      </button>
+    `;
+  }).join('');
+
+  // 1. Post-Discharge 2-Week & 6-Week Check-in Milestones (Discharged inpatients awaiting follow-up booking)
+  const postDischargeReminders = [];
   (s?.admissions || []).filter(adm => adm.status === 'Discharged').forEach(adm => {
     const pt = pts.find(p => p.id === adm.patient);
     if (!pt) return;
@@ -9510,7 +9542,7 @@ function viewTherapySchedule() {
       const due = addDays(disDate, m.days);
       const hasAppt = (s?.appointments || []).some(ap => ap.patient === pt.id && ap.date >= due && ap.status !== 'Cancelled');
       if (!hasAppt && due >= addDays(todayStr, -14)) {
-        remindersList.push({
+        postDischargeReminders.push({
           patientId: pt.id,
           patientName: pt.name,
           phone: pt.phone || '—',
@@ -9523,21 +9555,28 @@ function viewTherapySchedule() {
       }
     });
   });
+  postDischargeReminders.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+  // 2. Upcoming Scheduled Therapy Sessions (Next 7 Days) - Confirmed bookings needing attendance reminders / day view
+  const upcomingApptsReminders = [];
   (s?.appointments || []).filter(ap => ap.status === 'Scheduled' && ap.date >= todayStr && ap.date <= addDays(todayStr, 7)).forEach(ap => {
     const pt = pts.find(p => p.id === ap.patient);
     if (!pt) return;
-    remindersList.push({
+    upcomingApptsReminders.push({
+      id: ap.id,
       patientId: pt.id,
       patientName: pt.name,
       phone: pt.phone || '—',
-      type: `${ap.purpose || 'Therapy session'} (${ap.time || '10:00'})`,
-      dueDate: ap.date,
+      sessionName: ap.purpose || ap.type || 'Therapy session',
+      time: ap.time || ap.start || '10:00',
+      date: ap.date,
       setting: ap.care_setting || 'OPD',
-      status: ap.date === todayStr ? 'Due Today' : 'Upcoming',
-      therapist: staffName(ap.therapist)
+      status: ap.date === todayStr ? 'Today' : (ap.date === addDays(todayStr, 1) ? 'Tomorrow' : `In ${Math.ceil((new Date(`${ap.date}T00:00:00`) - new Date(`${todayStr}T00:00:00`)) / 86400000)} days`),
+      therapist: staffName(ap.therapist),
+      room: ap.room || 'Therapy 1'
     });
   });
-  remindersList.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  upcomingApptsReminders.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
 
   // Clinician & Doctor Availability strip for scheduleDate (linked with HRMS shifts & leaves)
   const hrmsEmps = s?.hrmsEmployees || [];
@@ -9582,8 +9621,29 @@ function viewTherapySchedule() {
   ` : '';
 
   const schedDailyHtml = `
+    <!-- Day Navigation Bar with Quick 7-Day Selector -->
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap;background:#f8fafc;padding:10px 14px;border:1px solid #e2e8f0;border-radius:8px;">
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button type="button" class="small light" data-action="sched-date-nav" data-value="prev" title="Previous Day" style="padding:5px 11px;font-weight:600;cursor:pointer;border-radius:6px;">
+          ◀ Prev Day
+        </button>
+        <button type="button" class="small ${scheduleDate === todayStr ? 'primary' : 'light'}" data-action="sched-date-nav" data-value="today" style="padding:5px 12px;font-weight:600;cursor:pointer;border-radius:6px;">
+          Today
+        </button>
+        <button type="button" class="small light" data-action="sched-date-nav" data-value="next" title="Next Day" style="padding:5px 11px;font-weight:600;cursor:pointer;border-radius:6px;">
+          Next Day ▶
+        </button>
+        <span style="font-size:13.5px;font-weight:700;color:#0f172a;margin-left:8px;">
+          ${formatSchedHeaderDate(scheduleDate)}
+        </span>
+      </div>
+      <div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;max-width:100%;">
+        ${dayStripHtml}
+      </div>
+    </div>
+
     <div class="filter-bar" style="flex-wrap:wrap;gap:10px;">
-      <label class="filter-bar__field" for="schedule-date">Schedule date
+      <label class="filter-bar__field" for="schedule-date">Jump to date
         <input id="schedule-date" type="date" value="${scheduleDate}">
       </label>
       <label class="filter-bar__field" for="sched-clinician-filter">Doctor / Therapist
@@ -9669,14 +9729,70 @@ function viewTherapySchedule() {
   `;
 
   const schedFollowupsHtml = `
-    <div class="card">
-      <div class="section-head">
+    <!-- Card 1: Confirmed Upcoming Therapy Sessions (Next 7 Days) -->
+    <div class="card" style="margin-bottom:20px;">
+      <div class="section-head" style="margin-bottom:12px;">
         <div>
-          <h3 style="margin:0 0 4px;">Post-Care Follow-up Reminders</h3>
-          <p style="margin:0;font-size:13px;color:#64748b;">Tracking scheduled 2-week and 6-week post-discharge check-ins to ensure recovery continuity.</p>
+          <h3 style="margin:0 0 4px;font-size:16px;color:#0f172a;">Upcoming Session Attendance Reminders (${upcomingApptsReminders.length})</h3>
+          <p style="margin:0;font-size:13px;color:#64748b;">Confirmed scheduled appointments for the next 7 days. Send WhatsApp/SMS reminders to patients, jump to daily schedule, or check in arrived patients.</p>
         </div>
-        <span class="badge teal">Journey Steps 3 & 8</span>
+        <span class="badge teal" style="font-size:12px;">Confirmed Appointments</span>
       </div>
+      <div class="table-scroll">
+      <table class="schedule-table">
+        <thead>
+          <tr>
+            <th>Patient</th>
+            <th>Scheduled Session</th>
+            <th>Scheduled Date</th>
+            <th>Care Setting</th>
+            <th>Assigned Clinician</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${upcomingApptsReminders.map(r => `
+            <tr>
+              <td>
+                <b>${esc(r.patientName)}</b>
+                <br><small style="color:#64748b;">${esc(r.phone)}</small>
+              </td>
+              <td>
+                <b>${esc(r.sessionName)}</b>
+                <br><small style="color:#0e6f68;font-weight:600;">Time: ${esc(r.time)} · Room: ${esc(r.room)}</small>
+              </td>
+              <td>
+                <b>${r.date}</b>
+                <span class="badge ${r.status === 'Today' ? 'amber' : 'teal'}" style="margin-left:6px;font-size:11px;padding:2px 7px;">${r.status}</span>
+              </td>
+              <td><span class="badge-setting ${r.setting === 'IPD' ? 'inpatient' : (r.setting === 'Home' ? 'daycare' : 'outpatient')}" style="font-size:11px;padding:2px 8px;">${r.setting}</span></td>
+              <td>${esc(r.therapist)}</td>
+              <td>
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                  <button type="button" class="small light" data-action="send-reminder-toast" data-value="${esc(r.patientName)}" title="Send WhatsApp/SMS reminder to patient" style="font-size:12px;padding:4px 9px;">💬 Send WA/SMS</button>
+                  <button type="button" class="small light" data-action="view-day-schedule" data-value="${r.date}" title="Open daily appointments for this date" style="font-size:12px;padding:4px 9px;border:1px solid #168F88;color:#0e6f68;background:#f0fdfa;">📅 View in Daily Schedule</button>
+                  ${r.date === todayStr ? `
+                    <button type="button" class="small light" data-action="arrive" data-value="${esc(r.id)}" title="Check in patient" style="font-size:12px;padding:4px 9px;background:#ecfdf5;color:#047857;border:1px solid #10b981;font-weight:600;">✓ Check In</button>
+                  ` : ''}
+                </div>
+              </td>
+            </tr>
+          `).join('') || `<tr><td colspan="6" style="text-align:center;padding:24px;color:#64748b;">No upcoming sessions scheduled in the next 7 days.</td></tr>`}
+        </tbody>
+      </table>
+      </div>
+    </div>
+
+    <!-- Card 2: Post-Discharge Recovery Follow-up Milestones (2 & 6 Weeks) -->
+    <div class="card">
+      <div class="section-head" style="margin-bottom:12px;">
+        <div>
+          <h3 style="margin:0 0 4px;font-size:16px;color:#0f172a;">Post-Discharge Recovery Follow-up Milestones (${postDischargeReminders.length})</h3>
+          <p style="margin:0;font-size:13px;color:#64748b;">Tracking 2-week and 6-week post-discharge check-ins for inpatients who do not yet have a follow-up appointment booked.</p>
+        </div>
+        <span class="badge teal">Journey Steps 3 &amp; 8</span>
+      </div>
+      <div class="table-scroll">
       <table class="schedule-table">
         <thead>
           <tr>
@@ -9690,7 +9806,7 @@ function viewTherapySchedule() {
           </tr>
         </thead>
         <tbody>
-          ${remindersList.map(r => `
+          ${postDischargeReminders.map(r => `
             <tr>
               <td>
                 <b>${esc(r.patientName)}</b>
@@ -9700,17 +9816,18 @@ function viewTherapySchedule() {
               <td>${r.dueDate}</td>
               <td><span class="badge-setting ${r.setting === 'IPD' ? 'inpatient' : (r.setting === 'Home' ? 'daycare' : 'outpatient')}" style="font-size:11px;padding:2px 8px;">${r.setting}</span></td>
               <td>${esc(r.therapist)}</td>
-              <td><span class="badge ${r.status === 'Due Today' ? 'amber' : 'teal'}" style="font-size:11px;padding:2px 8px;">${r.status}</span></td>
+              <td><span class="badge ${r.status === 'Overdue' ? 'red' : (r.status === 'Due Today' ? 'amber' : 'teal')}" style="font-size:11px;padding:2px 8px;">${r.status}</span></td>
               <td>
                 <div style="display:flex;gap:6px;">
-                  <button type="button" class="small primary" data-action="book" data-value="${r.patientId}">+ Book Slot</button>
-                  <button type="button" class="small light" data-action="send-reminder-toast" data-value="${esc(r.patientName)}">SMS Reminder</button>
+                  <button type="button" class="small primary" data-action="book" data-value="${r.patientId}">+ Book Follow-up Slot</button>
+                  <button type="button" class="small light" data-action="send-reminder-toast" data-value="${esc(r.patientName)}">Recall SMS</button>
                 </div>
               </td>
             </tr>
-          `).join('') || `<tr><td colspan="7" style="text-align:center;padding:28px;color:#64748b;">No post-discharge or upcoming follow-up reminders due.</td></tr>`}
+          `).join('') || `<tr><td colspan="7" style="text-align:center;padding:24px;color:#64748b;">No post-discharge follow-up milestones pending booking.</td></tr>`}
         </tbody>
       </table>
+      </div>
     </div>
   `;
 
@@ -9722,13 +9839,15 @@ function viewTherapySchedule() {
     })}
 
     <!-- Scheduling Tab Switch -->
-    <div style="display:flex;gap:12px;margin-bottom:18px;border-bottom:1px solid #e2e8f0;align-items:center;">
+    <div style="display:flex;gap:12px;margin-bottom:18px;border-bottom:1px solid #e2e8f0;align-items:center;flex-wrap:wrap;">
       <button type="button" class="tab-link-btn ${schedView === 'daily' ? 'active' : ''}" data-action="set-sched-view" data-value="daily">
         Daily Appointments
+        <span class="badge ${allDayAppts.length ? 'teal' : 'light'}" style="margin-left:6px;font-size:11px;padding:2px 7px;">${allDayAppts.length} on ${scheduleDate === todayStr ? 'Today' : scheduleDate}</span>
       </button>
       <button type="button" class="tab-link-btn ${schedView === 'followup' ? 'active' : ''}" data-action="set-sched-view" data-value="followup">
-        Follow-up Reminders (2 & 6 weeks)
-        <span class="badge amber" style="margin-left:6px;font-size:11px;padding:2px 7px;">${remindersList.length} Due</span>
+        Reminders &amp; Milestones
+        ${upcomingApptsReminders.length ? `<span class="badge teal" style="margin-left:6px;font-size:11px;padding:2px 7px;">${upcomingApptsReminders.length} Upcoming Sessions</span>` : ''}
+        ${postDischargeReminders.length ? `<span class="badge amber" style="margin-left:4px;font-size:11px;padding:2px 7px;">${postDischargeReminders.length} Post-Discharge</span>` : ''}
       </button>
     </div>
 
@@ -15387,8 +15506,28 @@ document.addEventListener('click', async e => {
       syncNavGroupForPage('Scheduling');
       render();
     }
+    else if (a === 'sched-date-nav') {
+      const cur = scheduleDate || C.today();
+      const dt = new Date(`${cur}T00:00:00`);
+      if (v === 'prev') dt.setDate(dt.getDate() - 1);
+      else if (v === 'next') dt.setDate(dt.getDate() + 1);
+      else if (v === 'today') {
+        scheduleDate = C.today();
+        render();
+        return;
+      }
+      scheduleDate = dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      render();
+    }
+    else if (a === 'view-day-schedule') {
+      scheduleDate = v;
+      schedView = 'daily';
+      page = 'Daily Appointments';
+      syncNavGroupForPage('Scheduling');
+      render();
+    }
     else if (a === 'send-reminder-toast') {
-      toast(`Follow-up reminder notification sent for ${v}.`);
+      toast(`Appointment attendance reminder sent for ${v} via WhatsApp / SMS.`);
     }
     else if (a === 'filter-sched') {
       scheduleFilter = v;
