@@ -597,6 +597,21 @@ class FollowupActionInput(PatientRef):
 class BedReadyInput(Input):
     bed: Short
 
+class RoomBedConfigureInput(Input):
+    model_config = ConfigDict(extra='ignore')
+    room: Short
+    target_capacity: int = Field(default=1, ge=1, le=50)
+    prefix: Short | None = None
+
+class BedAddInput(Input):
+    model_config = ConfigDict(extra='ignore')
+    room: Short
+    bed_id: Short
+
+class BedDeleteInput(Input):
+    model_config = ConfigDict(extra='ignore')
+    bed_id: Short
+
 
 class ExerciseInput(Input):
     model_config = ConfigDict(extra='ignore')
@@ -1380,6 +1395,9 @@ SCHEMAS = dict(
     payment=PayInput,
     discharge=DischargeInput,
     bedReady=BedReadyInput,
+    roomBedConfigure=RoomBedConfigureInput,
+    bedAdd=BedAddInput,
+    bedDelete=BedDeleteInput,
     settings=SettingsInput,
     closeDay=CloseInput,
     reopenDay=ReopenDayInput,

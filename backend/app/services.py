@@ -2074,8 +2074,20 @@ def apply(db, action: str, x, actor: User):
                 if a.therapist == x.therapist:
                     th_title = therapist.name if therapist else "Selected clinician"
                     require(False, f"{th_title} already has an active session scheduled at {a.time}. Please choose another time or clinician.", 409)
-                if a.room == x.room and x.room not in {'Bedside', 'Home visit'}:
-                    require(False, f"Room '{x.room}' is already occupied at {a.time}. Please select an available room.", 409)
+
+        # Multi-bed room vacancy check: only conflict if all beds in this room are occupied
+        if x.room not in {'Bedside', 'Home visit'}:
+            room_beds = db.scalars(select(Bed).where(Bed.room == x.room)).all()
+            room_cap = len(room_beds) if room_beds else 1
+            overlapping_room_appts = [
+                a for a in db.scalars(select(Appointment).where(
+                    Appointment.date == data['date'],
+                    Appointment.room == x.room,
+                    Appointment.status.not_in(['Cancelled', 'No-show'])
+                )).all()
+                if start < (int(a.time[:2]) * 60 + int(a.time[3:])) + a.duration and (int(a.time[:2]) * 60 + int(a.time[3:])) < start + x.duration
+            ]
+            require(len(overlapping_room_appts) < room_cap, f"All {room_cap} bed vacancies in '{x.room}' are occupied at {t_val.strftime('%H:%M')}. Please choose another room or time.", 409)
         appt_dict = {k: v for k, v in data.items() if k in {'patient', 'plan', 'therapist', 'date', 'duration', 'room', 'purpose'}}
         entity = Appointment(**appt_dict, time=t_val.strftime('%H:%M'), status='Scheduled')
 
@@ -2617,6 +2629,55 @@ def apply(db, action: str, x, actor: User):
         entity = db.get(Bed, x.bed)
         require(entity and entity.status == 'Cleaning', 'Only a cleaning bed can be released.')
         entity.status = 'Ready' 
+
+    elif action == 'roomBedConfigure':
+        room_name = x.room.strip()
+        target_cap = int(x.target_capacity)
+        require(target_cap >= 1, 'Room vacancy capacity must be at least 1.')
+        existing_beds = db.scalars(select(Bed).where(Bed.room == room_name).order_by(Bed.id)).all()
+        cur_count = len(existing_beds)
+        prefix = (x.prefix or '').strip()
+        if not prefix:
+            parts = room_name.split()
+            if len(parts) >= 2 and parts[1].isdigit():
+                prefix = f"T{parts[1]}" if 'therap' in parts[0].lower() else f"{parts[0][0].upper()}{parts[1]}"
+            else:
+                prefix = ''.join([p[0].upper() for p in parts[:2]]) or "B"
+
+        if target_cap > cur_count:
+            idx = 1
+            added = 0
+            needed = target_cap - cur_count
+            while added < needed and idx <= 99:
+                b_id = f"{prefix}-{idx:02d}"
+                if not db.get(Bed, b_id):
+                    db.add(Bed(id=b_id, room=room_name, status='Ready'))
+                    added += 1
+                idx += 1
+        elif target_cap < cur_count:
+            active_beds = set(db.scalars(select(Admission.bed).where(Admission.status == 'Active')).all())
+            removable = [b for b in existing_beds if b.id not in active_beds and b.status == 'Ready']
+            diff = cur_count - target_cap
+            require(len(removable) >= diff, f"Cannot reduce capacity to {target_cap}. Some beds are currently occupied or in cleaning.")
+            for b in removable[-diff:]:
+                db.delete(b)
+        db.flush()
+        refreshed = db.scalars(select(Bed).where(Bed.room == room_name)).first()
+        entity = refreshed or db.get(Bed, existing_beds[0].id if existing_beds else 'B-01')
+
+    elif action == 'bedAdd':
+        b_id = x.bed_id.strip()
+        require(not db.get(Bed, b_id), f"Bed '{b_id}' already exists.")
+        entity = Bed(id=b_id, room=x.room.strip(), status='Ready')
+        db.add(entity)
+
+    elif action == 'bedDelete':
+        b_id = x.bed_id.strip()
+        entity = db.get(Bed, b_id)
+        require(entity, f"Bed '{b_id}' not found.")
+        active_adm = db.scalar(select(Admission.id).where(Admission.bed == b_id, Admission.status == 'Active'))
+        require(not active_adm, f"Bed '{b_id}' cannot be deleted because an active inpatient is currently admitted to it.")
+        db.delete(entity) 
 
     elif action == 'settings':
         entity = db.get(Settings, 1)

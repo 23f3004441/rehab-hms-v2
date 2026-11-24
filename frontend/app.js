@@ -8759,6 +8759,10 @@ function viewBedBoard() {
         <p>Real-time inpatient capacity (20 beds). Track patient admissions, bed sanitisation turnover and ward allocation.</p>
       </div>
       <div style="display:flex;gap:10px;align-items:center;">
+        <button type="button" class="btn light" data-action="open-manage-room-beds-modal" style="font-size:13px;padding:8px 14px;font-weight:600;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;background:#ffffff;border:1px solid #cbd5e1;color:#0f172a;" title="Edit room capacities and manage linked beds">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#168F88" stroke-width="2"><path d="M2 4v16M2 8h18a2 2 0 0 1 2 2v10M2 17h20M6 8v9"/></svg>
+          ⚙️ Configure Room Vacancies
+        </button>
         <button type="button" class="primary" data-action="nav" data-value="New Admission" style="font-size:13px;padding:8px 16px;font-weight:600;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           Admit Patient
@@ -8950,6 +8954,106 @@ function viewBedBoard() {
 }
 window.viewBedBoard = viewBedBoard;
 window.viewBeds = viewBedBoard; // Backward compatibility alias
+
+function openManageRoomBedsModal() {
+  const allBeds = s?.beds || [];
+  const allAdmissions = s?.admissions || [];
+  const activeAdmissions = allAdmissions.filter(a => a.status === 'Active');
+  const occupiedBedIds = new Set(activeAdmissions.map(a => a.bed));
+
+  const defaultRooms = ['Therapy 1', 'Therapy 2', 'Neuro gym', 'Rehab ward A', 'Rehab ward B'];
+  const bedRooms = Array.from(new Set(allBeds.map(b => b.room).filter(Boolean)));
+  const allRooms = Array.from(new Set([...defaultRooms, ...bedRooms]));
+
+  modal('⚙️ Configure Room Vacancies & Linked Beds', `
+    <div style="padding:4px 0 10px;">
+      <p style="font-size:12.5px;color:#64748b;margin:0 0 16px;">
+        Adjust the number of physical beds/stations for each room. The number of beds defines the maximum simultaneous capacity (vacancies) of each room.
+      </p>
+
+      <div style="display:flex;flex-direction:column;gap:14px;max-height:60vh;overflow-y:auto;padding-right:4px;">
+        ${allRooms.map(rm => {
+          const roomBeds = allBeds.filter(b => b.room === rm);
+          const bedCount = roomBeds.length;
+          const occCount = roomBeds.filter(b => occupiedBedIds.has(b.id)).length;
+          const cleanCount = roomBeds.filter(b => b.status === 'Cleaning' && !occupiedBedIds.has(b.id)).length;
+          const freeCount = Math.max(0, bedCount - occCount - cleanCount);
+          const isWard = rm.toLowerCase().includes('ward');
+          const isGym = rm.toLowerCase().includes('gym');
+          const roomIcon = isWard ? '🏥' : (isGym ? '🏋️' : '🩺');
+          const inputId = 'cap-input-' + rm.replace(/[^a-zA-Z0-9]/g, '_');
+
+          return `
+            <div class="card" style="padding:14px 16px;border:1px solid #e2e8f0;border-radius:10px;background:#ffffff;">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span style="font-size:20px;">${roomIcon}</span>
+                  <div>
+                    <strong style="font-size:14px;color:#0f172a;">${esc(rm)}</strong>
+                    <div style="font-size:11.5px;color:#64748b;margin-top:2px;">
+                      ${isWard ? 'Inpatient Ward' : 'Clinical Treatment Room'} · 
+                      <b style="color:#059669;">${freeCount} Available</b>, 
+                      <b style="color:#d97706;">${occCount} Occupied</b>
+                      ${cleanCount > 0 ? `, <b style="color:#0284c7;">${cleanCount} Cleaning</b>` : ''}
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Editable Vacancy Stepper Form -->
+                <form data-form="roomBedConfigure" style="display:flex;align-items:center;gap:8px;margin:0;">
+                  <input type="hidden" name="room" value="${esc(rm)}">
+                  <span style="font-size:12px;font-weight:600;color:#475569;">Beds / Vacancies:</span>
+                  <div style="display:inline-flex;align-items:center;border:1.5px solid #cbd5e1;border-radius:6px;overflow:hidden;background:#fff;">
+                    <button type="button" class="btn-stepper-dec" data-target="${inputId}" style="padding:4px 9px;border:none;background:#f1f5f9;cursor:pointer;font-weight:700;font-size:14px;color:#334155;">−</button>
+                    <input type="number" name="target_capacity" id="${inputId}" value="${bedCount}" min="${Math.max(1, occCount)}" max="50" style="width:44px;text-align:center;border:none;font-weight:700;font-size:13px;padding:4px 2px;outline:none;" required>
+                    <button type="button" class="btn-stepper-inc" data-target="${inputId}" style="padding:4px 9px;border:none;background:#f1f5f9;cursor:pointer;font-weight:700;font-size:14px;color:#334155;">+</button>
+                  </div>
+                  <button type="submit" class="btn primary small" style="padding:5px 12px;font-size:12px;background:#168F88;border-color:#168F88;font-weight:600;">
+                    Update
+                  </button>
+                </form>
+              </div>
+
+              <!-- Linked Bed Badges -->
+              <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-top:8px;border-top:1px dashed #e2e8f0;">
+                <span style="font-size:11px;font-weight:600;color:#64748b;margin-right:4px;">Linked Beds (${bedCount}):</span>
+                ${roomBeds.map(b => {
+                  const isOcc = occupiedBedIds.has(b.id);
+                  const isCln = !isOcc && b.status === 'Cleaning';
+                  let bStyle = 'background:#dcfce7;color:#15803d;border:1px solid #86efac;';
+                  let bTag = 'Free';
+                  if (isOcc) {
+                    bStyle = 'background:#fef3c7;color:#b45309;border:1px solid #fde68a;';
+                    bTag = 'Occupied';
+                  } else if (isCln) {
+                    bStyle = 'background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd;';
+                    bTag = 'Cleaning';
+                  }
+                  return `
+                    <span style="font-size:11.5px;padding:3px 8px;border-radius:6px;display:inline-flex;align-items:center;gap:6px;${bStyle}">
+                      <b>${esc(b.id)}</b> <small style="font-size:10px;opacity:0.85;">(${bTag})</small>
+                      ${(!isOcc && !isCln) ? `
+                        <button type="button" data-action="quick-delete-room-bed" data-bed="${esc(b.id)}" style="background:none;border:none;color:#ef4444;cursor:pointer;padding:0 2px;font-size:11px;font-weight:bold;" title="Delete empty bed ${esc(b.id)}">✕</button>
+                      ` : ''}
+                    </span>
+                  `;
+                }).join('')}
+                <button type="button" data-action="prompt-add-bed" data-room="${esc(rm)}" style="font-size:11px;padding:2px 8px;border-radius:6px;border:1px dashed #168F88;background:#f0fdfa;color:#168F88;font-weight:600;cursor:pointer;">
+                  + Add Bed
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div style="margin-top:16px;text-align:right;">
+        <button type="button" class="btn light" data-action="dismiss" style="font-size:13px;padding:8px 16px;">Done</button>
+      </div>
+    </div>
+  `);
+}
+window.openManageRoomBedsModal = openManageRoomBedsModal;
 
 // --- 2. NEW ADMISSION VIEW ---
 function viewNewAdmission() {
@@ -16858,6 +16962,36 @@ document.addEventListener('click', async e => {
       bedWardFilter = v;
       render();
     }
+    else if (a === 'open-manage-room-beds-modal') {
+      openManageRoomBedsModal();
+    }
+    else if (a === 'quick-delete-room-bed') {
+      const bId = e.target.dataset.bed || v;
+      if (confirm(`Remove bed '${bId}'?`)) {
+        try {
+          await transact('bedDelete', { bed_id: bId });
+          toast(`Bed '${bId}' removed.`);
+          await refresh();
+          openManageRoomBedsModal();
+        } catch (err) {
+          toast(err?.message || `Failed to remove bed '${bId}'.`, 'error');
+        }
+      }
+    }
+    else if (a === 'prompt-add-bed') {
+      const roomName = e.target.dataset.room || v;
+      const bId = prompt(`Enter Bed / Station ID for ${roomName}:`, `${roomName.split(' ')[0][0].toUpperCase()}${roomName.split(' ')[1] || '1'}-01`);
+      if (bId && bId.trim()) {
+        try {
+          await transact('bedAdd', { room: roomName, bed_id: bId.trim() });
+          toast(`Bed '${bId.trim()}' added to ${roomName}!`);
+          await refresh();
+          openManageRoomBedsModal();
+        } catch (err) {
+          toast(err?.message || `Failed to add bed.`, 'error');
+        }
+      }
+    }
     else if (a === 'mark-bed-cleaned') {
       const bedId = e.target.dataset.bed || v;
       try {
@@ -17521,7 +17655,19 @@ document.addEventListener('submit', async e => {
   try {
     await transact(formAction, data, form.dataset.key);
     $('#dialog').close();
-    if (form.dataset.form === 'userDelete') toast('Staff account deleted successfully.');
+    if (form.dataset.form === 'roomBedConfigure') {
+      toast(`Room '${data.room}' capacity updated to ${data.target_capacity} beds!`);
+      await refresh();
+      openManageRoomBedsModal();
+      return;
+    }
+    else if (form.dataset.form === 'bedAdd') {
+      toast(`Bed '${data.bed_id}' added to ${data.room}!`);
+      await refresh();
+      openManageRoomBedsModal();
+      return;
+    }
+    else if (form.dataset.form === 'userDelete') toast('Staff account deleted successfully.');
     else if (form.dataset.form === 'roleDelete') {
       selectedRoleConfigId = 'therapist';
       localRoleDraft = null;
@@ -23657,82 +23803,94 @@ document.addEventListener('keydown', e => {
 // Room Occupancy & Capacity Monitoring
 // ------------------------------------------------------------------------------------------------
 function getRoomOccupancyStatus(targetDate, targetTime, duration = 45) {
-  const rooms = [
+  const allBeds = s?.beds || [];
+  const defaultRooms = [
     { id: 'Therapy 1', name: 'Therapy 1', type: 'clinic' },
     { id: 'Therapy 2', name: 'Therapy 2', type: 'clinic' },
     { id: 'Neuro gym', name: 'Neuro gym', type: 'clinic' },
     { id: 'Bedside', name: 'Bedside', type: 'bedside' },
     { id: 'Home visit', name: 'Home visit', type: 'home' }
   ];
-  if (!targetTime) {
-    return {
-      rooms: rooms.map(r => ({ ...r, occupied: false, details: 'Present & Available' })),
-      presentCount: rooms.length,
-      filledCount: 0,
-      freeCount: rooms.length
-    };
-  }
-
-  const curStart = parseInt(targetTime.slice(0, 2), 10) * 60 + parseInt(targetTime.slice(3), 10);
-  const curEnd = curStart + duration;
 
   const appts = (s?.appointments || []).filter(a =>
     a.date === targetDate && !['Cancelled', 'No-show', 'No Show'].includes(a.status)
   );
 
-  let filledCount = 0;
-  const evaluatedRooms = rooms.map(r => {
-    // Only physical clinic rooms conflict (Bedside and Home visits support concurrent staff)
-    const conflict = appts.find(a => {
+  const curStart = targetTime ? (parseInt(targetTime.slice(0, 2), 10) * 60 + parseInt(targetTime.slice(3), 10)) : 0;
+  const curEnd = curStart + duration;
+
+  let totalFacilityPresent = 0;
+  let totalFacilityFilled = 0;
+
+  const evaluatedRooms = defaultRooms.map(r => {
+    // Physical beds configured for this room in s.beds
+    const linkedBeds = allBeds.filter(b => b.room === r.id);
+    const roomCapacity = linkedBeds.length || (['Bedside', 'Home visit'].includes(r.id) ? 10 : 1);
+    totalFacilityPresent += roomCapacity;
+
+    if (!targetTime) {
+      return {
+        ...r,
+        capacity: roomCapacity,
+        occupied: false,
+        filledCount: 0,
+        freeCount: roomCapacity,
+        linkedBeds,
+        details: `${roomCapacity} Bed${roomCapacity > 1 ? 's' : ''} Present & Free`
+      };
+    }
+
+    // Overlapping appointments in this room at this time slot
+    const overlapping = appts.filter(a => {
       if (a.room !== r.id) return false;
       if (['Bedside', 'Home visit'].includes(r.id)) return false;
       const aStart = parseInt(a.time.slice(0, 2), 10) * 60 + parseInt(a.time.slice(3), 10);
       const aDur = parseInt(a.duration, 10) || 45;
-      const aEnd = aStart + aDur;
-      return curStart < aEnd && aStart < curEnd;
+      return curStart < aStart + aDur && aStart < curEnd;
     });
 
-    if (conflict) {
-      filledCount++;
-      const ptObj = (s?.patients || []).find(p => p.id === conflict.patient);
-      const ptName = ptObj ? ptObj.name : 'Patient';
-      const thObj = (s?.staff || []).find(u => u.id === conflict.therapist);
-      const thName = thObj ? thObj.name : '';
-      return {
-        ...r,
-        occupied: true,
-        details: `Booked by ${ptName} (${fmtTime12(conflict.time)}${thName ? ' · ' + thName : ''})`,
-        conflictAppt: conflict
-      };
-    }
+    const roomFilled = overlapping.length;
+    totalFacilityFilled += roomFilled;
+    const roomFree = Math.max(0, roomCapacity - roomFilled);
+    const isFullyOccupied = roomFree === 0;
+
+    const details = isFullyOccupied
+      ? `All ${roomCapacity} beds filled at ${fmtTime12(targetTime)}`
+      : `${roomFree} of ${roomCapacity} beds available (${roomFilled} booked)`;
+
     return {
       ...r,
-      occupied: false,
-      details: 'Present & Available'
+      capacity: roomCapacity,
+      occupied: isFullyOccupied,
+      filledCount: roomFilled,
+      freeCount: roomFree,
+      linkedBeds,
+      details,
+      overlapping
     };
   });
 
   return {
     rooms: evaluatedRooms,
-    presentCount: rooms.length,
-    filledCount: filledCount,
-    freeCount: Math.max(0, rooms.length - filledCount)
+    presentCount: totalFacilityPresent,
+    filledCount: totalFacilityFilled,
+    freeCount: Math.max(0, totalFacilityPresent - totalFacilityFilled)
   };
 }
 
 function renderRoomChips(statusObj, selectedRoomId) {
   return statusObj.rooms.map(rm => {
     const isSelected = rm.id === selectedRoomId;
-    const isOccupied = rm.occupied;
-    if (isOccupied) {
+    const isFullyOccupied = rm.occupied;
+    if (isFullyOccupied) {
       return `
-        <div class="booking-room-chip occupied" data-room="${esc(rm.id)}" style="padding:8px 10px;background:#fef2f2;border:1.5px solid #fca5a5;border-radius:8px;opacity:0.9;" title="Occupied: ${esc(rm.details)}">
+        <div class="booking-room-chip occupied" data-room="${esc(rm.id)}" style="padding:8px 10px;background:#fef2f2;border:1.5px solid #fca5a5;border-radius:8px;opacity:0.9;" title="Full: ${esc(rm.details)}">
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
             <strong style="color:#991b1b;display:flex;align-items:center;gap:4px;">
               <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#ef4444;"></span>
               ${esc(rm.id)}
             </strong>
-            <span style="font-weight:700;font-size:10px;color:#b91c1c;background:#fee2e2;padding:1px 6px;border-radius:4px;">Filled</span>
+            <span style="font-weight:700;font-size:10px;color:#b91c1c;background:#fee2e2;padding:1px 6px;border-radius:4px;">0 / ${rm.capacity} Beds Free</span>
           </div>
           <div style="font-size:10.5px;color:#7f1d1d;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
             ${esc(rm.details)}
@@ -23747,10 +23905,10 @@ function renderRoomChips(statusObj, selectedRoomId) {
             <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#10b981;"></span>
             ${esc(rm.id)}
           </strong>
-          <span style="font-weight:700;font-size:10px;color:#047857;background:#d1fae5;padding:1px 6px;border-radius:4px;">Present</span>
+          <span style="font-weight:700;font-size:10px;color:#047857;background:#d1fae5;padding:1px 6px;border-radius:4px;">${rm.freeCount} / ${rm.capacity} Beds Free</span>
         </div>
         <div style="font-size:10.5px;color:${isSelected ? '#0f766e' : '#64748b'};margin-top:4px;font-weight:${isSelected ? '600' : '400'};">
-          ${isSelected ? '✓ Selected' : 'Click to select'}
+          ${isSelected ? '✓ Selected' : 'Click to select room'}
         </div>
       </div>
     `;
@@ -23828,7 +23986,7 @@ function updateBookingAvailability(targetDate, targetTime) {
       <option value="">Select room...</option>
       ${roomStatus.rooms.map(r => `
         <option value="${esc(r.id)}" ${r.id === nextVal ? 'selected' : ''}>
-          ${esc(r.id)} — ${r.occupied ? '🔴 Filled (' + esc(r.details) + ')' : '🟢 Present & Free'}
+          ${esc(r.id)} (${r.capacity} Beds) — ${r.occupied ? '🔴 Full (0 Free)' : '🟢 ' + r.freeCount + ' / ' + r.capacity + ' Beds Free'}
         </option>
       `).join('')}
     `;
@@ -23996,7 +24154,7 @@ function openBookDialog(explicitPatientId, bd) {
               <option value="">Select room...</option>
               ${roomStatus.rooms.map(r => `
                 <option value="${esc(r.id)}" ${r.id === roomDefault ? 'selected' : ''}>
-                  ${esc(r.id)} — ${r.occupied ? '🔴 Filled (' + esc(r.details) + ')' : '🟢 Present & Free'}
+                  ${esc(r.id)} (${r.capacity} Beds) — ${r.occupied ? '🔴 Full (0 Free)' : '🟢 ' + r.freeCount + ' / ' + r.capacity + ' Beds Free'}
                 </option>
               `).join('')}
             </select>
@@ -24132,6 +24290,22 @@ document.addEventListener('click', e => {
           sub.style.fontWeight = isMatch ? '600' : '400';
         }
       });
+    }
+  }
+
+  const inc = e.target.closest('.btn-stepper-inc');
+  if (inc) {
+    const input = document.getElementById(inc.dataset.target);
+    if (input) {
+      input.value = Math.min(50, (parseInt(input.value, 10) || 0) + 1);
+    }
+  }
+  const dec = e.target.closest('.btn-stepper-dec');
+  if (dec) {
+    const input = document.getElementById(dec.dataset.target);
+    if (input) {
+      const min = parseInt(input.min, 10) || 1;
+      input.value = Math.max(min, (parseInt(input.value, 10) || 1) - 1);
     }
   }
 });

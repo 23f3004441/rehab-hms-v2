@@ -99,7 +99,7 @@ def init_db(engine) -> None:
                 }
             ))
 
-        # 2. Initialize 20 Inpatient Ward Beds
+        # 2. Initialize Inpatient Ward Beds & Therapy Room Stations
         for i in range(1, 21):
             bed_id = f"B-{i:02d}"
             if not db.get(Bed, bed_id):
@@ -108,6 +108,17 @@ def init_db(engine) -> None:
                     room="Rehab ward A" if i <= 10 else "Rehab ward B",
                     status="Ready"
                 ))
+
+        # Default clinical therapy room beds/stations
+        therapy_defaults = [
+            ("Therapy 1", ["T1-01", "T1-02"]),
+            ("Therapy 2", ["T2-01", "T2-02"]),
+            ("Neuro gym", ["NG-01", "NG-02", "NG-03", "NG-04"]),
+        ]
+        for rm, b_ids in therapy_defaults:
+            for b_id in b_ids:
+                if not db.get(Bed, b_id):
+                    db.add(Bed(id=b_id, room=rm, status="Ready"))
 
         # 3. Seed Default Admin User if no users exist
         has_user = db.scalar(select(User.id).limit(1))
