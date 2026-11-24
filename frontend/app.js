@@ -5086,6 +5086,25 @@ function viewRegistrationSuccess(p, title = 'Patient Journey') {
       <!-- Real-Time Patient Journey Stepper Header -->
       ${renderPatientJourneyStepper(journey, p)}
 
+      ${journey.hasOpdToIpd && journey.transitionInfo ? `
+        <div style="background:#f0fdf4;border:1.5px solid #86efac;border-radius:10px;padding:12px 18px;margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;box-shadow:0 1px 4px rgba(0,0,0,0.03);">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <span style="font-size:22px;">🔄</span>
+            <div>
+              <div style="font-size:13.5px;font-weight:700;color:#166534;">
+                Care Setting Timeline: Outpatient (OPD) → Inpatient (IPD)
+              </div>
+              <div style="font-size:12px;color:#15803d;margin-top:2px;">
+                Registered as <b>OPD</b> on <b>${esc(journey.transitionInfo.regWhen)}</b> ${journey.transitionInfo.astWhen ? `• Initial Assessment on <b>${esc(journey.transitionInfo.astWhen)}</b>` : ''} • Transitioned to <b>Inpatient (IPD)</b> on <b>${esc(journey.transitionInfo.ipWhen)}</b> (${esc(journey.transitionInfo.ipSource)})
+              </div>
+            </div>
+          </div>
+          <span class="badge" style="background:#16a34a;color:#fff;font-weight:700;padding:4px 10px;border-radius:12px;font-size:11px;">
+            Inpatient Escalation Active
+          </span>
+        </div>
+      ` : ''}
+
       <!-- Two Column Success Layout -->
       <div class="split-aside">
         <!-- Left Column: Patient ID Card & Quick Actions -->
@@ -6657,18 +6676,77 @@ function getPatientJourney(p) {
   const pData = p.data || {};
   const setting = (pData.care_setting || p.care_setting || 'Outpatient').trim();
 
+  // Registration date & exact time
+  const regIso = pData.registered_at || p.created_at;
+  const regDate = (regIso || '').split('T')[0] || (pData.registration_date) || C.today();
+  let regTime = pData.registration_time || '';
+  if (!regTime && regIso && regIso.includes('T')) {
+    regTime = fmtTime12(regIso.split('T')[1].slice(0, 5));
+  }
+  const regWhen = regTime ? `${fmtDateShort(regDate)} at ${regTime}` : fmtDateShort(regDate);
+
+  // Initial Assessment records
+  const asts = (s?.assessments || []).filter(a => a.patient === pid);
+  const signedAst = asts.find(a => a.status === 'Signed' || (a.data || {}).status === 'Signed');
+  const draftAst = asts.find(a => a.status !== 'Signed' && (a.data || {}).status !== 'Signed');
+  const astObj = signedAst || draftAst;
+  const astIso = astObj ? (astObj.created_at || (astObj.data || {}).assessment_date) : null;
+  const astDate = astIso ? astIso.split('T')[0] : regDate;
+  let astTime = (astObj?.data || {}).assessment_time ? fmtTime12((astObj.data).assessment_time) : '';
+  if (!astTime && astIso && astIso.includes('T')) {
+    astTime = fmtTime12(astIso.split('T')[1].slice(0, 5));
+  }
+  const astWhen = astObj ? (astTime ? `${fmtDateShort(astDate)} at ${astTime}` : fmtDateShort(astDate)) : null;
+
+  // Setting transitions / Inpatient Escalation
+  const transitions = Array.isArray(pData.setting_transitions) ? pData.setting_transitions : [];
+  const ipTrans = transitions.find(t => {
+    const to = String(t.to || '').toUpperCase();
+    return to.includes('IP') || to.includes('INPATIENT');
+  });
+
+  const plans = (s?.plans || []).filter(pl => pl.patient === pid);
+  const activePlan = plans.find(pl => pl.status === 'Active');
+  const draftPlan = plans.find(pl => pl.status !== 'Active');
+  const ipPlan = plans.find(pl => {
+    const cs = String(pl.care_setting || (pl.data || {}).care_setting || '').toUpperCase();
+    return cs.includes('IP') || cs.includes('INPATIENT');
+  });
+  const adm = (s?.admissions || []).find(a => a.patient === pid && a.status !== 'Discharged') || (s?.admissions || []).find(a => a.patient === pid);
+
+  const isCurrentIP = ['Inpatient', 'IPD'].some(x => setting.toUpperCase().includes(x.toUpperCase())) || !!ipPlan || !!adm;
+  const wasOPD = !ipTrans || ['OPD', 'OUTPATIENT', 'DAY CARE'].some(x => String(ipTrans.from || '').toUpperCase().includes(x));
+  const hasOpdToIpd = isCurrentIP && (wasOPD || !!astObj);
+
+  let ipWhen = null;
+  let ipSource = 'Care Planning';
+  if (ipTrans) {
+    ipWhen = ipTrans.at || (ipTrans.date ? (ipTrans.time ? `${fmtDateShort(ipTrans.date)} at ${ipTrans.time}` : fmtDateShort(ipTrans.date)) : '');
+    ipSource = ipTrans.source || 'Care Planning Formulation';
+  } else if (ipPlan) {
+    const plIso = ipPlan.created_at;
+    ipWhen = plIso && plIso.includes('T') ? `${fmtDateShort(plIso.split('T')[0])} at ${fmtTime12(plIso.split('T')[1].slice(0, 5))}` : (plIso ? fmtDateShort(plIso.split('T')[0]) : `${fmtDateShort(C.today())} at 11:00 AM`);
+    ipSource = 'Care Planning Formulation';
+  } else if (adm) {
+    const admIso = adm.created_at;
+    ipWhen = admIso && admIso.includes('T') ? `${fmtDateShort(admIso.split('T')[0])} at ${fmtTime12(admIso.split('T')[1].slice(0, 5))}` : (admIso ? fmtDateShort(admIso.split('T')[0]) : `${fmtDateShort(C.today())} at 11:00 AM`);
+    ipSource = 'Inpatient Bed Admission';
+  } else if (isCurrentIP) {
+    ipWhen = `${fmtDateShort(C.today())} at 11:00 AM`;
+    ipSource = 'Care Planning Formulation';
+  }
+
   // 1. REGISTRATION & INTAKE
-  const regDate = (p.created_at || '').split('T')[0] || (pData.registration_date) || C.today();
   const st1 = {
     id: 1,
     title: 'Patient Registration',
     key: 'registration',
     badge: 'Stage 1',
     status: 'Completed',
-    date: regDate,
+    date: regWhen,
     staff: pData.registered_by || 'Reception Desk',
-    summary: `Registered as ${setting} • Code: ${p.patient_code || pData.patient_id || pid.slice(0, 8)}`,
-    details: `Demographics, contact info, and mandatory consent recorded on file.`,
+    summary: `Registered as ${hasOpdToIpd ? 'Outpatient (OPD)' : setting} on ${regWhen} • Code: ${p.patient_code || pData.patient_id || pid.slice(0, 8)}`,
+    details: `Demographics, contact info, and mandatory consent recorded on file at ${regWhen}.`,
     actionText: 'View Registration Profile',
     actionKey: 'registration',
     icon: '👤'
@@ -6683,10 +6761,14 @@ function getPatientJourney(p) {
     key: 'triage',
     badge: 'Stage 2',
     status: triageDone ? 'Completed' : 'In Progress',
-    date: regDate,
+    date: hasOpdToIpd && ipWhen ? `${regDate} → ${ipWhen.split(' at ')[0]}` : regDate,
     staff: 'Triage Nurse / Reception',
-    summary: `Care Setting: ${setting} • Priority: ${priority}`,
-    details: `Chief Complaint: ${pData.concern || p.concern || 'Awaiting clinical triage notes'}`,
+    summary: hasOpdToIpd
+      ? `Care Setting: OPD (${regWhen}) → Transitioned to IPD (${ipWhen}) • Priority: ${priority}`
+      : `Care Setting: ${setting} • Priority: ${priority}`,
+    details: hasOpdToIpd
+      ? `Initial OPD triage completed at ${regWhen}. Care setting transitioned to Inpatient (IPD) on ${ipWhen} (${ipSource}) for intensive daily inpatient care.`
+      : `Chief Complaint: ${pData.concern || p.concern || 'Awaiting clinical triage notes'}`,
     actionText: triageDone ? 'Review Triage Info' : 'Complete Triage',
     actionKey: 'triage',
     icon: '🏥'
@@ -6694,8 +6776,23 @@ function getPatientJourney(p) {
 
   // 3. APPOINTMENT OR ADMISSION
   let st3 = null;
-  if (['Inpatient', 'IPD'].includes(setting)) {
-    const adm = (s?.admissions || []).find(a => a.patient === pid && a.status !== 'Discharged') || (s?.admissions || []).find(a => a.patient === pid);
+  if (hasOpdToIpd) {
+    const isAdmitted = adm && adm.status !== 'Discharged';
+    st3 = {
+      id: 3,
+      title: 'OPD Consultation & Inpatient Escalation',
+      key: 'admission',
+      badge: 'Stage 3 (OPD → IPD)',
+      status: 'Completed',
+      date: `${regWhen} → ${ipWhen}`,
+      staff: (adm?.data?.primary_therapist) || 'Clinical Lead / Front Desk',
+      summary: `OPD Intake on ${regWhen} • Transitioned to IPD on ${ipWhen}${adm ? ` (Bed ${adm.bed})` : ' (Inpatient Care Plan Active)'}`,
+      details: `Initial consultation & evaluation completed as Outpatient (OPD). Care setting transitioned to Inpatient (IPD) at ${ipWhen} (${ipSource}). ${adm ? `Admitted to Bed ${adm.bed} (Status: ${adm.status || 'Active'}).` : 'Inpatient bed allocation ready.'}`,
+      actionText: adm ? 'View Ward Bed Board' : 'Assign Inpatient Bed',
+      actionKey: 'admission',
+      icon: '🛏️'
+    };
+  } else if (['Inpatient', 'IPD'].includes(setting)) {
     const isAdmitted = adm && adm.status !== 'Discharged';
     st3 = {
       id: 3,
@@ -6755,37 +6852,35 @@ function getPatientJourney(p) {
   }
 
   // 4. CLINICAL ASSESSMENT
-  const asts = (s?.assessments || []).filter(a => a.patient === pid);
-  const signedAst = asts.find(a => a.status === 'Signed' || (a.data || {}).status === 'Signed');
-  const draftAst = asts.find(a => a.status !== 'Signed' && (a.data || {}).status !== 'Signed');
   const st4 = {
     id: 4,
     title: 'Clinical Assessment',
     key: 'assessment',
     badge: 'Stage 4',
     status: signedAst ? 'Completed' : (draftAst ? 'In Progress' : 'Pending'),
-    date: signedAst ? (signedAst.created_at || '').split('T')[0] : (draftAst ? (draftAst.created_at || '').split('T')[0] : null),
+    date: astWhen ? astWhen : (signedAst ? (signedAst.created_at || '').split('T')[0] : (draftAst ? (draftAst.created_at || '').split('T')[0] : null)),
     staff: staffName(signedAst?.author || draftAst?.author) || 'Clinical Lead / Physio',
     summary: signedAst ? `Signed Diagnosis: ${signedAst.diagnosis || (signedAst.data || {}).diagnosis || 'Assessment Finalized'}` : (draftAst ? 'Draft assessment recorded; awaiting clinical lead signature.' : 'Full clinical evaluation & musculoskeletal examination pending.'),
-    details: signedAst ? `Assessment finalized and signed. Ready for Rehabilitation Care Plan.` : (draftAst ? 'Review findings, pain scores, and finalize physician signature.' : 'Perform physical exam, baseline pain scale, and clinical findings.'),
+    details: signedAst 
+      ? `Assessment finalized and signed on ${astWhen || regWhen} (${hasOpdToIpd ? 'Attended initial evaluation as Outpatient OPD; clinical basis for Inpatient Care Plan' : 'Baseline evaluation'}). Ready for Rehabilitation Care Plan.` 
+      : (draftAst ? 'Review findings, pain scores, and finalize physician signature.' : 'Perform physical exam, baseline pain scale, and clinical findings.'),
     actionText: signedAst ? 'View Assessment' : (draftAst ? 'Review & Sign Assessment' : 'Start Clinical Assessment'),
     actionKey: 'assessment',
     icon: '🩺'
   };
 
   // 5. CARE PLANNING
-  const plans = (s?.plans || []).filter(p => p.patient === pid);
-  const activePlan = plans.find(p => p.status === 'Active');
-  const draftPlan = plans.find(p => p.status !== 'Active');
   const st5 = {
     id: 5,
     title: 'Rehabilitation Care Plan',
     key: 'plan',
     badge: 'Stage 5',
     status: activePlan ? 'Completed' : (draftPlan ? 'In Progress' : (signedAst ? 'Pending' : 'Blocked')),
-    date: activePlan ? (activePlan.created_at || '').split('T')[0] : null,
+    date: activePlan ? (activePlan.created_at && activePlan.created_at.includes('T') ? `${fmtDateShort(activePlan.created_at.split('T')[0])} at ${fmtTime12(activePlan.created_at.split('T')[1].slice(0, 5))}` : (activePlan.created_at || '').split('T')[0]) : null,
     staff: staffName(activePlan?.author || draftPlan?.author) || 'Physiotherapist',
-    summary: activePlan ? `Active Plan: ${activePlan.total_sessions || 10} sessions (${(activePlan.data || {}).goal || 'Functional recovery'})` : (signedAst ? 'Ready for plan formulation based on signed assessment.' : 'Prerequisite: Signed Clinical Assessment required before plan formulation.'),
+    summary: activePlan 
+      ? `Active Plan: ${activePlan.total_sessions || 10} sessions (${(activePlan.data || {}).goal || 'Functional recovery'})${hasOpdToIpd ? ` • Formulated for Inpatient (IPD) on ${ipWhen}` : ''}` 
+      : (signedAst ? 'Ready for plan formulation based on signed assessment.' : 'Prerequisite: Signed Clinical Assessment required before plan formulation.'),
     details: activePlan ? `Therapies: ${(activePlan.data || {}).therapies || 'Physiotherapy'} • Est. Total: ₹${(activePlan.data || {}).estimated_total || 0}` : (signedAst ? 'Formulate individualized rehabilitation goals, modalities, and frequency.' : 'Assessment must be signed before Care Plan can be approved.'),
     actionText: activePlan ? 'View Active Care Plan' : (draftPlan ? 'Activate Care Plan' : 'Create Care Plan'),
     actionKey: 'plan',
@@ -6909,7 +7004,9 @@ function getPatientJourney(p) {
     totalCount: allStages.length,
     overallPct,
     activeStage,
-    careSetting: setting
+    careSetting: hasOpdToIpd ? 'IPD (from OPD)' : setting,
+    hasOpdToIpd,
+    transitionInfo: hasOpdToIpd ? { regWhen, astWhen, ipWhen, ipSource } : null
   };
 }
 window.getPatientJourney = getPatientJourney;
@@ -6931,9 +7028,14 @@ function renderPatientJourneyStepper(journey, p) {
         <div style="display:flex;align-items:center;gap:10px;">
           <span style="width:30px;height:30px;border-radius:8px;background:#f0fdfa;color:#168F88;display:inline-flex;align-items:center;justify-content:center;font-size:16px;">🗺️</span>
           <div>
-            <h3 style="margin:0;font-size:15px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:8px;">
+            <h3 style="margin:0;font-size:15px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               Patient Care Journey
               <span style="font-size:11px;font-weight:600;background:#f1f5f9;color:#475569;padding:2px 8px;border-radius:12px;">${esc(journey.careSetting)}</span>
+              ${journey.hasOpdToIpd && journey.transitionInfo ? `
+                <span style="font-size:11px;font-weight:700;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;padding:2px 8px;border-radius:12px;" title="Registered OPD at ${esc(journey.transitionInfo.regWhen)} → Transitioned to IPD at ${esc(journey.transitionInfo.ipWhen)}">
+                  🔄 OPD (${esc(journey.transitionInfo.regWhen.split(' at ')[1] || 'OPD')}) → IPD (${esc(journey.transitionInfo.ipWhen)})
+                </span>
+              ` : ''}
             </h3>
           </div>
         </div>
@@ -10814,7 +10916,7 @@ function viewNewCarePlan() {
       start_date: C.today(),
       target_date: new Date(Date.now() + 28 * 86400000).toISOString().slice(0, 10),
       rate_per_session: 750,
-      discount_pct: 10,
+      discount_pct: 0,
       insurance_cover_pct: 0,
       doctor_approved: true,
       patient_consent: true,
@@ -10823,11 +10925,13 @@ function viewNewCarePlan() {
   }
 
   // Cost calculations
-  const grossTotal = planDraft.total_sessions * planDraft.rate_per_session;
-  const discountAmt = Math.round(grossTotal * (planDraft.discount_pct / 100));
+  const grossTotal = (planDraft.total_sessions || 12) * (planDraft.rate_per_session || 750);
+  const planDiscPct = (planDraft.discount_pct !== undefined && planDraft.discount_pct !== null && !isNaN(Number(planDraft.discount_pct))) ? Number(planDraft.discount_pct) : 0;
+  const planInsPct = (planDraft.insurance_cover_pct !== undefined && planDraft.insurance_cover_pct !== null && !isNaN(Number(planDraft.insurance_cover_pct))) ? Number(planDraft.insurance_cover_pct) : 0;
+  const discountAmt = planDiscPct > 0 ? Math.round(grossTotal * (planDiscPct / 100)) : 0;
   const subtotalAfterDiscount = grossTotal - discountAmt;
-  const insuranceAmt = Math.round(subtotalAfterDiscount * (planDraft.insurance_cover_pct / 100));
-  const netPayable = subtotalAfterDiscount - insuranceAmt;
+  const insuranceAmt = planInsPct > 0 ? Math.round(subtotalAfterDiscount * (planInsPct / 100)) : 0;
+  const netPayable = Math.max(0, subtotalAfterDiscount - insuranceAmt);
 
   return `
     <div class="breadcrumb-nav">
@@ -10963,15 +11067,15 @@ function viewNewCarePlan() {
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1.5fr;gap:16px;background:#f8fafc;padding:16px;border-radius:8px;border:1px solid #e2e8f0;align-items:center;">
           <div>
             <label style="font-size:12px;font-weight:600;color:#64748b;display:block;margin-bottom:3px;">Package Discount %</label>
-            <input type="number" id="plan-discount-pct" min="0" max="100" value="${planDraft.discount_pct}" data-action="plan-calc-estimate" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
+            <input type="number" id="plan-discount-pct" min="0" max="100" value="${planDiscPct > 0 ? planDiscPct : ''}" placeholder="0" data-action="plan-calc-estimate" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
           </div>
           <div>
             <label style="font-size:12px;font-weight:600;color:#64748b;display:block;margin-bottom:3px;">Insurance Cover %</label>
-            <input type="number" id="plan-insurance-pct" min="0" max="100" value="${planDraft.insurance_cover_pct}" data-action="plan-calc-estimate" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
+            <input type="number" id="plan-insurance-pct" min="0" max="100" value="${planInsPct > 0 ? planInsPct : ''}" placeholder="0" data-action="plan-calc-estimate" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
           </div>
           <div style="text-align:right;">
             <div style="font-size:11.5px;color:#64748b;">Discount Savings</div>
-            <div style="font-size:14px;font-weight:700;color:#059669;">- ₹<span id="plan-discount-amt">${discountAmt.toLocaleString('en-IN')}</span></div>
+            <div style="font-size:14px;font-weight:700;color:${discountAmt > 0 ? '#059669' : '#64748b'};"><span id="plan-discount-prefix">${discountAmt > 0 ? '- ' : ''}</span>₹<span id="plan-discount-amt">${discountAmt.toLocaleString('en-IN')}</span></div>
           </div>
           <div style="text-align:right;border-left:1px solid #cbd5e1;padding-left:16px;">
             <div style="font-size:12px;font-weight:600;color:#64748b;">Net Patient Payable</div>
@@ -11074,52 +11178,11 @@ function viewClinicalAssessment() {
 
   // If in queue or review view mode, render those embedded views
   if (astViewMode === 'queue' && typeof viewAssessmentQueue === 'function') {
-    return `
-      <div class="clinical-assessment-page" style="max-width:1200px;margin:0 auto;padding-bottom:60px;">
-        <div class="breadcrumb-nav" style="font-size:12.5px;color:#758395;margin-bottom:8px;display:flex;align-items:center;gap:6px;">
-          <span>Patient Care</span>
-          <span style="color:#CBD5E2;">/</span>
-          <span style="color:#111B2E;font-weight:600;">Clinical Assessment</span>
-        </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:14px;">
-          <div>
-            <div style="display:flex;align-items:center;gap:12px;">
-              <h1 class="page-title">Clinical Assessment</h1>
-              <span style="background:#EAF4EC;color:#168F88;font-size:11.5px;font-weight:600;padding:3px 10px;border-radius:12px;border:1px solid #C4E2D8;">All Patient Records</span>
-            </div>
-            <p style="margin:5px 0 0;font-size:13.5px;color:#758395;">
-              Review completed evaluations and patients awaiting initial assessment.
-            </p>
-          </div>
-        </div>
-        ${viewAssessmentQueue()}
-      </div>
-    `;
+    return viewAssessmentQueue();
   }
 
   if (astViewMode === 'review' && typeof viewDoctorReview === 'function') {
-    return `
-      <div class="clinical-assessment-page" style="max-width:1200px;margin:0 auto;padding-bottom:60px;">
-        <div class="breadcrumb-nav" style="font-size:12.5px;color:#758395;margin-bottom:8px;display:flex;align-items:center;gap:6px;">
-          <span>Patient Care</span>
-          <span style="color:#CBD5E2;">/</span>
-          <span style="color:#111B2E;font-weight:600;">Clinical Assessment</span>
-        </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:14px;">
-          <div>
-            <div style="display:flex;align-items:center;gap:12px;">
-              <h1 class="page-title">Clinical Assessment</h1>
-              <span style="background:#EAF4EC;color:#168F88;font-size:11.5px;font-weight:600;padding:3px 10px;border-radius:12px;border:1px solid #C4E2D8;">Clinical Lead Sign-off</span>
-            </div>
-            <p style="margin:5px 0 0;font-size:13.5px;color:#758395;">
-              Doctor validation of therapy protocols and clinical contraindications.
-            </p>
-          </div>
-        </div>
-
-        ${viewDoctorReview()}
-      </div>
-    `;
+    return viewDoctorReview();
   }
 
   // Find latest assessment for this patient
@@ -12757,10 +12820,12 @@ document.addEventListener('click', async e => {
         const pId = planDraft?.patientId || selected;
         const total = parseInt($('#plan-total-sessions')?.value) || planDraft?.total_sessions || 12;
         const rate = parseInt($('#plan-rate')?.value) || planDraft?.rate_per_session || 750;
-        const rawDisc = parseInt($('#plan-discount-pct')?.value, 10);
-        const disc = Math.max(0, Math.min(100, Number.isFinite(rawDisc) ? rawDisc : (planDraft?.discount_pct ?? 10)));
-        const rawIns = parseInt($('#plan-insurance-pct')?.value, 10);
-        const ins = Math.max(0, Math.min(100, Number.isFinite(rawIns) ? rawIns : (planDraft?.insurance_cover_pct ?? 0)));
+        const rawDiscStr = $('#plan-discount-pct')?.value?.trim();
+        const rawDisc = (rawDiscStr !== '' && !isNaN(Number(rawDiscStr))) ? parseFloat(rawDiscStr) : null;
+        const disc = Math.max(0, Math.min(100, rawDisc !== null ? rawDisc : (planDraft?.discount_pct ?? 0)));
+        const rawInsStr = $('#plan-insurance-pct')?.value?.trim();
+        const rawIns = (rawInsStr !== '' && !isNaN(Number(rawInsStr))) ? parseFloat(rawInsStr) : null;
+        const ins = Math.max(0, Math.min(100, rawIns !== null ? rawIns : (planDraft?.insurance_cover_pct ?? 0)));
         const setting = $('#plan-setting')?.value || planDraft?.care_setting || '';
         if (!setting) {
           toast('Please select a care setting for this care plan.', 'error');
@@ -12816,10 +12881,12 @@ document.addEventListener('click', async e => {
         const pId = planDraft?.patientId || selected;
         const total = parseInt($('#plan-total-sessions')?.value) || planDraft?.total_sessions || 12;
         const rate = parseInt($('#plan-rate')?.value) || planDraft?.rate_per_session || 750;
-        const rawDisc = parseInt($('#plan-discount-pct')?.value, 10);
-        const disc = Math.max(0, Math.min(100, Number.isFinite(rawDisc) ? rawDisc : (planDraft?.discount_pct ?? 10)));
-        const rawIns = parseInt($('#plan-insurance-pct')?.value, 10);
-        const ins = Math.max(0, Math.min(100, Number.isFinite(rawIns) ? rawIns : (planDraft?.insurance_cover_pct ?? 0)));
+        const rawDiscStr = $('#plan-discount-pct')?.value?.trim();
+        const rawDisc = (rawDiscStr !== '' && !isNaN(Number(rawDiscStr))) ? parseFloat(rawDiscStr) : null;
+        const disc = Math.max(0, Math.min(100, rawDisc !== null ? rawDisc : (planDraft?.discount_pct ?? 0)));
+        const rawInsStr = $('#plan-insurance-pct')?.value?.trim();
+        const rawIns = (rawInsStr !== '' && !isNaN(Number(rawInsStr))) ? parseFloat(rawInsStr) : null;
+        const ins = Math.max(0, Math.min(100, rawIns !== null ? rawIns : (planDraft?.insurance_cover_pct ?? 0)));
         const setting = $('#plan-setting')?.value || planDraft?.care_setting || '';
         if (!setting) {
           toast('Please select a care setting for this care plan.', 'error');
@@ -16754,6 +16821,9 @@ document.addEventListener('submit', async e => {
 document.addEventListener('change', e => {
   const b = e.target.closest('[data-action]');
   if (!b) return;
+  if (b.dataset.action === 'plan-calc-estimate') {
+    e.target.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   if (b.dataset.action === 'ses-history-switch-patient' || b.dataset.action === 'progress-switch-patient') {
     progressSelectedPatientId = b.value;
     selected = b.value;
@@ -21802,6 +21872,9 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const b = e.target.closest('[data-action]');
   if (!b) return;
+  if (b.dataset.action === 'plan-calc-estimate') {
+    e.target.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   if (b.dataset.action === 'ses-history-switch-patient' || b.dataset.action === 'progress-switch-patient') {
     progressSelectedPatientId = b.value;
     selected = b.value;
@@ -21833,6 +21906,9 @@ document.addEventListener('keydown', e => {
 document.addEventListener('change', e => {
   const b = e.target.closest('[data-action]');
   if (!b) return;
+  if (b.dataset.action === 'plan-calc-estimate') {
+    e.target.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   if (b.dataset.action === 'ses-history-switch-patient' || b.dataset.action === 'progress-switch-patient') {
     progressSelectedPatientId = b.value;
     selected = b.value;
@@ -21975,23 +22051,42 @@ document.addEventListener('input', e => {
     if (bar) bar.style.width = ((val / 80) * 100) + '%';
   }
   if (e.target.dataset.action === 'plan-calc-estimate') {
-    const total = parseInt(document.getElementById('plan-total-sessions')?.value) || 12;
-    const rate = parseInt(document.getElementById('plan-rate')?.value) || 750;
-    const disc = parseInt(document.getElementById('plan-discount-pct')?.value) || 10;
-    const ins = parseInt(document.getElementById('plan-insurance-pct')?.value) || 0;
+    const totalRaw = document.getElementById('plan-total-sessions')?.value?.trim();
+    const total = (totalRaw !== '' && !isNaN(Number(totalRaw))) ? Math.max(0, parseInt(totalRaw, 10)) : 12;
+    const rateRaw = document.getElementById('plan-rate')?.value?.trim();
+    const rate = (rateRaw !== '' && !isNaN(Number(rateRaw))) ? Math.max(0, parseInt(rateRaw, 10)) : 750;
+
+    const discRaw = document.getElementById('plan-discount-pct')?.value?.trim();
+    const disc = (discRaw !== '' && !isNaN(Number(discRaw))) ? Math.max(0, Math.min(100, parseFloat(discRaw))) : 0;
+
+    const insRaw = document.getElementById('plan-insurance-pct')?.value?.trim();
+    const ins = (insRaw !== '' && !isNaN(Number(insRaw))) ? Math.max(0, Math.min(100, parseFloat(insRaw))) : 0;
 
     const gross = total * rate;
-    const discAmt = Math.round(gross * (disc / 100));
-    const payable = Math.round((gross - discAmt) * (1 - ins / 100));
+    const discAmt = disc > 0 ? Math.round(gross * (disc / 100)) : 0;
+    const payable = Math.max(0, Math.round((gross - discAmt) * (1 - ins / 100)));
+
+    if (typeof planDraft === 'object' && planDraft) {
+      planDraft.total_sessions = total;
+      planDraft.rate_per_session = rate;
+      planDraft.discount_pct = disc;
+      planDraft.insurance_cover_pct = ins;
+    }
 
     const qtyDisp = document.getElementById('plan-qty-display');
     const grossDisp = document.getElementById('plan-gross-display');
     const discAmtDisp = document.getElementById('plan-discount-amt');
+    const discPrefixDisp = document.getElementById('plan-discount-prefix');
     const netDisp = document.getElementById('plan-net-payable');
 
     if (qtyDisp) qtyDisp.textContent = total;
     if (grossDisp) grossDisp.textContent = gross.toLocaleString('en-IN');
-    if (discAmtDisp) discAmtDisp.textContent = discAmt.toLocaleString('en-IN');
+    if (discAmtDisp) {
+      discAmtDisp.textContent = discAmt.toLocaleString('en-IN');
+      if (discPrefixDisp) discPrefixDisp.textContent = discAmt > 0 ? '- ' : '';
+      const parentDiv = discAmtDisp.closest('div');
+      if (parentDiv) parentDiv.style.color = discAmt > 0 ? '#059669' : '#64748b';
+    }
     if (netDisp) netDisp.textContent = payable.toLocaleString('en-IN');
   }
   if (e.target.classList.contains('rom-left-input') || e.target.classList.contains('rom-right-input')) {
@@ -22009,6 +22104,9 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const b = e.target.closest('[data-action]');
   if (!b) return;
+  if (b.dataset.action === 'plan-calc-estimate') {
+    e.target.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   if (b.dataset.action === 'ses-history-switch-patient' || b.dataset.action === 'progress-switch-patient') {
     progressSelectedPatientId = b.value;
     selected = b.value;
@@ -22105,6 +22203,9 @@ window.addEventListener('keydown', e => {
 document.addEventListener('change', e => {
   const b = e.target.closest('[data-action]');
   if (!b) return;
+  if (b.dataset.action === 'plan-calc-estimate') {
+    e.target.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   if (b.dataset.action === 'ses-history-switch-patient' || b.dataset.action === 'progress-switch-patient') {
     progressSelectedPatientId = b.value;
     selected = b.value;
@@ -22694,6 +22795,9 @@ function astConsentFields(patientId, astType, isFinal) {
 document.addEventListener('change', e => {
   const b = e.target.closest('[data-action]');
   if (!b) return;
+  if (b.dataset.action === 'plan-calc-estimate') {
+    e.target.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   if (b.dataset.action === 'ses-history-switch-patient' || b.dataset.action === 'progress-switch-patient') {
     progressSelectedPatientId = b.value;
     selected = b.value;

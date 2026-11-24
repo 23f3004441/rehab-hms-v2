@@ -1514,8 +1514,21 @@ def apply(db, action: str, x, actor: User):
             if field not in ('patient', 'name', 'phone') and val is not None:
                 updated_data[field] = val
         if 'care_setting' in data and data['care_setting']:
-            p.care_setting = str(data['care_setting'])
-            updated_data['care_setting'] = str(data['care_setting'])
+            new_cs = str(data['care_setting'])
+            if p.care_setting and p.care_setting != new_cs:
+                hist = list(updated_data.get('setting_transitions') or [])
+                hist.append({
+                    'from': p.care_setting,
+                    'to': new_cs,
+                    'at': now().strftime('%d %b %Y, %I:%M %p'),
+                    'date': today(),
+                    'time': now().strftime('%I:%M %p'),
+                    'source': 'Patient Record Update',
+                    'by': actor.name
+                })
+                updated_data['setting_transitions'] = hist
+            p.care_setting = new_cs
+            updated_data['care_setting'] = new_cs
         if data.get('age') is not None:
             try:
                 p.age = int(data['age'])
@@ -1744,6 +1757,34 @@ def apply(db, action: str, x, actor: User):
             db.add(entity)
             db.flush()
 
+            # Track care setting escalation (e.g. OPD to IPD in Care Planning)
+            pt = db.get(Patient, pid)
+            plan_cs = str(data.get('care_setting') or 'OPD')
+            if pt:
+                prev_cs = pt.care_setting or (pt.data or {}).get('care_setting') or 'OPD'
+                p_dict = dict(pt.data or {})
+                def _norm_cs(val):
+                    v = str(val or '').strip().upper()
+                    if 'IN' in v or 'IPD' in v: return 'IPD'
+                    if 'HOME' in v: return 'Home'
+                    return 'OPD'
+                if _norm_cs(prev_cs) != _norm_cs(plan_cs):
+                    hist = list(p_dict.get('setting_transitions') or [])
+                    hist.append({
+                        'from': prev_cs,
+                        'to': plan_cs,
+                        'at': now().strftime('%d %b %Y, %I:%M %p'),
+                        'date': today(),
+                        'time': now().strftime('%I:%M %p'),
+                        'source': 'Care Planning Formulation',
+                        'plan_id': entity.plan_code or entity.id,
+                        'by': actor.name
+                    })
+                    p_dict['setting_transitions'] = hist
+                pt.care_setting = plan_cs
+                p_dict['care_setting'] = plan_cs
+                pt.data = p_dict
+
         # When Approved and Booked: create Cross-Module links
         if is_approval:
             # A. Cost estimate in Billing (Invoice)
@@ -1928,9 +1969,23 @@ def apply(db, action: str, x, actor: User):
         })
         pt = db.get(Patient, pid)
         if pt:
+            prev_cs = pt.care_setting or (pt.data or {}).get('care_setting') or 'OPD'
+            p_dict = dict(pt.data or {})
+            if 'IP' not in str(prev_cs).upper():
+                hist = list(p_dict.get('setting_transitions') or [])
+                hist.append({
+                    'from': prev_cs,
+                    'to': 'IPD',
+                    'at': now().strftime('%d %b %Y, %I:%M %p'),
+                    'date': str(data.get('start') or today()),
+                    'time': now().strftime('%I:%M %p'),
+                    'source': 'Inpatient Bed Admission',
+                    'adm_code': adm_code,
+                    'by': actor.name
+                })
+                p_dict['setting_transitions'] = hist
             pt.care_setting = 'IPD'
             pt.status = 'Active'
-            p_dict = dict(pt.data or {})
             p_dict['care_setting'] = 'IPD'
             pt.data = p_dict
         charge(db, pid, x.rate, f'Inpatient admission deposit / day-1 ({bed.room} - {bed.id})', 'admission:' + x.bed, actor)
