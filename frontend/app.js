@@ -238,7 +238,7 @@ function canAccessNavItem(itemId) {
   if (itemId === 'Home Visits') return can('therapy_sessions', 'view') || can('care_planning', 'view');
   if (itemId === 'Billing & Payments') return can('billing_payments', 'view');
   if (itemId === 'Inventory' || itemId === 'Equipment & Inventory') return can('nursing_ward_care', 'view') || can('staff_security', 'view') || user?.role === 'super_admin' || user?.role === 'admin';
-  if (itemId === 'Users & Roles' || itemId === 'Staff & Security') return can('staff_security', 'view') || user?.role === 'super_admin' || user?.role === 'admin';
+  if (itemId === 'Users & Roles' || itemId === 'Staff & Security' || itemId === 'Roles & Permissions' || itemId === 'Staff Accounts') return can('staff_security', 'view') || user?.role === 'super_admin' || user?.role === 'admin';
   if (itemId === 'HRMS') return can('hrms', 'view') || can('billing_payments', 'view');
   return true;
 }
@@ -472,7 +472,8 @@ const allNavSections = [
         icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
         roles: ['admin'],
         subItems: [
-          { id: 'Users & Roles', label: 'Users & Roles', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>` },
+          { id: 'Roles & Permissions', label: 'Roles & Permissions', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>` },
+          { id: 'Staff Accounts', label: 'Staff Accounts', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>` },
           { id: 'Audit History', label: 'Audit History', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 12h6m-6 4h6m-6-8h6"/></svg>` }
         ]
       }
@@ -496,7 +497,7 @@ function getGroupIdForPage(targetPage) {
           if ((p === 'Scheduling' || p === 'Daily Appointments' || p === 'Reminders') && item.id === 'Scheduling') return item.id;
           if ((p === 'Therapy Sessions' || p === "Today's Sessions" || p === 'Session Notes' || p === 'Exercise Library' || p === 'Session History') && item.id === 'Therapy Sessions') return item.id;
           if ((p === 'Admissions & Beds' || p === 'Bed Board' || p === 'New Admission' || p === 'Admission Records') && item.id === 'Admissions & Beds') return item.id;
-          if ((p === 'Staff & Security' || p === 'Users & Roles' || p === 'Audit History') && (item.id === 'Staff & Security' || item.id === 'Users & Roles')) return item.id;
+          if ((p === 'Staff & Security' || p === 'Users & Roles' || p === 'Audit History' || p === 'Roles & Permissions' || p === 'Staff Accounts') && (item.id === 'Staff & Security' || item.id === 'Users & Roles')) return item.id;
           if (p.startsWith('HRMS') && item.id === 'HRMS') return item.id;
           if ((p.startsWith('Pharmacy') || p === 'Medicine Inventory' || p === 'Prescriptions' || p === 'Sales & Billing (POS)' || p === 'Suppliers & Purchases') && item.id === 'Pharmacy') return item.id;
           if ((p === 'Lab & Diagnostics' || p === 'Lab Dashboard' || p === 'Test Requests' || p === 'External Lab Referrals' || p === 'Test Reports' || p === 'Lab Reports') && item.id === 'Lab & Diagnostics') return item.id;
@@ -566,23 +567,12 @@ function openCreateRoleModal(baseR = null) {
 
   const content = `
     <div style="padding-bottom:12px;">
-      <div class="ur-grid-2">
-        <div class="ur-form-group">
-          <label class="ur-label">Role Name *</label>
-          <input id="modal-role-name" name="name" class="ur-input" value="${esc(initialName)}" placeholder="Occupational Therapist" required>
-        </div>
-        <div class="ur-form-group">
-          <label class="ur-label">Role Identifier (lowercase slug) *</label>
-          <input id="modal-role-id" name="id" class="ur-input" value="${esc(initialId)}" placeholder="occ_therapist" pattern="^[a-z0-9_]{2,50}$" required>
-        </div>
-      </div>
-
       <div class="ur-form-group">
-        <label class="ur-label">Description</label>
-        <input id="modal-role-desc" name="description" class="ur-input" value="${esc(initialDesc)}" placeholder="Brief functional scope and clinical responsibilities">
+        <label class="ur-label">Role Name *</label>
+        <input id="modal-role-name" name="name" class="ur-input" value="${esc(initialName)}" placeholder="e.g. Occupational Therapist" required autofocus>
       </div>
 
-      <div class="ur-form-group" style="margin-top:6px;">
+      <div class="ur-form-group" style="margin-top:14px;">
         <label class="ur-label">Patient Access Scope *</label>
         <div class="radio-scope-group">
           <label class="radio-scope-item">
@@ -657,7 +647,7 @@ function openCreateRoleModal(baseR = null) {
   $('#dialog').innerHTML = `
     <div class="modal-head">
       <div>
-        <span class="eyebrow" style="color:var(--teal);font-size:10px;font-weight:700">HOSPAI WORKSPACE · STEP 1 OF 2</span>
+        <span class="eyebrow" style="color:var(--teal);font-size:10px;font-weight:700">HOSPAI WORKSPACE · ROLES &amp; PERMISSIONS</span>
         <h2 style="margin:4px 0 0">${baseR ? `Duplicate Role · ${esc(baseR.name)}` : 'Create New Role & Configure Permissions'}</h2>
       </div>
       <button type="button" class="icon" data-action="dismiss">×</button>
@@ -678,30 +668,18 @@ function openCreateRoleModal(baseR = null) {
   $('#dialog').showModal();
 
   const nameInp = document.getElementById('modal-role-name');
-  const idInp = document.getElementById('modal-role-id');
-  if (nameInp && idInp) {
-    let slugTouched = !!baseR;
-    idInp.addEventListener('input', () => { slugTouched = true; });
-    nameInp.addEventListener('input', () => {
-      if (!slugTouched) {
-        idInp.value = nameInp.value.toLowerCase().replace(/[^a-z0-9]/g, '_').replace(/_+/g, '_').slice(0, 30);
-      }
-    });
-    const onEnter = (e) => {
+  if (nameInp) {
+    nameInp.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
         handleCreateRoleSubmit();
       }
-    };
-    nameInp.addEventListener('keydown', onEnter);
-    idInp.addEventListener('keydown', onEnter);
+    });
   }
 }
 
 async function handleCreateRoleSubmit(btnElement = null) {
   const roleName = (document.getElementById('modal-role-name')?.value || '').trim();
-  const roleId = (document.getElementById('modal-role-id')?.value || '').toLowerCase().trim();
-  const roleDesc = (document.getElementById('modal-role-desc')?.value || '').trim();
   const roleScopeRadio = document.querySelector('input[name="patient_scope"]:checked');
   const roleScope = roleScopeRadio ? roleScopeRadio.value : 'assigned';
   const errEl = document.getElementById('error') || document.querySelector('#dialog #error');
@@ -714,18 +692,16 @@ async function handleCreateRoleSubmit(btnElement = null) {
     document.getElementById('modal-role-name')?.focus();
     return;
   }
-  if (!roleId || !/^[a-z0-9_]{2,50}$/.test(roleId)) {
-    if (errEl) errEl.textContent = 'Role Identifier must be 2-50 lowercase letters, numbers or underscores (e.g. occupational_therapist).';
-    toast('Invalid Role Identifier format.', 'error');
-    document.getElementById('modal-role-id')?.focus();
-    return;
-  }
 
-  if ((s?.roles || []).some(r => r.id === roleId)) {
-    if (errEl) errEl.textContent = `A role with identifier "${roleId}" already exists. Please choose a different identifier.`;
-    toast(`Role ID "${roleId}" already exists.`, 'error');
-    return;
+  // Auto-generate clean technical role identifier slug from Role Name
+  let baseSlug = roleName.toLowerCase().replace(/[^a-z0-9]/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 30);
+  if (!baseSlug) baseSlug = 'role_' + Date.now().toString(36);
+  let roleId = baseSlug;
+  let counter = 1;
+  while ((s?.roles || []).some(r => r.id === roleId)) {
+    roleId = `${baseSlug}_${counter++}`;
   }
+  const roleDesc = roleName;
 
   const perms = {};
   ALL_MODULES.forEach(m => {
@@ -761,10 +737,6 @@ async function handleCreateRoleSubmit(btnElement = null) {
     toast(`Role "${roleName}" created successfully!`);
     await refresh();
     render();
-
-    setTimeout(() => {
-      openCreateUserModal(roleId);
-    }, 150);
   } catch (err) {
     if (errEl) errEl.textContent = err.message || 'Failed to create role.';
     toast(err.message || 'Failed to create role.', 'error');
@@ -792,7 +764,6 @@ function openCreateUserModal(preselectedRoleId = null) {
       ].filter(r => user?.role === 'super_admin' || r[0] !== 'super_admin');
   modal('Add Staff User', `
     <div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:12.5px;color:#0f766e;">
-      <strong>Step 2 of 2: Create Staff User</strong><br>
       Assign staff credentials to a configured role. Permissions and access scopes are inherited from the role configuration.
     </div>
     ${input('Full Name *', 'name', 'text', '', true, 'placeholder="Dr. Sneha Roy"')}
@@ -1401,7 +1372,10 @@ function render() {
                           (page === 'Care Planning' && sub.id === 'Care Plans') ||
                           (page === 'Scheduling' && ((schedView === 'followup' && sub.id === 'Reminders') || (schedView !== 'followup' && sub.id === 'Daily Appointments'))) ||
                           (page === 'Therapy Sessions' && sub.id === "Today's Sessions") ||
-                          (page === 'Admissions & Beds' && sub.id === 'Bed Board');
+                          (page === 'Admissions & Beds' && sub.id === 'Bed Board') ||
+                          ((page === 'Roles & Permissions' || ((page === 'Users & Roles' || page === 'Staff & Security') && usersRolesTab === 'roles')) && sub.id === 'Roles & Permissions') ||
+                          ((page === 'Staff Accounts' || ((page === 'Users & Roles' || page === 'Staff & Security') && usersRolesTab === 'users')) && sub.id === 'Staff Accounts') ||
+                          ((page === 'Audit History' || ((page === 'Users & Roles' || page === 'Staff & Security') && usersRolesTab === 'audit')) && sub.id === 'Audit History');
                         return `
                           <button type="button" class="nav-sub-item ${isSubActive ? 'active' : ''}" ${isSubActive ? 'aria-current="page"' : ''}
                             data-action="${sub.action || 'nav'}" data-value="${sub.id}">
@@ -1643,8 +1617,10 @@ function pageView() {
   if (page === 'Billing & Payments') return viewBills();
   if (page === 'Home Visits' || page === 'Home Programme' || page === 'Home Visits & Programme') return viewHomeVisits();
   if (page === 'Equipment & Inventory') return viewInventory();
-  if (page === 'Staff & Security' || page === 'Users & Roles' || page === 'Audit History') {
+  if (page === 'Staff & Security' || page === 'Users & Roles' || page === 'Audit History' || page === 'Roles & Permissions' || page === 'Staff Accounts') {
     if (page === 'Audit History') usersRolesTab = 'audit';
+    else if (page === 'Roles & Permissions') usersRolesTab = 'roles';
+    else if (page === 'Staff Accounts') usersRolesTab = 'users';
     else if (page === 'Staff & Security' || page === 'Users & Roles') {
       if (usersRolesTab === 'audit') usersRolesTab = 'roles';
     }
@@ -3964,48 +3940,38 @@ function viewUsersAndRoles() {
     </div>
   `;
 
+  if (usersRolesTab === 'roles') {
+    return `
+      <div class="dash-banner" style="margin-bottom:18px;display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
+        <div>
+          <h1 class="page-title" style="margin:0 0 4px;">Roles &amp; Permissions</h1>
+          <p style="margin:0;color:#64748b;font-size:13.5px;">Configure role definitions, clinical privileges, and module access permissions.</p>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;">
+          <button type="button" class="btn-create-role" data-action="open-create-role-modal" style="font-size:13px;padding:8px 16px;display:flex;align-items:center;gap:6px;font-weight:600;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            Create Role
+          </button>
+        </div>
+      </div>
+      ${rolesTabHtml}
+    `;
+  }
+
   return `
     <div class="dash-banner" style="margin-bottom:18px;display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;">
       <div>
-        <h1 class="page-title" style="margin:0 0 4px;">Users & Roles Management</h1>
-        <p style="margin:0;color:#64748b;font-size:13.5px;">Configure role permissions first, then create and assign staff accounts</p>
+        <h1 class="page-title" style="margin:0 0 4px;">Staff Accounts</h1>
+        <p style="margin:0;color:#64748b;font-size:13.5px;">Manage clinical and administrative staff users, credentials, and role assignments.</p>
       </div>
       <div style="display:flex;gap:10px;align-items:center;">
-        <button type="button" class="btn-create-role" data-action="open-create-role-modal" style="font-size:13px;padding:8px 16px;display:flex;align-items:center;gap:6px;font-weight:600;">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          Create Role
-        </button>
         <button type="button" class="btn-add-user" data-action="open-create-user-modal" style="font-size:13px;padding:8px 16px;display:flex;align-items:center;gap:6px;font-weight:600;">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
           Add Staff User
         </button>
       </div>
     </div>
-
-    <!-- Step Navigation Tabs -->
-    <div class="ur-step-nav">
-      <button type="button" class="ur-step-tab ${usersRolesTab === 'roles' ? 'active' : ''}" data-action="set-users-roles-tab" data-value="roles">
-        <span class="step-num">1</span>
-        <span class="step-text">
-          <strong>Step 1: Roles & Permissions Configuration</strong>
-          <small>Create & configure role details and module access</small>
-        </span>
-      </button>
-
-      <div style="color:#94a3b8;font-size:18px;display:flex;align-items:center;">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
-      </div>
-
-      <button type="button" class="ur-step-tab ${usersRolesTab === 'users' ? 'active' : ''}" data-action="set-users-roles-tab" data-value="users">
-        <span class="step-num">2</span>
-        <span class="step-text">
-          <strong>Step 2: Staff Accounts & Assignments</strong>
-          <small>Create users and assign them to configured roles</small>
-        </span>
-      </button>
-    </div>
-
-    ${usersRolesTab === 'roles' ? rolesTabHtml : usersTabHtml}
+    ${usersTabHtml}
   `;
 }
 
