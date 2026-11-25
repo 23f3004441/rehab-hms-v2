@@ -23,7 +23,7 @@ let s = null, user = null, csrf = '', page = 'Dashboard', selected = '', search 
   openNavGroups = {},
   usersRolesTab = 'users', selectedRoleConfigId = 'therapist', userSearch = '', localRoleDraft = null, isCreatingRole = false, newRoleDraft = null, userMenuOpen = false, userRoleFilter = 'All', schedView = 'daily', schedClinicianFilter = 'All', schedSettingFilter = 'All', schedStatusFilter = 'All',
   enquiryStageFilter = 'All', regStep = 1, dirQuickFilter = 'All', dirTherapistFilter = 'All', dirMoreFiltersOpen = false,
-  dirPageSize = 10, dirPageNum = 1, profileSubTab = 'Patient Journey', enquiryDraft = null, regDraft = {}, regDraftSavedTime = null, regSuccessPatient = null, bookDefaults = null, waDialog = null, selectedSuccessSlot = '10:00', successAssessmentBooked = false, dupOverride = false, dupSearchQuery = '', activeRegSection = '', regExtractedSummary = '', isExtractingDoc = false, pendingExtractionReview = null,
+  dirPageSize = 10, dirPageNum = 1, profileSubTab = 'Patient Journey', profilePatientSearchQuery = '', enquiryDraft = null, regDraft = {}, regDraftSavedTime = null, regSuccessPatient = null, bookDefaults = null, waDialog = null, selectedSuccessSlot = '10:00', successAssessmentBooked = false, dupOverride = false, dupSearchQuery = '', activeRegSection = '', regExtractedSummary = '', isExtractingDoc = false, pendingExtractionReview = null,
   liveQueueTab = 'All', carePlanFilter = 'All', therapySessionFilter = 'All',
   homeVisitFilter = 'All', billingTab = 'invoices', inventoryFilter = 'All',
   astQueueFilter = 'All', astQueueSearch = '', astActiveTab = 'history', astViewMode = 'form', astSavedSuccess = null, planSuccessActivated = null, sessionSuccessCompleted = null,
@@ -6559,21 +6559,7 @@ function viewNewRegistration() {
         </div>
       </div>
 
-      <!-- Section Navigation Chips Bar (Sticky) -->
-      <div class="reg-section-chips-bar">
-        <button type="button" class="reg-chip ${val.sec1Filled ? 'filled' : ''} ${activeRegSection === 'sec-patient-details' ? 'selected' : ''}" data-action="reg-chip-jump" data-target="sec-patient-details">
-          ${val.sec1Filled ? '✓ ' : ''}Patient details
-        </button>
-        <button type="button" class="reg-chip ${val.sec2Filled ? 'filled' : ''} ${activeRegSection === 'sec-caregiver-referral' ? 'selected' : ''}" data-action="reg-chip-jump" data-target="sec-caregiver-referral">
-          ${val.sec2Filled ? '✓ ' : ''}Caregiver & referral
-        </button>
-        <button type="button" class="reg-chip ${val.sec5Filled ? 'filled' : ''} ${activeRegSection === 'sec-concern-consent' ? 'selected' : ''}" data-action="reg-chip-jump" data-target="sec-concern-consent">
-          ${val.sec5Filled ? '✓ ' : ''}Chief complaints
-        </button>
-        <button type="button" class="reg-chip ${val.sec4Filled ? 'filled' : ''} ${activeRegSection === 'sec-payer' ? 'selected' : ''}" data-action="reg-chip-jump" data-target="sec-payer">
-          ${val.sec4Filled ? '✓ ' : ''}Fee & payment
-        </button>
-      </div>
+
 
       <!-- Live Duplicate Match Warning Card (if detected and not dismissed) -->
       ${(dupMatch && !dupOverride) ? `
@@ -7689,6 +7675,132 @@ function renderProfileJourneyTab(p, pData, journey) {
 }
 window.renderProfileJourneyTab = renderProfileJourneyTab;
 
+// ============================================================================
+// PATIENT JOURNEY / PROFILE PATIENT SEARCH & SWITCHER
+// ============================================================================
+function getProfilePatientMatches(query) {
+  if (!query || !query.trim()) return [];
+  const q = query.toLowerCase().trim();
+  const cleanQ = q.replace(/[^a-z0-9]/g, '');
+  return (s?.patients || []).filter(pt => {
+    const pData = pt.data || {};
+    const name = (pt.name || '').toLowerCase();
+    const pid = (pData.patient_id || pt.patient_code || pt.id || '').toLowerCase();
+    const phone = (pt.phone || '').replace(/[^0-9]/g, '');
+    const aadhaar = (pt.aadhaar_number || pData.aadhaar_number || pData.id_proof_number || '').replace(/[^0-9]/g, '');
+    const concern = (pData.concern || pt.condition || '').toLowerCase();
+    return name.includes(q) ||
+           pid.includes(q) ||
+           (cleanQ && pid.replace(/[^a-z0-9]/g, '').includes(cleanQ)) ||
+           (cleanQ && phone.includes(cleanQ)) ||
+           (cleanQ && aadhaar.includes(cleanQ)) ||
+           concern.includes(q);
+  });
+}
+window.getProfilePatientMatches = getProfilePatientMatches;
+
+function updatePjSearchResults(query) {
+  const container = document.getElementById('pj-search-dropdown-results');
+  const clearBtn = document.getElementById('pj-clear-search');
+  if (clearBtn) clearBtn.style.display = query ? 'block' : 'none';
+  if (!container) return;
+
+  if (!query || !query.trim()) {
+    container.style.display = 'none';
+    container.innerHTML = '';
+    return;
+  }
+
+  const matches = getProfilePatientMatches(query);
+  container.style.display = 'block';
+
+  if (matches.length === 0) {
+    container.innerHTML = `
+      <div style="padding:18px;text-align:center;color:#64748b;font-size:13px;">
+        No patients found matching "<b>${esc(query)}</b>". Try searching by another name, PT-ID, or phone number.
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = `
+    <div style="padding:8px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:11.5px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.5px;display:flex;justify-content:space-between;align-items:center;">
+      <span>Found ${matches.length} matching patient${matches.length === 1 ? '' : 's'}</span>
+      <span style="font-size:11px;color:#94a3b8;">Click any patient to open their complete Journey</span>
+    </div>
+    <div style="display:flex;flex-direction:column;max-height:320px;overflow-y:auto;">
+      ${matches.map(pt => {
+        const pData = pt.data || {};
+        const ptCode = pData.patient_id || pt.patient_code || ('PT-' + pt.id.slice(0, 4).toUpperCase());
+        const inits = (pt.name || 'PT').split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase();
+        return `
+          <div class="pj-search-result-item" data-action="pj-select-patient" data-patient="${esc(pt.id)}" style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid #f1f5f9;cursor:pointer;background:#fff;transition:background 0.15s;" onmouseover="this.style.background='#f0fdfa'" onmouseout="this.style.background='#fff'">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <div style="width:38px;height:38px;border-radius:50%;background:#0d9488;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex-shrink:0;">
+                ${esc(inits)}
+              </div>
+              <div>
+                <div style="font-weight:700;color:#0f172a;font-size:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span>${esc(pt.name)}</span>
+                  <span style="background:#ccfbf1;color:#0f766e;font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:4px;">${esc(ptCode)}</span>
+                </div>
+                <div style="font-size:12px;color:#64748b;margin-top:2px;display:flex;gap:10px;flex-wrap:wrap;">
+                  <span>📞 <b>+91 ${esc(pt.phone || '—')}</b></span>
+                  ${(pt.age || pt.sex) ? `<span>• ${esc(pt.age || '—')} yrs / ${esc(pt.sex || '—')}</span>` : ''}
+                  ${(pt.care_setting || pData.care_setting) ? `<span style="color:#0284c7;font-weight:600;">• ${esc(pt.care_setting || pData.care_setting)}</span>` : ''}
+                </div>
+              </div>
+            </div>
+            <div>
+              <button type="button" class="primary small" style="pointer-events:none;background:#168F88;color:#fff;border:none;padding:6px 14px;border-radius:6px;font-size:12px;font-weight:700;">
+                View Journey →
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+window.updatePjSearchResults = updatePjSearchResults;
+
+function renderProfilePatientSearchBar(activePatient) {
+  const patientsList = s?.patients || [];
+  return `
+    <div class="patient-journey-search-bar" style="background:#ffffff;border:1.5px solid #cbd5e1;border-radius:10px;padding:12px 18px;margin-bottom:18px;box-shadow:0 2px 6px rgba(0,0,0,0.03);position:relative;">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
+        <!-- Search Input with Live Suggestions -->
+        <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:320px;position:relative;">
+          <div style="position:relative;flex:1;">
+            <input type="text" id="pj-patient-search-input" placeholder="🔍 Search patient by Name, Patient ID (e.g. PT-0004), Mobile (+91), or Aadhaar..." value="${esc(profilePatientSearchQuery || '')}" autocomplete="off" style="width:100%;padding:10px 38px 10px 36px;border:1.5px solid #168F88;border-radius:8px;font-size:13.5px;outline:none;background:#f8fafc;box-sizing:border-box;transition:border-color 0.15s, box-shadow 0.15s;" onfocus="this.style.background='#ffffff';this.style.boxShadow='0 0 0 3px rgba(22,143,136,0.15)';" onblur="this.style.boxShadow='none';" />
+            <span style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:#168F88;font-size:15px;pointer-events:none;">🔎</span>
+            <button type="button" id="pj-clear-search" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;color:#94a3b8;cursor:pointer;font-size:16px;padding:2px 6px;line-height:1;display:${profilePatientSearchQuery ? 'block' : 'none'};" title="Clear Search">✕</button>
+          </div>
+        </div>
+
+        <!-- Quick Switch Dropdown Selector -->
+        <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
+          <label for="pj-patient-select" style="font-size:12.5px;color:#475569;font-weight:700;margin:0;white-space:nowrap;">
+            👤 Switch Patient:
+          </label>
+          <select id="pj-patient-select" style="padding:9px 12px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:13px;background:#ffffff;max-width:300px;cursor:pointer;color:#0f172a;font-weight:600;outline:none;">
+            ${patientsList.length === 0 ? `<option value="">No patients registered</option>` : patientsList.map(pt => {
+              const pData = pt.data || {};
+              const ptCode = pData.patient_id || pt.patient_code || ('PT-' + pt.id.slice(0, 4).toUpperCase());
+              const isSel = activePatient && pt.id === activePatient.id;
+              return `<option value="${esc(pt.id)}" ${isSel ? 'selected' : ''}>${esc(pt.name)} (${esc(ptCode)})</option>`;
+            }).join('')}
+          </select>
+        </div>
+      </div>
+
+      <!-- Live Floating Auto-complete Search Results Container -->
+      <div id="pj-search-dropdown-results" style="position:absolute;top:calc(100% + 4px);left:0;right:0;background:#ffffff;border:1.5px solid #0d9488;border-radius:8px;box-shadow:0 10px 25px rgba(0,0,0,0.15);z-index:9999;max-height:360px;overflow-y:auto;display:none;">
+      </div>
+    </div>
+  `;
+}
+window.renderProfilePatientSearchBar = renderProfilePatientSearchBar;
 
 // 4. PROFILE AND CONTACTS (Header Card + 7 Comprehensive Tabs)
 // ----------------------------------------------------------------------------
@@ -7699,6 +7811,7 @@ function viewPatientProfile() {
       <div class="breadcrumb-nav">
         Patient Management <span>/</span> <b>Profile & Contacts</b>
       </div>
+      ${renderProfilePatientSearchBar(null)}
       <div class="card" style="padding:48px 24px;text-align:center;">
         <h3>No Patient Record Selected</h3>
         <p style="color:#64748b;margin:8px 0 20px;">Please select an existing patient from the directory or register a new patient.</p>
@@ -7758,6 +7871,9 @@ function viewPatientProfile() {
     <div class="breadcrumb-nav" style="margin-bottom:14px;font-size:12.5px;">
       Patient Management <span>/</span> <b>Profile & Contacts</b> <span>/</span> <span style="color:#168F88;font-weight:700;">${esc(tab)}</span>
     </div>
+
+    <!-- Patient Search & Switcher Bar -->
+    ${renderProfilePatientSearchBar(p)}
 
     <!-- 1. PATIENT HEADER CARD (shown when viewing clinical sub-tabs; on Patient Journey the ID Card is shown in the left column) -->
     ${tab.toLowerCase() !== 'patient journey' ? `
@@ -24870,6 +24986,75 @@ document.addEventListener('blur', function(e) {
     }
   }
 }, true);
+
+// ============================================================================
+// PATIENT JOURNEY / PROFILE SEARCH EVENT LISTENERS
+// ============================================================================
+document.addEventListener('input', function(e) {
+  if (e.target && e.target.id === 'pj-patient-search-input') {
+    profilePatientSearchQuery = e.target.value;
+    updatePjSearchResults(profilePatientSearchQuery);
+  }
+});
+
+document.addEventListener('keydown', function(e) {
+  if (e.target && e.target.id === 'pj-patient-search-input') {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const matches = getProfilePatientMatches(e.target.value);
+      if (matches.length > 0) {
+        selected = matches[0].id;
+        profilePatientSearchQuery = '';
+        render();
+      }
+    } else if (e.key === 'Escape') {
+      profilePatientSearchQuery = '';
+      const c = document.getElementById('pj-search-dropdown-results');
+      if (c) c.style.display = 'none';
+    }
+  }
+});
+
+document.addEventListener('change', function(e) {
+  if (e.target && e.target.id === 'pj-patient-select') {
+    if (e.target.value) {
+      selected = e.target.value;
+      profilePatientSearchQuery = '';
+      render();
+    }
+  }
+});
+
+document.addEventListener('click', function(e) {
+  const item = e.target.closest('[data-action="pj-select-patient"]');
+  if (item) {
+    const pid = item.dataset.patient;
+    if (pid) {
+      selected = pid;
+      profilePatientSearchQuery = '';
+      render();
+      return;
+    }
+  }
+
+  const clearBtn = e.target.closest('#pj-clear-search');
+  if (clearBtn) {
+    profilePatientSearchQuery = '';
+    const inp = document.getElementById('pj-patient-search-input');
+    if (inp) {
+      inp.value = '';
+      inp.focus();
+    }
+    updatePjSearchResults('');
+    return;
+  }
+
+  // Dismiss dropdown on outside click
+  if (!e.target.closest('.patient-journey-search-bar')) {
+    const res = document.getElementById('pj-search-dropdown-results');
+    if (res) res.style.display = 'none';
+  }
+});
 
 // ============================================================================
 // GLOBAL MANDATORY FIELD ASTERISK COLORIZER
