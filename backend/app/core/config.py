@@ -23,10 +23,10 @@ class Settings:
     # Environment: 'development', 'test', 'production'
     APP_ENV: str = os.getenv("APP_ENV", "development").lower()
     
-    # Database URL: Standardized strictly on PostgreSQL 16
+    # Database URL: Standardized permanently on persistent SQLite storage
     DATABASE_URL: str = os.getenv(
         "DATABASE_URL", 
-        "postgresql+psycopg://restore:7f151e640b9b2c2b790e233fbd5c3505@127.0.0.1:5435/restore"
+        "sqlite:///c:/Users/vanga/Downloads/Rehab-HMS/restore.db"
     )
     
     # Server host and port

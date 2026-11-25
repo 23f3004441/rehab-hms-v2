@@ -12948,14 +12948,31 @@ aside .nav-sub-item span.sub-icon {
 /* ==========================================================================
    CLEAN BOOK APPOINTMENT CARD MODAL (MATCHING USER IMAGE 2 DESIGN)
    ========================================================================== */
-dialog.modal-book-card {
+dialog.modal-book-card,
+dialog.modal-book-card[open] {
+  display: block !important;
   width: 740px !important;
   max-width: 95vw !important;
+  max-height: 88vh !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  overscroll-behavior: contain !important;
   border-radius: 16px !important;
   padding: 24px 28px !important;
   border: 1px solid #e2e8f0 !important;
   box-shadow: 0 20px 60px rgba(15, 23, 42, 0.16) !important;
   background: #ffffff !important;
+  scrollbar-width: thin;
+  scroll-behavior: smooth;
+  box-sizing: border-box !important;
+}
+
+dialog.modal-book-card[open] > form {
+  display: block !important;
+  overflow: visible !important;
+  height: auto !important;
+  min-height: auto !important;
+  flex: none !important;
 }
 
 .book-card-header {
@@ -12963,6 +12980,12 @@ dialog.modal-book-card {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 22px;
+  position: sticky;
+  top: -24px;
+  background: #ffffff;
+  z-index: 10;
+  padding: 6px 0;
+  border-bottom: 1px solid #f1f5f9;
 }
 
 .book-card-title-group {
@@ -13099,6 +13122,13 @@ dialog.modal-book-card {
   align-items: center;
   gap: 16px;
   margin-top: 24px;
+  padding-top: 14px;
+  border-top: 1px solid #e2e8f0;
+  position: sticky;
+  bottom: -28px;
+  background: #ffffff;
+  z-index: 10;
+  padding-bottom: 8px;
 }
 
 .btn-book-clear {
