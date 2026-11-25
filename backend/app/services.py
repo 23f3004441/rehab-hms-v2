@@ -2074,7 +2074,7 @@ def apply(db, action: str, x, actor: User):
                     require(False, f"Patient already has an active session scheduled at {a.time}.", 409)
                 if a.therapist == x.therapist:
                     th_title = therapist.name if therapist else "Selected clinician"
-                    require(False, f"{th_title} already has an active session scheduled at {a.time}. Please choose another time or clinician.", 409)
+                    require(False, f"{th_title} already has an active session scheduled at {a.time}. A clinician can only treat one patient at a time. Please choose another time or clinician.", 409)
 
         # Multi-bed room vacancy check: only conflict if all beds in this room are occupied
         if x.room not in {'Bedside', 'Home visit'}:
@@ -2621,7 +2621,7 @@ def apply(db, action: str, x, actor: User):
                     if a.patient == appt.patient:
                         require(False, f"Patient already has an active session scheduled at {a.time} on {new_d}.", 409)
                     if a.therapist == appt.therapist:
-                        require(False, f"Selected clinician already has an active session scheduled at {a.time} on {new_d}.", 409)
+                        require(False, f"Selected clinician already has an active session scheduled at {a.time} on {new_d}. A clinician can only treat one patient at a time.", 409)
             if appt.room not in {'Bedside', 'Home visit'}:
                 room_beds = db.scalars(select(Bed).where(Bed.room == appt.room)).all()
                 room_cap = len(room_beds) if room_beds else 1
