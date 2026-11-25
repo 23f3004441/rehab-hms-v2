@@ -12950,41 +12950,59 @@ aside .nav-sub-item span.sub-icon {
    ========================================================================== */
 dialog.modal-book-card,
 dialog.modal-book-card[open] {
-  display: block !important;
-  width: 740px !important;
-  max-width: 95vw !important;
+  width: 760px !important;
+  max-width: min(760px, 95vw) !important;
   max-height: 88vh !important;
-  overflow-y: auto !important;
-  overflow-x: hidden !important;
-  overscroll-behavior: contain !important;
   border-radius: 16px !important;
-  padding: 24px 28px !important;
+  padding: 20px 24px 18px 24px !important;
   border: 1px solid #e2e8f0 !important;
   box-shadow: 0 20px 60px rgba(15, 23, 42, 0.16) !important;
   background: #ffffff !important;
-  scrollbar-width: thin;
-  scroll-behavior: smooth;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
   box-sizing: border-box !important;
 }
 
+dialog.modal-book-card > form,
 dialog.modal-book-card[open] > form {
-  display: block !important;
-  overflow: visible !important;
-  height: auto !important;
-  min-height: auto !important;
-  flex: none !important;
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+dialog.modal-book-card .modal-body-scroll {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  padding-right: 8px !important;
+  overscroll-behavior: contain !important;
+  scrollbar-width: thin !important;
+}
+
+dialog.modal-book-card .modal-body-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+dialog.modal-book-card .modal-body-scroll::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+
+dialog.modal-book-card .modal-body-scroll::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
 }
 
 .book-card-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 22px;
-  position: sticky;
-  top: -24px;
-  background: #ffffff;
-  z-index: 10;
-  padding: 6px 0;
+  margin-bottom: 14px;
+  flex-shrink: 0 !important;
+  padding-bottom: 10px;
   border-bottom: 1px solid #f1f5f9;
 }
 
@@ -13117,18 +13135,16 @@ dialog.modal-book-card[open] > form {
 }
 
 .book-foot-row {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 16px;
-  margin-top: 24px;
-  padding-top: 14px;
-  border-top: 1px solid #e2e8f0;
-  position: sticky;
-  bottom: -28px;
-  background: #ffffff;
+  display: flex !important;
+  justify-content: flex-end !important;
+  align-items: center !important;
+  gap: 16px !important;
+  margin-top: 14px !important;
+  padding-top: 12px !important;
+  border-top: 1px solid #e2e8f0 !important;
+  flex-shrink: 0 !important;
+  background: #ffffff !important;
   z-index: 10;
-  padding-bottom: 8px;
 }
 
 .btn-book-clear {

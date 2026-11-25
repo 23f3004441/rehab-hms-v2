@@ -24268,7 +24268,7 @@ function openBookDialog(explicitPatientId, bd) {
   const dlg = $('#dialog');
   dlg.className = 'modal-book-card';
   dlg.innerHTML = `
-    <div class="book-card-header">
+    <div class="book-card-header" style="flex-shrink:0;display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid #e2e8f0;">
       <div class="book-card-title-group">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#168F88" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <rect x="3" y="4" width="18" height="18" rx="2"/>
@@ -24276,182 +24276,185 @@ function openBookDialog(explicitPatientId, bd) {
           <line x1="8" y1="2" x2="8" y2="6"/>
           <line x1="3" y1="10" x2="21" y2="10"/>
         </svg>
-        <h2 class="book-card-title">Book Appointment</h2>
+        <h2 class="book-card-title" style="margin:0;font-size:20px;font-weight:700;color:#0f172a;">Book Appointment</h2>
       </div>
       <button type="button" class="icon" data-action="dismiss" title="Close" style="border:0;background:#f1f5f9;font-size:20px;cursor:pointer;width:32px;height:32px;border-radius:6px;display:flex;align-items:center;justify-content:center;">×</button>
     </div>
 
-    <form id="form" data-form="book">
+    <form id="form" data-form="book" style="display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden;">
       <!-- Hidden defaults for clean backend compliance -->
       <input type="hidden" name="purpose" value="${bd.purpose || 'Therapy session'}">
       <input type="hidden" name="care_setting" id="book-care-setting" value="${setting}">
       <input type="hidden" name="plan" value="${planDefault}">
       <input type="hidden" name="duration" value="${bd.duration || 45}">
 
-      <!-- 2x2 Clean Inputs Grid (Matching Image 2) -->
-      <div class="book-card-grid">
-        <!-- Field 1: Patient * -->
-        <div class="book-field-wrap">
-          <label class="book-field-label">Patient <span class="req">*</span></label>
-          <div class="book-input-container">
-            <span class="book-input-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            </span>
-            <select name="patient" id="book-patient-select" required style="padding-left:42px !important;border:none !important;background:transparent !important;">
-              <option value="">Search or select patient...</option>
-              ${allPatients.map(p => `
-                <option value="${esc(p.id)}" ${p.id === ptId ? 'selected' : ''}>
-                  ${esc(p.name)} (${esc(p.patient_code || p.data?.patient_id || p.phone || p.id.slice(0,6))})
-                </option>
-              `).join('')}
-            </select>
+      <!-- SCROLLABLE BODY AREA -->
+      <div class="modal-body-scroll" style="flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding-right:6px;overscroll-behavior:contain;">
+        <!-- 2x2 Clean Inputs Grid (Matching Image 2) -->
+        <div class="book-card-grid">
+          <!-- Field 1: Patient * -->
+          <div class="book-field-wrap">
+            <label class="book-field-label">Patient <span class="req">*</span></label>
+            <div class="book-input-container">
+              <span class="book-input-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              </span>
+              <select name="patient" id="book-patient-select" required style="padding-left:42px !important;border:none !important;background:transparent !important;">
+                <option value="">Search or select patient...</option>
+                ${allPatients.map(p => `
+                  <option value="${esc(p.id)}" ${p.id === ptId ? 'selected' : ''}>
+                    ${esc(p.name)} (${esc(p.patient_code || p.data?.patient_id || p.phone || p.id.slice(0,6))})
+                  </option>
+                `).join('')}
+              </select>
+            </div>
           </div>
-        </div>
 
-        <!-- Field 2: Clinician * -->
-        <div class="book-field-wrap">
-          <label class="book-field-label">Clinician <span class="req">*</span></label>
-          <div class="book-input-container">
-            <span class="book-input-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            </span>
-            <select name="therapist" id="book-clinician-select" required style="padding-left:42px !important;border:none !important;background:transparent !important;">
-              <option value="">Select clinician...</option>
-              ${therapists.map(u => `
-                <option value="${esc(u.id)}" ${u.id === therapistDefault ? 'selected' : ''}>
-                  ${esc(u.name)} (${esc(u.role === 'clinical_lead' ? 'Doctor / Lead' : 'Physiotherapist')})
-                </option>
-              `).join('')}
-            </select>
+          <!-- Field 2: Clinician * -->
+          <div class="book-field-wrap">
+            <label class="book-field-label">Clinician <span class="req">*</span></label>
+            <div class="book-input-container">
+              <span class="book-input-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              </span>
+              <select name="therapist" id="book-clinician-select" required style="padding-left:42px !important;border:none !important;background:transparent !important;">
+                <option value="">Select clinician...</option>
+                ${therapists.map(u => `
+                  <option value="${esc(u.id)}" ${u.id === therapistDefault ? 'selected' : ''}>
+                    ${esc(u.name)} (${esc(u.role === 'clinical_lead' ? 'Doctor / Lead' : 'Physiotherapist')})
+                  </option>
+                `).join('')}
+              </select>
+            </div>
           </div>
-        </div>
 
-        <!-- Field 3: Time Slot * -->
-        <div class="book-field-wrap">
-          <label class="book-field-label">Time Slot <span class="req">*</span></label>
-          <div class="book-input-container">
-            <span class="book-input-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            </span>
-            <div class="book-time-slot-inner" style="padding-left:40px !important;">
-              <input type="date" name="date" id="book-appt-date" value="${date}" min="${today}" required title="Appointment Date" style="padding-left:6px !important;border:none !important;border-right:1px solid #e2e8f0 !important;background:transparent !important;">
-              <select name="time" id="book-appt-time" required style="padding-left:10px !important;border:none !important;background:transparent !important;">
-                <option value="">Select time slot...</option>
-                ${BOOKING_TIME_SLOTS.map(ts => {
-                  const ev = evaluateSlotAvailability(date, ts.value, therapistDefault, ptId, roomDefault, bd.duration || 45);
-                  let tag = '🟢 Available';
-                  if (ev.clinicianConflict) tag = '⚠️ Clinician busy';
-                  else if (ev.patientConflict) tag = '⚠️ Patient booked';
-                  else if (ev.roomConflict) tag = '⚠️ Room full';
-                  return `
-                    <option value="${ts.value}" ${ts.value === time ? 'selected' : ''} style="${ev.isFree ? 'color:#0f766e;font-weight:600;' : 'color:#b91c1c;'}">
-                      ${ts.label} (${tag})
-                    </option>
-                  `;
-                }).join('')}
+          <!-- Field 3: Time Slot * -->
+          <div class="book-field-wrap">
+            <label class="book-field-label">Time Slot <span class="req">*</span></label>
+            <div class="book-input-container">
+              <span class="book-input-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              </span>
+              <div class="book-time-slot-inner" style="padding-left:40px !important;">
+                <input type="date" name="date" id="book-appt-date" value="${date}" min="${today}" required title="Appointment Date" style="padding-left:6px !important;border:none !important;border-right:1px solid #e2e8f0 !important;background:transparent !important;">
+                <select name="time" id="book-appt-time" required style="padding-left:10px !important;border:none !important;background:transparent !important;">
+                  <option value="">Select time slot...</option>
+                  ${BOOKING_TIME_SLOTS.map(ts => {
+                    const ev = evaluateSlotAvailability(date, ts.value, therapistDefault, ptId, roomDefault, bd.duration || 45);
+                    let tag = '🟢 Available';
+                    if (ev.clinicianConflict) tag = '⚠️ Clinician busy';
+                    else if (ev.patientConflict) tag = '⚠️ Patient booked';
+                    else if (ev.roomConflict) tag = '⚠️ Room full';
+                    return `
+                      <option value="${ts.value}" ${ts.value === time ? 'selected' : ''} style="${ev.isFree ? 'color:#0f766e;font-weight:600;' : 'color:#b91c1c;'}">
+                        ${ts.label} (${tag})
+                      </option>
+                    `;
+                  }).join('')}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Field 4: Room -->
+          <div class="book-field-wrap">
+            <label class="book-field-label">Room</label>
+            <div class="book-input-container">
+              <span class="book-input-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+              </span>
+              <select name="room" id="book-room-select" required style="padding-left:42px !important;border:none !important;background:transparent !important;">
+                <option value="">Select room...</option>
+                ${roomStatus.rooms.map(r => `
+                  <option value="${esc(r.id)}" ${r.id === roomDefault ? 'selected' : ''}>
+                    ${esc(r.id)} (${r.capacity} Beds) — ${r.occupied ? '🔴 Full (0 Free)' : '🟢 ' + r.freeCount + ' / ' + r.capacity + ' Beds Free'}
+                  </option>
+                `).join('')}
               </select>
             </div>
           </div>
         </div>
 
-        <!-- Field 4: Room -->
-        <div class="book-field-wrap">
-          <label class="book-field-label">Room</label>
-          <div class="book-input-container">
-            <span class="book-input-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-            </span>
-            <select name="room" id="book-room-select" required style="padding-left:42px !important;border:none !important;background:transparent !important;">
-              <option value="">Select room...</option>
-              ${roomStatus.rooms.map(r => `
-                <option value="${esc(r.id)}" ${r.id === roomDefault ? 'selected' : ''}>
-                  ${esc(r.id)} (${r.capacity} Beds) — ${r.occupied ? '🔴 Full (0 Free)' : '🟢 ' + r.freeCount + ' / ' + r.capacity + ' Beds Free'}
-                </option>
-              `).join('')}
-            </select>
-          </div>
+        <!-- Real-time Overlap Conflict Notice Banner -->
+        <div id="book-conflict-banner" style="display:none;margin-top:12px;padding:10px 14px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;font-size:12.5px;color:#991b1b;align-items:center;justify-content:space-between;gap:10px;">
+          <div id="book-conflict-text" style="display:flex;align-items:center;gap:6px;"></div>
+          <button type="button" id="book-suggest-slot-btn" style="background:#dc2626;color:#fff;border:none;border-radius:6px;padding:4px 10px;font-size:11.5px;font-weight:700;cursor:pointer;white-space:nowrap;">Switch Slot</button>
         </div>
-      </div>
 
-      <!-- Real-time Overlap Conflict Notice Banner -->
-      <div id="book-conflict-banner" style="display:none;margin-top:12px;padding:10px 14px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;font-size:12.5px;color:#991b1b;align-items:center;justify-content:space-between;gap:10px;">
-        <div id="book-conflict-text" style="display:flex;align-items:center;gap:6px;"></div>
-        <button type="button" id="book-suggest-slot-btn" style="background:#dc2626;color:#fff;border:none;border-radius:6px;padding:4px 10px;font-size:11.5px;font-weight:700;cursor:pointer;white-space:nowrap;">Switch Slot</button>
-      </div>
-
-      <!-- Doctor & Therapist Availability Section -->
-      <div class="book-capacity-card" style="margin-top:12px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <div>
-            <strong style="font-size:12.5px;color:var(--text-primary);display:flex;align-items:center;gap:6px;">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#168F88" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-              Doctor &amp; Therapist Availability (<span id="book-avail-date-label">${date}</span>)
-            </strong>
-            <p style="font-size:11.5px;color:var(--text-secondary);margin:2px 0 0;">Booked capacity vs available clinical slots · Click a clinician to auto-assign</p>
+        <!-- Doctor & Therapist Availability Section -->
+        <div class="book-capacity-card" style="margin-top:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <div>
+              <strong style="font-size:12.5px;color:var(--text-primary);display:flex;align-items:center;gap:6px;">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#168F88" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                Doctor &amp; Therapist Availability (<span id="book-avail-date-label">${date}</span>)
+              </strong>
+              <p style="font-size:11.5px;color:var(--text-secondary);margin:2px 0 0;">Booked capacity vs available clinical slots · Click a clinician to auto-assign</p>
+            </div>
+            <span style="font-size:11px;background:#e0f2fe;color:#0369a1;padding:2px 8px;border-radius:12px;font-weight:600;">Live Capacity</span>
           </div>
-          <span style="font-size:11px;background:#e0f2fe;color:#0369a1;padding:2px 8px;border-radius:12px;font-weight:600;">Live Capacity</span>
-        </div>
-        <div id="book-clinician-avail-grid" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(210px, 1fr));gap:8px;">
-          ${therapists.map(th => {
-            const tBooked = (s?.appointments || []).filter(a => a.date === date && (a.therapist === th.id || a.therapist === th.name || (th.name && String(a.therapist || '').includes(th.name.split(' ')[0]))) && !['Cancelled', 'No-show'].includes(a.status)).length;
-            const tCap = 6;
-            const tFree = Math.max(0, tCap - tBooked);
-            const tPct = Math.min(100, Math.round((tBooked / tCap) * 100));
-            const isSelected = th.id === therapistDefault;
-            return `
-              <div class="booking-th-chip" data-action="book-pick-clinician" data-therapist="${esc(th.id)}" style="cursor:pointer;padding:8px 10px;background:${isSelected ? '#f0fdfa' : '#ffffff'};border:1.5px solid ${isSelected ? '#168F88' : '#e2e8f0'};border-radius:8px;transition:all 0.15s ease;" title="Click to select ${esc(th.name)}">
-                <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
-                  <strong style="color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px;">${esc(th.name)}</strong>
-                  <span style="font-weight:700;font-size:11px;color:${tFree === 0 ? '#ef4444' : '#0f766e'};">${tFree} slot${tFree === 1 ? '' : 's'} free</span>
+          <div id="book-clinician-avail-grid" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(210px, 1fr));gap:8px;">
+            ${therapists.map(th => {
+              const tBooked = (s?.appointments || []).filter(a => a.date === date && (a.therapist === th.id || a.therapist === th.name || (th.name && String(a.therapist || '').includes(th.name.split(' ')[0]))) && !['Cancelled', 'No-show'].includes(a.status)).length;
+              const tCap = 6;
+              const tFree = Math.max(0, tCap - tBooked);
+              const tPct = Math.min(100, Math.round((tBooked / tCap) * 100));
+              const isSelected = th.id === therapistDefault;
+              return `
+                <div class="booking-th-chip" data-action="book-pick-clinician" data-therapist="${esc(th.id)}" style="cursor:pointer;padding:8px 10px;background:${isSelected ? '#f0fdfa' : '#ffffff'};border:1.5px solid ${isSelected ? '#168F88' : '#e2e8f0'};border-radius:8px;transition:all 0.15s ease;" title="Click to select ${esc(th.name)}">
+                  <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
+                    <strong style="color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px;">${esc(th.name)}</strong>
+                    <span style="font-weight:700;font-size:11px;color:${tFree === 0 ? '#ef4444' : '#0f766e'};">${tFree} slot${tFree === 1 ? '' : 's'} free</span>
+                  </div>
+                  <div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">
+                    ${tBooked} / ${tCap} slots (${tPct}%)
+                  </div>
+                  <div style="height:4px;background:#e2e8f0;border-radius:2px;overflow:hidden;margin-top:6px;">
+                    <div style="height:100%;width:${tPct}%;background:${tPct >= 100 ? '#ef4444' : '#168F88'};border-radius:2px;"></div>
+                  </div>
                 </div>
-                <div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">
-                  ${tBooked} / ${tCap} slots (${tPct}%)
-                </div>
-                <div style="height:4px;background:#e2e8f0;border-radius:2px;overflow:hidden;margin-top:6px;">
-                  <div style="height:100%;width:${tPct}%;background:${tPct >= 100 ? '#ef4444' : '#168F88'};border-radius:2px;"></div>
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      </div>
-
-      <!-- Room & Bed Availability Section (Real-time Filled vs Present) -->
-      <div class="book-capacity-card" style="margin-top:12px;background:#f8fafc;border-color:#e2e8f0;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px;">
-          <div>
-            <strong style="font-size:12.5px;color:var(--text-primary);display:flex;align-items:center;gap:6px;">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#168F88" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-              Room &amp; Bed Availability at <span id="book-room-time-label">${fmtTime12(time)}</span> (<span id="book-room-date-label">${date}</span>)
-            </strong>
-            <p style="font-size:11.5px;color:var(--text-secondary);margin:2px 0 0;">
-              Live room status · Click any available room to auto-select
-            </p>
-          </div>
-          <div id="book-room-summary-badge" style="display:flex;align-items:center;gap:6px;">
-            <span style="font-size:11px;background:#f1f5f9;color:#334155;padding:3px 9px;border-radius:12px;font-weight:700;border:1px solid #cbd5e1;">
-              Present: ${roomStatus.presentCount}
-            </span>
-            <span style="font-size:11px;background:${roomStatus.filledCount > 0 ? '#fee2e2' : '#f1f5f9'};color:${roomStatus.filledCount > 0 ? '#b91c1c' : '#64748b'};padding:3px 9px;border-radius:12px;font-weight:700;border:1px solid ${roomStatus.filledCount > 0 ? '#fca5a5' : '#cbd5e1'};">
-              Filled: ${roomStatus.filledCount}
-            </span>
-            <span style="font-size:11px;background:#ecfdf5;color:#047857;padding:3px 9px;border-radius:12px;font-weight:700;border:1px solid #a7f3d0;">
-              Free: ${roomStatus.freeCount}
-            </span>
-            <button type="button" class="btn light small" data-action="quick-manage-room-beds" style="font-size:11px;padding:3px 9px;border-radius:12px;border:1px solid #168F88;background:#f0fdfa;cursor:pointer;font-weight:700;color:#0f766e;display:inline-flex;align-items:center;gap:4px;" title="Change the number of beds for each room">
-              ⚙️ Change Beds
-            </button>
+              `;
+            }).join('')}
           </div>
         </div>
-        <div id="book-room-avail-grid" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:8px;">
-          ${renderRoomChips(roomStatus, roomDefault)}
+
+        <!-- Room & Bed Availability Section (Real-time Filled vs Present) -->
+        <div class="book-capacity-card" style="margin-top:12px;background:#f8fafc;border-color:#e2e8f0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px;">
+            <div>
+              <strong style="font-size:12.5px;color:var(--text-primary);display:flex;align-items:center;gap:6px;">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#168F88" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                Room &amp; Bed Availability at <span id="book-room-time-label">${fmtTime12(time)}</span> (<span id="book-room-date-label">${date}</span>)
+              </strong>
+              <p style="font-size:11.5px;color:var(--text-secondary);margin:2px 0 0;">
+                Live room status · Click any available room to auto-select
+              </p>
+            </div>
+            <div id="book-room-summary-badge" style="display:flex;align-items:center;gap:6px;">
+              <span style="font-size:11px;background:#f1f5f9;color:#334155;padding:3px 9px;border-radius:12px;font-weight:700;border:1px solid #cbd5e1;">
+                Present: ${roomStatus.presentCount}
+              </span>
+              <span style="font-size:11px;background:${roomStatus.filledCount > 0 ? '#fee2e2' : '#f1f5f9'};color:${roomStatus.filledCount > 0 ? '#b91c1c' : '#64748b'};padding:3px 9px;border-radius:12px;font-weight:700;border:1px solid ${roomStatus.filledCount > 0 ? '#fca5a5' : '#cbd5e1'};">
+                Filled: ${roomStatus.filledCount}
+              </span>
+              <span style="font-size:11px;background:#ecfdf5;color:#047857;padding:3px 9px;border-radius:12px;font-weight:700;border:1px solid #a7f3d0;">
+                Free: ${roomStatus.freeCount}
+              </span>
+              <button type="button" class="btn light small" data-action="quick-manage-room-beds" style="font-size:11px;padding:3px 9px;border-radius:12px;border:1px solid #168F88;background:#f0fdfa;cursor:pointer;font-weight:700;color:#0f766e;display:inline-flex;align-items:center;gap:4px;" title="Change the number of beds for each room">
+                ⚙️ Change Beds
+              </button>
+            </div>
+          </div>
+          <div id="book-room-avail-grid" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:8px;">
+            ${renderRoomChips(roomStatus, roomDefault)}
+          </div>
         </div>
+
+        <p id="error" role="alert" style="margin:12px 0 0;font-size:13px;color:#ef4444;font-weight:500;"></p>
       </div>
 
-      <p id="error" role="alert" style="margin:12px 0 0;font-size:13px;color:#ef4444;font-weight:500;"></p>
-
-      <!-- Footer Buttons (Matching Image 2) -->
-      <div class="book-foot-row">
+      <!-- Footer Buttons (Fixed & Always Fully Visible) -->
+      <div class="book-foot-row" style="flex-shrink:0;display:flex;justify-content:flex-end;align-items:center;gap:16px;margin-top:14px;padding-top:12px;border-top:1px solid #e2e8f0;background:#ffffff;">
         <button type="button" class="btn-book-clear" data-action="dismiss">Clear</button>
         <button type="submit" class="btn-book-submit">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
