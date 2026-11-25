@@ -13084,8 +13084,8 @@ dialog.modal-book-card[open] {
   box-sizing: border-box !important;
 }
 
-dialog.modal-book-card > form,
-dialog.modal-book-card[open] > form {
+dialog.modal-book-card>form,
+dialog.modal-book-card[open]>form {
   display: flex !important;
   flex-direction: column !important;
   flex: 1 1 auto !important;

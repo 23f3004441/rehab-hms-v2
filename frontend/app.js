@@ -973,7 +973,7 @@ function getPatientFinancials(patientId) {
   }, 0);
 
   // Total payments from payment ledger
-  const totalPayments = patientPayments.reduce((sum, py) => sum + (Number(py.amount) || 0), 0);
+  const totalPayments = patientPayments.reduce((sum, py) => sum + normAmt(py.amount), 0);
   // Total paid is the effective total of recorded payments or invoice paid total
   const totalPaid = Math.max(totalPayments, invoicePaid);
 
@@ -993,12 +993,12 @@ function getPatientFinancials(patientId) {
     return true;
   });
 
-  const unbilledChargesTotal = nonPackageCharges.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+  const unbilledChargesTotal = nonPackageCharges.reduce((sum, c) => sum + normAmt(c.amount), 0);
 
   // Real total billed: Invoices + any unbilled clinical charges (or all charges if no invoices)
   let totalBilled = totalInvoiced > 0
     ? (totalInvoiced + unbilledChargesTotal)
-    : patientCharges.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+    : patientCharges.reduce((sum, c) => sum + normAmt(c.amount), 0);
 
   // If patient has already paid more than totalBilled (e.g. advance deposits or settlements), billed reflects at least payments made
   if (totalBilled < totalPaid && patientInvoices.length > 0) {
@@ -5030,7 +5030,10 @@ function buildPatientJourneyReportHtml(p, journey, isForPrint = false) {
   const planGoal = planData.goal || activePlan?.diagnosis || 'Pain relief, progressive functional range-of-motion recovery, postural endurance.';
   const planTherapies = planData.therapies || 'Physiotherapy, Mobilization, Electrotherapy (IFT/TENS), Therapeutic Exercise, Ergonomic Correction';
   const sessionsPerWeek = planData.sessions_per_week || 3;
-  const estTotal = planData.estimated_total || (totalSessions * 800);
+  const rawPlanEst = planData.estimated_total !== undefined && planData.estimated_total !== null
+    ? Number(planData.estimated_total)
+    : (totalSessions * 800 * 100);
+  const estTotalPaise = (rawPlanEst > 0 && rawPlanEst < 1000) ? Math.round(rawPlanEst * 100) : rawPlanEst;
 
   // Treatment Notes (Sessions)
   const notes = (s?.notes || []).filter(n => n.patient === p.id).sort((a, b) => (a.date || a.created_at || '').localeCompare(b.date || b.created_at || ''));
@@ -5047,11 +5050,25 @@ function buildPatientJourneyReportHtml(p, journey, isForPrint = false) {
   const disHep = disData.hep || 'Daily chin tucks, scapular retraction sets (3x10), doorway pectoral stretches, 20m ergonomic workstation breaks.';
   const disPrecautions = disData.precautions || 'Maintain neutral spine during daily activities; avoid prolonged forward-head posture.';
 
-  // Financials
-  const totBilled = fin.totalBilled || estTotal;
-  const totPaid = fin.totalPaid || 0;
-  const bal = Math.max(0, totBilled - totPaid);
-  const isFinClear = totBilled > 0 && bal <= 0;
+  // Financials (strictly from patient ledger, normalized in paise)
+  const totBilledPaise = Number(fin.totalBilled || 0);
+  const totPaidPaise = Number(fin.totalPaid || 0);
+  const balPaise = Math.max(0, Number(fin.balance !== undefined ? fin.balance : (totBilledPaise - totPaidPaise)));
+  const isFinClear = balPaise <= 0;
+
+  // Real Discount Savings calculation
+  const invDiscounts = (s?.invoices || [])
+    .filter(i => i.patient === p.id)
+    .reduce((sum, inv) => {
+      const d = Number(inv.discount || 0);
+      return sum + ((d > 0 && d < 1000) ? Math.round(d * 100) : d);
+    }, 0);
+  const carePlanRate = Number(planData.rate_per_session || planData.fee || 80000);
+  const carePlanRatePaise = (carePlanRate > 0 && carePlanRate < 1000) ? Math.round(carePlanRate * 100) : carePlanRate;
+  const carePlanGross = totalSessions * carePlanRatePaise;
+  const carePlanDiscPct = Number(planData.discount_pct || planData.package_discount || planData.discount || 0);
+  const carePlanDiscPaise = carePlanDiscPct > 0 ? Math.round(carePlanGross * (carePlanDiscPct / 100)) : 0;
+  const totDiscountPaise = Math.max(invDiscounts, carePlanDiscPaise);
 
   // Clinicians
   const assignedLead = pData.assigned_therapist ? (staffName(pData.assigned_therapist) || pData.assigned_therapist) : 'Dr. Vikram Rao, MD';
@@ -5237,7 +5254,7 @@ function buildPatientJourneyReportHtml(p, journey, isForPrint = false) {
           <div><b>Care Plan ID:</b> <span style="font-family:monospace;font-weight:700;">${esc(activePlan?.plan_code || 'CP-0001')}</span></div>
           <div><b>Prescribed Therapy Package:</b> <b>${totalSessions} Sessions</b> of Physiotherapy</div>
           <div><b>Treatment Frequency:</b> ${sessionsPerWeek} sessions / week</div>
-          <div><b>Package Cost Estimate:</b> ₹${estTotal.toLocaleString('en-IN')}</div>
+          <div><b>Package Cost Estimate:</b> ${money(estTotalPaise)}</div>
           <div style="grid-column:1/-1;"><b>Target Goals:</b> ${esc(planGoal)}</div>
           <div style="grid-column:1/-1;"><b>Prescribed Modalities:</b> ${esc(planTherapies)}</div>
         </div>
@@ -5314,25 +5331,25 @@ function buildPatientJourneyReportHtml(p, journey, isForPrint = false) {
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;border-bottom:1px solid #f1f5f9;padding-bottom:4px;">
           <strong style="color:#0f766e;font-size:12px;">Stage 9: Financial Summary &amp; Billing Clearance</strong>
           <span style="font-size:10px;font-weight:700;color:${isFinClear ? '#047857' : '#d97706'};background:${isFinClear ? '#ecfdf5' : '#fef3c7'};padding:1px 6px;border-radius:4px;">
-            ${isFinClear ? 'Financially Cleared' : (bal > 0 ? `Balance Due: ₹${bal.toLocaleString('en-IN')}` : 'Settled')}
+            ${isFinClear ? (totBilledPaise > 0 ? 'Financially Cleared' : 'No Outstanding Charges') : `Balance Due: ${money(balPaise)}`}
           </span>
         </div>
         <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;font-size:11px;text-align:center;">
           <div style="background:#f8fafc;padding:6px;border-radius:4px;border:1px solid #e2e8f0;">
             <div style="font-size:9.5px;color:#64748b;">TOTAL BILLED</div>
-            <div style="font-weight:700;color:#0f172a;margin-top:2px;">₹${totBilled.toLocaleString('en-IN')}</div>
+            <div style="font-weight:700;color:#0f172a;margin-top:2px;">${money(totBilledPaise)}</div>
           </div>
           <div style="background:#f8fafc;padding:6px;border-radius:4px;border:1px solid #e2e8f0;">
             <div style="font-size:9.5px;color:#64748b;">DISCOUNT SAVINGS</div>
-            <div style="font-weight:700;color:#047857;margin-top:2px;">₹${(planData.discount_savings || 0).toLocaleString('en-IN')}</div>
+            <div style="font-weight:700;color:#047857;margin-top:2px;">${money(totDiscountPaise)}</div>
           </div>
           <div style="background:#f8fafc;padding:6px;border-radius:4px;border:1px solid #e2e8f0;">
             <div style="font-size:9.5px;color:#64748b;">TOTAL PAID</div>
-            <div style="font-weight:700;color:#0f766e;margin-top:2px;">₹${totPaid.toLocaleString('en-IN')}</div>
+            <div style="font-weight:700;color:#0f766e;margin-top:2px;">${money(totPaidPaise)}</div>
           </div>
-          <div style="background:${bal <= 0 ? '#ecfdf5' : '#fff1f2'};padding:6px;border-radius:4px;border:1px solid ${bal <= 0 ? '#a7f3d0' : '#fecdd3'};">
-            <div style="font-size:9.5px;color:${bal <= 0 ? '#047857' : '#be123c'};">OUTSTANDING BALANCE</div>
-            <div style="font-weight:800;color:${bal <= 0 ? '#047857' : '#be123c'};margin-top:2px;">₹${bal.toLocaleString('en-IN')}</div>
+          <div style="background:${balPaise <= 0 ? '#ecfdf5' : '#fff1f2'};padding:6px;border-radius:4px;border:1px solid ${balPaise <= 0 ? '#a7f3d0' : '#fecdd3'};">
+            <div style="font-size:9.5px;color:${balPaise <= 0 ? '#047857' : '#be123c'};">OUTSTANDING BALANCE</div>
+            <div style="font-weight:800;color:${balPaise <= 0 ? '#047857' : '#be123c'};margin-top:2px;">${money(balPaise)}</div>
           </div>
         </div>
       </div>
@@ -5536,7 +5553,7 @@ function sendJourneySummaryWhatsApp(p, journey) {
     `📊 *7. Outcome Review:* ${j.stages[6]?.summary || 'Milestones evaluated'}`,
     `🏁 *8. Discharge Summary:* ${isDischarged ? `Discharge Approved. Condition: ${dis?.data?.condition_at_discharge || 'Goals achieved. Mobility restored.'}` : 'Active Treatment In Progress'}`,
     `   • *Home Exercises (HEP):* ${dis?.data?.hep || 'Daily quadriceps & postural stretches'}`,
-    `💳 *9. Billing Clearance:* Billed ₹${fin.totalBilled.toLocaleString('en-IN')} | Paid ₹${fin.totalPaid.toLocaleString('en-IN')} | Bal ₹${fin.balance.toLocaleString('en-IN')}`,
+    `💳 *9. Billing Clearance:* Billed ${money(fin.totalBilled)} | Paid ${money(fin.totalPaid)} | Bal ${money(fin.balance)}`,
     `🔄 *10. Follow-up Milestones:* 2-Week & 6-Week Post-Care Check-ins Scheduled`,
     ``,
     `━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
@@ -7424,7 +7441,7 @@ function getPatientJourney(p) {
     summary: activePlan 
       ? `Active Plan: ${activePlan.total_sessions || 10} sessions (${(activePlan.data || {}).goal || 'Functional recovery'})${hasOpdToIpd ? ` • Formulated for Inpatient (IPD) on ${ipWhen}` : ''}` 
       : (signedAst ? 'Ready for plan formulation based on signed assessment.' : 'Prerequisite: Signed Clinical Assessment required before plan formulation.'),
-    details: activePlan ? `Therapies: ${(activePlan.data || {}).therapies || 'Physiotherapy'} • Est. Total: ₹${(activePlan.data || {}).estimated_total || 0}` : (signedAst ? 'Formulate individualized rehabilitation goals, modalities, and frequency.' : 'Assessment must be signed before Care Plan can be approved.'),
+    details: activePlan ? `Therapies: ${(activePlan.data || {}).therapies || 'Physiotherapy'} • Est. Total: ${money((activePlan.data || {}).estimated_total || (totSessions * 800 * 100))}` : (signedAst ? 'Formulate individualized rehabilitation goals, modalities, and frequency.' : 'Assessment must be signed before Care Plan can be approved.'),
     actionText: activePlan ? 'View Active Care Plan' : (draftPlan ? 'Activate Care Plan' : 'Create Care Plan'),
     actionKey: 'plan',
     icon: '📋'
@@ -7499,16 +7516,18 @@ function getPatientJourney(p) {
 
   // 9. BILLING & FINANCIAL CLEARANCE
   const fin = getPatientFinancials(pid);
-  const isFinCleared = fin.totalBilled > 0 && fin.balance <= 0;
+  const isFinCleared = fin.balance <= 0;
   const st9 = {
     id: 9,
     title: 'Financial Clearance',
     key: 'billing',
     badge: 'Stage 9',
-    status: isFinCleared ? 'Completed' : (fin.balance > 0 ? 'In Progress' : (fin.totalBilled > 0 ? 'In Progress' : 'Pending')),
+    status: isFinCleared ? 'Completed' : (fin.balance > 0 ? 'In Progress' : 'Pending'),
     date: fin.totalPaid > 0 ? C.today() : null,
     staff: 'Accounts & Billing Officer',
-    summary: isFinCleared ? `Financial Clearance Granted • Total ₹${fin.totalBilled.toLocaleString('en-IN')} settled in full.` : (fin.balance > 0 ? `Outstanding Balance: ₹${fin.balance.toLocaleString('en-IN')} (Billed: ₹${fin.totalBilled.toLocaleString('en-IN')}, Paid: ₹${fin.totalPaid.toLocaleString('en-IN')})` : 'Charges accumulating during care delivery.'),
+    summary: isFinCleared
+      ? (fin.totalBilled > 0 ? `Financial Clearance Granted • Total ${money(fin.totalBilled)} settled in full.` : 'No outstanding dues • Ledger clear.')
+      : `Outstanding Balance: ${money(fin.balance)} (Billed: ${money(fin.totalBilled)}, Paid: ${money(fin.totalPaid)})`,
     details: isFinCleared ? 'Ledger balanced to zero. Clearance receipt generated.' : 'Settle remaining charges before final discharge clearance stamp.',
     actionText: fin.balance > 0 ? 'Settle Balance Now' : 'View Invoices & Receipts',
     actionKey: 'billing',
