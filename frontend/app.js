@@ -11449,17 +11449,52 @@ function viewDoctorReview() {
 function viewCarePlans() {
   const allPlans = s?.plans || [];
   const allPatients = s?.patients || [];
+  const curPlanFilter = (typeof carePlanFilter !== 'undefined' ? carePlanFilter : 'All') || 'All';
 
-  // Filter plans
-  const filtered = allPlans.filter(p => {
-    const curPlanFilter = (typeof carePlanFilter !== 'undefined' ? carePlanFilter : 'All') || 'All';
-    if (curPlanFilter !== 'All' && curPlanFilter !== undefined) {
-      if (curPlanFilter === 'Active' && p.status !== 'Active') return false;
-      if (curPlanFilter === 'Draft' && p.status !== 'Draft') return false;
-      if (curPlanFilter === 'Completed' && p.status !== 'Completed') return false;
-    }
-    return true;
+  // Sort plans so Active plans take precedence, then highest plan code / most recent
+  const sortedPlans = [...allPlans].sort((a, b) => {
+    if (a.status === 'Active' && b.status !== 'Active') return -1;
+    if (b.status === 'Active' && a.status !== 'Active') return 1;
+    return (b.plan_code || b.created_at || '').localeCompare(a.plan_code || a.created_at || '');
   });
+
+  // Unique current plan per patient (Active preferred, then non-superseded, then latest)
+  const patientPlanMap = new Map();
+  for (const pl of sortedPlans) {
+    if (pl.status === 'Active' && !patientPlanMap.has(pl.patient)) {
+      patientPlanMap.set(pl.patient, pl);
+    }
+  }
+  for (const pl of sortedPlans) {
+    if (pl.status !== 'Superseded' && !patientPlanMap.has(pl.patient)) {
+      patientPlanMap.set(pl.patient, pl);
+    }
+  }
+  for (const pl of sortedPlans) {
+    if (!patientPlanMap.has(pl.patient)) {
+      patientPlanMap.set(pl.patient, pl);
+    }
+  }
+
+  const currentUniquePlans = Array.from(patientPlanMap.values());
+  const activePlans = currentUniquePlans.filter(p => p.status === 'Active');
+  const draftPlans = allPlans.filter(p => p.status === 'Draft');
+  const completedPlans = allPlans.filter(p => p.status === 'Completed');
+  const supersededPlans = allPlans.filter(p => p.status === 'Superseded');
+
+  let filtered = [];
+  if (curPlanFilter === 'Active') {
+    filtered = activePlans;
+  } else if (curPlanFilter === 'Draft') {
+    filtered = draftPlans;
+  } else if (curPlanFilter === 'Completed') {
+    filtered = completedPlans;
+  } else if (curPlanFilter === 'Superseded') {
+    filtered = supersededPlans;
+  } else {
+    // 'All' - Exactly 1 primary plan per patient to prevent duplicate patient names
+    filtered = currentUniquePlans;
+  }
 
   return `
     <div class="breadcrumb-nav">
@@ -11501,18 +11536,23 @@ function viewCarePlans() {
     <div class="card" style="padding:14px 18px;margin-bottom:16px;">
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <div class="quick-filter-chips">
-          <button type="button" class="filter-chip ${carePlanFilter === 'All' ? 'active' : ''}" data-action="set-careplan-filter" data-value="All">
-            All Plans (${allPlans.length})
+          <button type="button" class="filter-chip ${curPlanFilter === 'All' ? 'active' : ''}" data-action="set-careplan-filter" data-value="All">
+            Current Plans (${currentUniquePlans.length})
           </button>
-          <button type="button" class="filter-chip chip-green ${carePlanFilter === 'Active' ? 'active' : ''}" data-action="set-careplan-filter" data-value="Active">
-            Active (${allPlans.filter(p => p.status === 'Active').length})
+          <button type="button" class="filter-chip chip-green ${curPlanFilter === 'Active' ? 'active' : ''}" data-action="set-careplan-filter" data-value="Active">
+            Active (${activePlans.length})
           </button>
-          <button type="button" class="filter-chip chip-amber ${carePlanFilter === 'Draft' ? 'active' : ''}" data-action="set-careplan-filter" data-value="Draft">
-            Draft (${allPlans.filter(p => p.status === 'Draft').length})
+          <button type="button" class="filter-chip chip-amber ${curPlanFilter === 'Draft' ? 'active' : ''}" data-action="set-careplan-filter" data-value="Draft">
+            Draft (${draftPlans.length})
           </button>
-          <button type="button" class="filter-chip chip-blue ${carePlanFilter === 'Completed' ? 'active' : ''}" data-action="set-careplan-filter" data-value="Completed">
-            Completed (${allPlans.filter(p => p.status === 'Completed').length})
+          <button type="button" class="filter-chip chip-blue ${curPlanFilter === 'Completed' ? 'active' : ''}" data-action="set-careplan-filter" data-value="Completed">
+            Completed (${completedPlans.length})
           </button>
+          ${supersededPlans.length > 0 ? `
+            <button type="button" class="filter-chip ${curPlanFilter === 'Superseded' ? 'active' : ''}" data-action="set-careplan-filter" data-value="Superseded" style="color:#64748b;">
+              Superseded History (${supersededPlans.length})
+            </button>
+          ` : ''}
         </div>
       </div>
     </div>
@@ -11543,7 +11583,8 @@ function viewCarePlans() {
             const pct = Math.min(100, Math.round((done / Math.max(1, total)) * 100));
 
             const statusClass = pl.status === 'Active' ? 'badge-green' :
-              pl.status === 'Completed' ? 'badge-blue' : 'badge-amber';
+              pl.status === 'Completed' ? 'badge-blue' :
+              pl.status === 'Superseded' ? 'badge-gray' : 'badge-amber';
 
             return `
               <tr style="border-bottom:1px solid #f1f5f9;">
@@ -11572,6 +11613,9 @@ function viewCarePlans() {
                 </td>
                 <td style="padding:12px 16px;font-size:12px;font-weight:600;color:#64748b;">
                   v${pl.version || plData.version || 1}.0
+                  ${pl.status === 'Active' && allPlans.some(x => x.patient === pl.patient && x.status === 'Superseded') ? `
+                    <div style="font-size:10px;color:#0f766e;font-weight:700;">(Current)</div>
+                  ` : ''}
                 </td>
                 <td style="padding:12px 16px;">
                   <span class="badge ${statusClass}">${pl.status}</span>
@@ -17730,7 +17774,13 @@ document.addEventListener('submit', async e => {
   form.dataset.key ||= requestKey();
   try {
     await transact(formAction, data, form.dataset.key);
-    $('#dialog').close();
+    const dlg = $('#dialog');
+    if (dlg) {
+      try { if (dlg.open) dlg.close(); } catch (_) {}
+      dlg.removeAttribute('open');
+      dlg.className = '';
+      dlg.innerHTML = '';
+    }
     if (form.dataset.form === 'roomBedConfigure') {
       toast(`Room '${data.room}' capacity updated to ${data.target_capacity} beds!`);
       await refresh();
@@ -17772,8 +17822,9 @@ document.addEventListener('submit', async e => {
       toast(data.purpose === 'Initial assessment' ? 'Initial assessment booked.' : 'Appointment booked successfully with conflict protection.');
       if (regSuccessPatient && data.patient === regSuccessPatient.id && data.purpose === 'Initial assessment') {
         successAssessmentBooked = true;
-        render();
       }
+      await refresh();
+      render();
     }
     else if (form.dataset.form === 'admit') {
       toast('Patient admitted to inpatient bed successfully.');

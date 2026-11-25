@@ -13068,7 +13068,10 @@ aside .nav-sub-item span.sub-icon {
 /* ==========================================================================
    CLEAN BOOK APPOINTMENT CARD MODAL (MATCHING USER IMAGE 2 DESIGN)
    ========================================================================== */
-dialog.modal-book-card,
+dialog:not([open]) {
+  display: none !important;
+}
+
 dialog.modal-book-card[open] {
   width: 760px !important;
   max-width: min(760px, 95vw) !important;
