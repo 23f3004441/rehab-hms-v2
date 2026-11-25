@@ -16322,9 +16322,17 @@ document.addEventListener('click', async e => {
       const patientId = b.dataset.patient;
       const therapistId = b.dataset.therapist;
       const planId = b.dataset.plan;
-      const d = new Date();
-      d.setDate(d.getDate() + 1);
-      const nextDate = d.toISOString().split('T')[0];
+      const baseDate = b.dataset.date || scheduleDate || (todaysSessionsDate !== 'all' ? todaysSessionsDate : '') || C.today();
+      let nextDate = '';
+      try {
+        const parts = baseDate.split('-').map(Number);
+        const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+        dt.setDate(dt.getDate() + 1);
+        nextDate = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      } catch (_) {
+        nextDate = C.today();
+      }
+      if (nextDate < C.today()) nextDate = C.today();
       openBookDialog(patientId, {
         date: nextDate,
         therapist: therapistId,
@@ -17626,28 +17634,44 @@ document.addEventListener('submit', async e => {
       return;
     }
 
-    // Precise pre-validation for room and clinician conflicts
+    // Precise pre-validation for clinician and multi-bed room conflicts
     const startMins = parseInt(data.time.slice(0, 2), 10) * 60 + parseInt(data.time.slice(3), 10);
     const duration = parseInt(data.duration, 10) || 45;
-    for (const a of (s?.appointments || [])) {
-      if (a.date !== data.date || ['Cancelled', 'No-show', 'No Show'].includes(a.status)) continue;
-      const otherMins = parseInt(a.time.slice(0, 2), 10) * 60 + parseInt(a.time.slice(3), 10);
-      const aDur = parseInt(a.duration, 10) || 45;
-      if (startMins < otherMins + aDur && otherMins < startMins + duration) {
-        if (a.room === data.room && !['Bedside', 'Home visit'].includes(data.room)) {
-          const el = $('#error');
-          if (el) el.textContent = `Room '${data.room}' is already occupied at ${fmtTime12(a.time)}. Please select an available room from the list below.`;
-          button.disabled = false;
-          return;
-        }
-        if (a.therapist === data.therapist) {
-          const thObj = (s?.staff || []).find(u => u.id === data.therapist);
-          const thName = thObj ? thObj.name : 'Selected clinician';
-          const el = $('#error');
-          if (el) el.textContent = `${thName} already has a scheduled session at ${fmtTime12(a.time)}. Please choose another clinician or time slot.`;
-          button.disabled = false;
-          return;
-        }
+    
+    // Check clinician conflict
+    if (data.therapist) {
+      const thConflict = (s?.appointments || []).find(a => {
+        if (a.date !== data.date || ['Cancelled', 'No-show', 'No Show'].includes(a.status)) return false;
+        if (a.therapist !== data.therapist) return false;
+        const otherMins = parseInt(a.time.slice(0, 2), 10) * 60 + parseInt(a.time.slice(3), 10);
+        const aDur = parseInt(a.duration, 10) || 45;
+        return startMins < otherMins + aDur && otherMins < startMins + duration;
+      });
+      if (thConflict) {
+        const thObj = (s?.staff || []).find(u => u.id === data.therapist);
+        const thName = thObj ? thObj.name : 'Selected clinician';
+        const el = $('#error');
+        if (el) el.textContent = `${thName} already has a scheduled session at ${fmtTime12(thConflict.time)} on ${data.date}. Please choose another clinician or time slot.`;
+        button.disabled = false;
+        return;
+      }
+    }
+
+    // Check multi-bed room capacity conflict
+    if (data.room && !['Bedside', 'Home visit'].includes(data.room)) {
+      const roomBeds = (s?.beds || []).filter(b => b.room === data.room);
+      const roomCap = roomBeds.length || 1;
+      const overlappingRoomAppts = (s?.appointments || []).filter(a => {
+        if (a.date !== data.date || a.room !== data.room || ['Cancelled', 'No-show', 'No Show'].includes(a.status)) return false;
+        const otherMins = parseInt(a.time.slice(0, 2), 10) * 60 + parseInt(a.time.slice(3), 10);
+        const aDur = parseInt(a.duration, 10) || 45;
+        return startMins < otherMins + aDur && otherMins < startMins + duration;
+      });
+      if (overlappingRoomAppts.length >= roomCap) {
+        const el = $('#error');
+        if (el) el.textContent = `All ${roomCap} bed vacancies in '${data.room}' are occupied at ${fmtTime12(data.time)} on ${data.date}. Please choose another room or time slot.`;
+        button.disabled = false;
+        return;
       }
     }
   }
@@ -18686,19 +18710,19 @@ function renderSmartTodaysRoster() {
 
       <!-- 9-Column Table -->
       ${displayAppts.length > 0 ? `
-        <div class="table-scroll" style="border:1px solid #e2e8f0;border-radius:8px;overflow-x:auto;">
+        <div class="table-scroll" style="border:1px solid #e2e8f0;border-radius:8px;overflow-x:auto;scrollbar-width:thin;">
           <table class="table-modern todays-sessions-table" style="width:100%;margin:0;border-collapse:collapse;font-size:12.5px;">
             <thead>
               <tr style="background:#f8fafc;border-bottom:1.5px solid #cbd5e1;color:#475569;font-size:11.5px;text-transform:uppercase;letter-spacing:0.5px;">
-                <th style="padding:10px 14px;text-align:left;min-width:180px;">Patient Details</th>
-                <th style="padding:10px 14px;text-align:left;min-width:130px;">Plan / Session</th>
-                <th style="padding:10px 14px;text-align:left;white-space:nowrap;width:120px;">Session Time</th>
-                <th style="padding:10px 14px;text-align:left;min-width:190px;">Condition / Therapy</th>
-                <th style="padding:10px 14px;text-align:left;min-width:130px;">Therapist</th>
-                <th style="padding:10px 14px;text-align:left;min-width:110px;">Room</th>
-                <th style="padding:10px 14px;text-align:center;width:80px;">Duration</th>
-                <th style="padding:10px 14px;text-align:center;width:110px;">Status</th>
-                <th style="padding:10px 14px;text-align:right;width:310px;min-width:310px;">Actions</th>
+                <th style="padding:10px 10px;text-align:left;min-width:140px;">Patient Details</th>
+                <th style="padding:10px 10px;text-align:left;min-width:105px;">Plan / Session</th>
+                <th style="padding:10px 10px;text-align:left;white-space:nowrap;width:90px;">Session Time</th>
+                <th style="padding:10px 10px;text-align:left;min-width:140px;">Condition / Therapy</th>
+                <th style="padding:10px 10px;text-align:left;min-width:110px;">Therapist</th>
+                <th style="padding:10px 10px;text-align:left;white-space:nowrap;width:95px;">Room</th>
+                <th style="padding:10px 6px;text-align:center;width:65px;">Duration</th>
+                <th style="padding:10px 8px;text-align:center;width:85px;">Status</th>
+                <th style="padding:10px 10px;text-align:right;width:220px;min-width:216px;">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -18750,94 +18774,94 @@ function renderSmartTodaysRoster() {
                   <tr style="border-bottom:1px solid #f1f5f9;transition:background 0.12s ease;" onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='transparent'">
                     
                     <!-- 1. Patient Details -->
-                    <td style="padding:12px 14px;">
-                      <div style="display:flex;align-items:center;gap:10px;">
-                        <div style="width:32px;height:32px;border-radius:50%;font-size:12px;font-weight:700;background:#f0fdfa;color:#0f766e;border:1px solid #ccfbf1;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                    <td style="padding:10px 10px;">
+                      <div style="display:flex;align-items:center;gap:8px;">
+                        <div style="width:30px;height:30px;border-radius:50%;font-size:11px;font-weight:700;background:#f0fdfa;color:#0f766e;border:1px solid #ccfbf1;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
                           ${initials}
                         </div>
                         <div style="min-width:0;">
-                          <strong style="font-size:13.5px;color:#0f172a;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(pt.name || 'Patient')}</strong>
-                          <span style="font-size:11px;font-family:monospace;color:#0d9488;font-weight:600;">${esc(ptCode)}</span>
+                          <strong style="font-size:13px;color:#0f172a;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px;">${esc(pt.name || 'Patient')}</strong>
+                          <span style="font-size:10.5px;font-family:monospace;color:#0d9488;font-weight:600;">${esc(ptCode)}</span>
                         </div>
                       </div>
                     </td>
 
                     <!-- 2. Treatment Plan / Session -->
-                    <td style="padding:12px 14px;">
+                    <td style="padding:10px 10px;">
                       <div style="font-size:12px;font-weight:700;color:#0f766e;">${esc(planCode)}</div>
-                      <div style="font-size:11.5px;color:#475569;margin-top:2px;">Session ${sessionNum} of ${tot}</div>
+                      <div style="font-size:11px;color:#475569;margin-top:2px;">Session ${sessionNum} of ${tot}</div>
                     </td>
 
                     <!-- 3. Session Time (3rd Column) -->
-                    <td style="padding:12px 14px;white-space:nowrap;">
-                      <div style="font-weight:700;color:#0f172a;font-size:13.5px;">${apt.time || '10:00 AM'}</div>
-                      <div style="font-size:11px;color:#64748b;margin-top:2px;">${apt.date || todayStr}</div>
+                    <td style="padding:10px 10px;white-space:nowrap;">
+                      <div style="font-weight:700;color:#0f172a;font-size:13px;">${apt.time || '10:00 AM'}</div>
+                      <div style="font-size:10.5px;color:#64748b;margin-top:2px;">${apt.date || todayStr}</div>
                     </td>
 
                     <!-- 4. Condition / Therapy -->
-                    <td style="padding:12px 14px;">
-                      <div style="font-size:12.5px;font-weight:600;color:#1e293b;line-height:1.35;max-width:240px;word-break:break-word;">
+                    <td style="padding:10px 10px;">
+                      <div style="font-size:12px;font-weight:600;color:#1e293b;line-height:1.3;max-width:180px;word-break:break-word;">
                         ${esc(condition)}
                       </div>
-                      <div style="font-size:11px;color:#64748b;margin-top:2px;">${esc(therapyName)}</div>
+                      <div style="font-size:10.5px;color:#64748b;margin-top:2px;">${esc(therapyName)}</div>
                     </td>
 
                     <!-- 5. Therapist -->
-                    <td style="padding:12px 14px;">
-                      <div style="font-size:12.5px;color:#334155;font-weight:600;">${esc(therapistName)}</div>
+                    <td style="padding:10px 10px;">
+                      <div style="font-size:12px;color:#334155;font-weight:600;max-width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(therapistName)}</div>
                     </td>
 
                     <!-- 6. Room -->
-                    <td style="padding:12px 14px;white-space:nowrap;">
+                    <td style="padding:10px 10px;white-space:nowrap;">
                       <div style="font-size:12px;color:#475569;display:flex;align-items:center;gap:4px;">
                         <span>📍</span> ${esc(apt.room || 'Physio Bay 1')}
                       </div>
                     </td>
 
                     <!-- 7. Duration -->
-                    <td style="padding:12px 14px;text-align:center;white-space:nowrap;">
-                      <span class="badge" style="background:#f8fafc;border:1px solid #e2e8f0;color:#475569;font-size:11.5px;font-weight:600;padding:2px 8px;">
+                    <td style="padding:10px 6px;text-align:center;white-space:nowrap;">
+                      <span class="badge" style="background:#f8fafc;border:1px solid #e2e8f0;color:#475569;font-size:11px;font-weight:600;padding:2px 6px;">
                         ${apt.duration || 45} min
                       </span>
                     </td>
 
                     <!-- 8. Status -->
-                    <td style="padding:12px 14px;text-align:center;white-space:nowrap;">
-                      <span class="badge" style="${badgeStyle};font-size:11px;font-weight:700;padding:4px 10px;border-radius:12px;">
+                    <td style="padding:10px 8px;text-align:center;white-space:nowrap;">
+                      <span class="badge" style="${badgeStyle};font-size:11px;font-weight:700;padding:3px 8px;border-radius:12px;">
                         ${statusLabel}
                       </span>
                     </td>
 
-                    <!-- 9. Actions (Even dimensions: 146px width x 34px height) -->
-                    <td style="padding:10px 14px;text-align:right;white-space:nowrap;width:310px;">
+                    <!-- 9. Actions (Even dimensions: 102px width x 32px height) -->
+                    <td style="padding:8px 10px;text-align:right;white-space:nowrap;width:220px;">
                       ${isDone ? `
-                        <div style="display:inline-flex;gap:8px;align-items:center;justify-content:flex-end;">
-                          <button type="button" class="btn" data-action="smart-view-completed" data-appt="${apt.id}" data-patient="${pt.id}" style="width:146px;height:34px;box-sizing:border-box;border-radius:6px;background:#fff;border:1.5px solid #cbd5e1;color:#334155;font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;padding:0;margin:0;" title="View completed session details and clinical notes">
-                            👁️ View Session
+                        <div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">
+                          <button type="button" class="btn" data-action="smart-view-completed" data-appt="${apt.id}" data-patient="${pt.id}" style="width:102px;height:32px;box-sizing:border-box;border-radius:6px;background:#fff;border:1.5px solid #cbd5e1;color:#334155;font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;padding:0;margin:0;" title="View completed session details and clinical notes">
+                            👁️ View
                           </button>
-                          <button type="button" class="btn primary" data-action="book-next-session" data-patient="${pt.id}" data-therapist="${apt.therapist || ''}" data-plan="${apt.plan || apt.care_plan || ''}" style="width:146px;height:34px;box-sizing:border-box;border-radius:6px;background:#168F88;border:1.5px solid #168F88;color:#fff;font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;box-shadow:0 1px 3px rgba(22,143,136,0.25);padding:0;margin:0;" title="Schedule next session for another day">
-                            🗓️ Book Next Session
+                          <button type="button" class="btn primary" data-action="book-next-session" data-date="${apt.date || activeDateStr || todayStr}" data-patient="${pt.id}" data-therapist="${apt.therapist || ''}" data-plan="${apt.plan || apt.care_plan || ''}" style="width:102px;height:32px;box-sizing:border-box;border-radius:6px;background:#168F88;border:1.5px solid #168F88;color:#fff;font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;box-shadow:0 1px 3px rgba(22,143,136,0.25);padding:0;margin:0;" title="Schedule next session for another day">
+                            🗓️ Book Next
                           </button>
                         </div>
                       ` : (isInSes ? `
-                        <div style="display:inline-flex;gap:8px;align-items:center;justify-content:flex-end;">
-                          <button type="button" class="btn primary" data-action="smart-start-session" data-appt="${apt.id}" style="width:146px;height:34px;box-sizing:border-box;border-radius:6px;background:#8b5cf6;border:1.5px solid #8b5cf6;color:#fff;font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;padding:0;margin:0;" title="Continue in-progress clinical session">
-                            Continue Session →
+                        <div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">
+                          <button type="button" class="btn primary" data-action="smart-start-session" data-appt="${apt.id}" style="width:102px;height:32px;box-sizing:border-box;border-radius:6px;background:#8b5cf6;border:1.5px solid #8b5cf6;color:#fff;font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;padding:0;margin:0;" title="Continue in-progress clinical session">
+                            Continue →
                           </button>
                         </div>
                       ` : (isCancelled ? `
-                        <div style="display:inline-flex;gap:8px;align-items:center;justify-content:flex-end;">
-                          <button type="button" class="btn" data-action="smart-view-completed" data-appt="${apt.id}" data-patient="${pt.id}" style="width:146px;height:34px;box-sizing:border-box;border-radius:6px;background:#fff;border:1.5px solid #cbd5e1;color:#64748b;font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;padding:0;margin:0;" title="View cancellation details">
-                            View Details
+                        <div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">
+                          <button type="button" class="btn" data-action="smart-view-completed" data-appt="${apt.id}" data-patient="${pt.id}" style="width:102px;height:32px;box-sizing:border-box;border-radius:6px;background:#fff;border:1.5px solid #cbd5e1;color:#64748b;font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;padding:0;margin:0;" title="View cancellation details">
+                            Details
                           </button>
                         </div>
                       ` : `
-                        <div style="display:inline-flex;gap:8px;align-items:center;justify-content:flex-end;">
-                          <button type="button" class="btn" data-action="reschedule-appt" data-value="${apt.id}" style="width:146px;height:34px;box-sizing:border-box;border-radius:6px;background:#fff;border:1.5px solid #cbd5e1;color:#334155;font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;padding:0;margin:0;" title="Reschedule session date or time">
-                            📅 Reschedule
+                        <div style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;">
+                          <button type="button" class="btn" data-action="reschedule-appt" data-value="${apt.id}" style="width:102px;height:32px;box-sizing:border-box;border-radius:6px;background:#fff;border:1.5px solid #cbd5e1;color:#334155;font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;padding:0;margin:0;" title="Reschedule session date or time">
+                            📅 Resched
                           </button>
-                          <button type="button" class="btn primary" data-action="smart-start-session" data-appt="${apt.id}" style="width:146px;height:34px;box-sizing:border-box;border-radius:6px;background:#168F88;border:1.5px solid #168F88;color:#fff;font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;box-shadow:0 1px 3px rgba(22,143,136,0.25);padding:0;margin:0;" title="Start clinical session">
-                            Start Session →
+                          <button type="button" class="btn primary" data-action="smart-start-session" data-appt="${apt.id}" style="width:102px;height:32px;box-sizing:border-box;border-radius:6px;background:#168F88;border:1.5px solid #168F88;color:#fff;font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:4px;cursor:pointer;box-shadow:0 1px 3px rgba(22,143,136,0.25);padding:0;margin:0;" title="Start clinical session">
+                            Start →
                           </button>
                         </div>
                       `))}
@@ -23937,9 +23961,122 @@ function renderRoomChips(statusObj, selectedRoomId) {
   }).join('');
 }
 
+const BOOKING_TIME_SLOTS = [
+  { value: '09:00', label: '09:00 AM' },
+  { value: '09:30', label: '09:30 AM' },
+  { value: '10:00', label: '10:00 AM' },
+  { value: '10:30', label: '10:30 AM' },
+  { value: '11:00', label: '11:00 AM' },
+  { value: '11:30', label: '11:30 AM' },
+  { value: '12:00', label: '12:00 PM' },
+  { value: '14:00', label: '02:00 PM' },
+  { value: '14:30', label: '02:30 PM' },
+  { value: '15:00', label: '03:00 PM' },
+  { value: '15:30', label: '03:30 PM' },
+  { value: '16:00', label: '04:00 PM' },
+  { value: '16:30', label: '04:30 PM' },
+  { value: '17:00', label: '05:00 PM' }
+];
+
+function evaluateSlotAvailability(targetDate, targetTime, therapistId, patientId, roomId, duration) {
+  duration = parseInt(duration, 10) || 45;
+  const thObj = (s?.staff || []).find(u => u.id === therapistId) || null;
+  const thName = thObj?.name || '';
+  const ptObj = (s?.patients || []).find(p => p.id === patientId) || null;
+  const ptName = ptObj?.name || 'Patient';
+  const appts = s?.appointments || [];
+  const parts = (targetTime || '10:00').split(':').map(Number);
+  const start = parts[0] * 60 + parts[1];
+  const end = start + duration;
+
+  // 1. Patient conflict
+  const patientConflictAppt = appts.find(a => 
+    a.date === targetDate && 
+    a.patient === patientId && 
+    !['Cancelled', 'No-show', 'No Show'].includes(a.status) &&
+    (() => {
+      const p = (a.time || '10:00').split(':').map(Number);
+      const aStart = p[0] * 60 + p[1];
+      const aEnd = aStart + (a.duration || 45);
+      return start < aEnd && aStart < end;
+    })()
+  );
+
+  // 2. Clinician conflict
+  const clinicianConflictAppt = appts.find(a => 
+    a.date === targetDate && 
+    (a.therapist === therapistId || (thName && a.therapist === thName) || (thName && String(a.therapist || '').includes(thName.split(' ')[0]))) && 
+    !['Cancelled', 'No-show', 'No Show'].includes(a.status) &&
+    (() => {
+      const p = (a.time || '10:00').split(':').map(Number);
+      const aStart = p[0] * 60 + p[1];
+      const aEnd = aStart + (a.duration || 45);
+      return start < aEnd && aStart < end;
+    })()
+  );
+
+  // 3. Room conflict (multi-bed aware)
+  let roomConflict = false;
+  let roomCap = 1;
+  let occupiedCount = 0;
+  if (roomId && !['Bedside', 'Home visit'].includes(roomId)) {
+    const roomBeds = (s?.beds || []).filter(b => b.room === roomId);
+    roomCap = roomBeds.length || 1;
+    const roomAppts = appts.filter(a => 
+      a.date === targetDate && 
+      a.room === roomId && 
+      !['Cancelled', 'No-show', 'No Show'].includes(a.status) &&
+      (() => {
+        const p = (a.time || '10:00').split(':').map(Number);
+        const aStart = p[0] * 60 + p[1];
+        const aEnd = aStart + (a.duration || 45);
+        return start < aEnd && aStart < end;
+      })()
+    );
+    occupiedCount = roomAppts.length;
+    roomConflict = occupiedCount >= roomCap;
+  }
+
+  const isFree = !patientConflictAppt && !clinicianConflictAppt && !roomConflict;
+  let message = '';
+  if (patientConflictAppt) {
+    message = `${ptName} already has an active session scheduled at ${fmtTime12(patientConflictAppt.time)} on ${targetDate}.`;
+  } else if (clinicianConflictAppt) {
+    message = `${thName || 'Clinician'} already has a scheduled session at ${fmtTime12(clinicianConflictAppt.time)} on ${targetDate}.`;
+  } else if (roomConflict) {
+    message = `All ${roomCap} bed vacancies in '${roomId}' are occupied at ${fmtTime12(targetTime)} on ${targetDate}.`;
+  }
+
+  return {
+    isFree,
+    patientConflict: !!patientConflictAppt,
+    clinicianConflict: !!clinicianConflictAppt,
+    roomConflict,
+    roomCap,
+    occupiedCount,
+    message
+  };
+}
+
+function findFirstFreeSlot(targetDate, therapistId, patientId, roomId, duration, preferredTime) {
+  if (preferredTime) {
+    const prefEval = evaluateSlotAvailability(targetDate, preferredTime, therapistId, patientId, roomId, duration);
+    if (prefEval.isFree) return preferredTime;
+  }
+  for (const slot of BOOKING_TIME_SLOTS) {
+    const ev = evaluateSlotAvailability(targetDate, slot.value, therapistId, patientId, roomId, duration);
+    if (ev.isFree) return slot.value;
+  }
+  return BOOKING_TIME_SLOTS[0]?.value || '10:00';
+}
+
 function updateBookingAvailability(targetDate, targetTime) {
   if (!targetDate) targetDate = document.getElementById('book-appt-date')?.value || C.today();
   if (!targetTime) targetTime = document.getElementById('book-appt-time')?.value || '10:00';
+  const curPatient = document.getElementById('book-patient-select')?.value || '';
+  const curTh = document.getElementById('book-clinician-select')?.value || '';
+  const curRoom = document.getElementById('book-room-select')?.value || '';
+  const curDur = parseInt(document.querySelector('input[name="duration"]')?.value, 10) || 45;
 
   // Update date labels
   const dateLabel = document.getElementById('book-avail-date-label');
@@ -23951,7 +24088,6 @@ function updateBookingAvailability(targetDate, targetTime) {
 
   // Clinician grid update
   const clinGrid = document.getElementById('book-clinician-avail-grid');
-  const curTh = document.getElementById('book-clinician-select')?.value;
   const therapists = (s?.staff || []).filter(u => (u.role === 'therapist' || u.role === 'clinical_lead' || u.role === 'doctor') && u.active !== false);
   if (clinGrid) {
     clinGrid.innerHTML = therapists.map(th => {
@@ -23978,7 +24114,7 @@ function updateBookingAvailability(targetDate, targetTime) {
   }
 
   // Room status re-evaluation
-  const roomStatus = getRoomOccupancyStatus(targetDate, targetTime);
+  const roomStatus = getRoomOccupancyStatus(targetDate, targetTime, curDur);
   const roomBadge = document.getElementById('book-room-summary-badge');
   if (roomBadge) {
     roomBadge.innerHTML = `
@@ -24024,6 +24160,58 @@ function updateBookingAvailability(targetDate, targetTime) {
     const activeRoom = document.getElementById('book-room-select')?.value;
     roomGrid.innerHTML = renderRoomChips(roomStatus, activeRoom);
   }
+
+  // Time Slot Select dynamic annotation update
+  const timeSel = document.getElementById('book-appt-time');
+  if (timeSel) {
+    const activeTime = timeSel.value || targetTime;
+    timeSel.innerHTML = `
+      <option value="">Select time slot...</option>
+      ${BOOKING_TIME_SLOTS.map(ts => {
+        const ev = evaluateSlotAvailability(targetDate, ts.value, curTh, curPatient, curRoom, curDur);
+        let tag = '🟢 Available';
+        if (ev.clinicianConflict) tag = '⚠️ Clinician busy';
+        else if (ev.patientConflict) tag = '⚠️ Patient booked';
+        else if (ev.roomConflict) tag = '⚠️ Room full';
+        return `
+          <option value="${ts.value}" ${ts.value === activeTime ? 'selected' : ''} style="${ev.isFree ? 'color:#0f766e;font-weight:600;' : 'color:#b91c1c;'}">
+            ${ts.label} (${tag})
+          </option>
+        `;
+      }).join('')}
+    `;
+    timeSel.value = activeTime;
+  }
+
+  // Real-time slot conflict warning banner
+  const curEval = evaluateSlotAvailability(targetDate, targetTime, curTh, curPatient, curRoom, curDur);
+  const banner = document.getElementById('book-conflict-banner');
+  const bannerText = document.getElementById('book-conflict-text');
+  const suggestBtn = document.getElementById('book-suggest-slot-btn');
+  const errP = document.getElementById('error');
+
+  if (banner && bannerText) {
+    if (!curEval.isFree) {
+      const freeSlot = findFirstFreeSlot(targetDate, curTh, curPatient, curRoom, curDur);
+      banner.style.display = 'flex';
+      bannerText.innerHTML = `<span>⚠️</span> <span><b>Overlap Notice:</b> ${esc(curEval.message)}</span>`;
+      if (suggestBtn) {
+        if (freeSlot && freeSlot !== targetTime) {
+          suggestBtn.style.display = 'inline-block';
+          suggestBtn.textContent = `⚡ Switch to ${fmtTime12(freeSlot)}`;
+          suggestBtn.dataset.suggestedSlot = freeSlot;
+        } else {
+          suggestBtn.style.display = 'none';
+        }
+      }
+      if (errP) errP.textContent = curEval.message;
+    } else {
+      banner.style.display = 'none';
+      if (errP && (errP.textContent.includes('already has') || errP.textContent.includes('occupied') || errP.textContent.includes('overlapping'))) {
+        errP.textContent = '';
+      }
+    }
+  }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -24048,43 +24236,34 @@ function openBookDialog(explicitPatientId, bd) {
   const assigned = pt ? assignedTherapistOf(pt) : null;
   const therapistDefault = bd.therapist || (assigned && therapists.some(u => u.id === assigned.id) ? assigned.id : (therapists[0]?.id || ''));
 
-  // Date never in the past; time = next free half hour when booking for today, otherwise 10:00.
+  // Date never in the past
   let date = bd.date || scheduleDate || today;
   if (date < today) date = today;
-  let time = bd.time || '10:00';
-  if (!bd.time && date === today) {
-    const n = new Date();
-    const next = Math.ceil((n.getHours() * 60 + n.getMinutes() + 1) / 30) * 30;
-    time = next < 20 * 60 ? `${String(Math.floor(next / 60)).padStart(2, '0')}:${String(next % 60).padStart(2, '0')}` : '10:00';
+
+  // Auto-pick intelligent free time slot
+  let time = bd.time || '';
+  let desiredRoom = bd.room || (setting === 'Home' ? 'Home visit' : setting === 'IPD' ? 'Bedside' : 'Therapy 1');
+  
+  if (!time) {
+    const freeSlot = findFirstFreeSlot(date, therapistDefault, ptId, desiredRoom, bd.duration || 45, '10:00');
+    time = freeSlot || '10:00';
+  } else {
+    // If requested time conflicts, check availability
+    const ev = evaluateSlotAvailability(date, time, therapistDefault, ptId, desiredRoom, bd.duration || 45);
+    if (!ev.isFree) {
+      const freeSlot = findFirstFreeSlot(date, therapistDefault, ptId, desiredRoom, bd.duration || 45);
+      if (freeSlot) time = freeSlot;
+    }
   }
 
   // Room status & intelligent auto-selection:
   const roomStatus = getRoomOccupancyStatus(date, time, bd.duration || 45);
-  let desiredRoom = bd.room || (setting === 'Home' ? 'Home visit' : setting === 'IPD' ? 'Bedside' : 'Therapy 1');
   const desiredObj = roomStatus.rooms.find(r => r.id === desiredRoom);
   if (desiredObj && desiredObj.occupied) {
-    // If desired room is occupied, auto-pick the first available room
     const firstFree = roomStatus.rooms.find(r => !r.occupied && (setting === 'Home' ? r.id === 'Home visit' : setting === 'IPD' ? r.id === 'Bedside' : r.type === 'clinic'));
     if (firstFree) desiredRoom = firstFree.id;
   }
   const roomDefault = desiredRoom;
-
-  const timeSlots = [
-    { value: '09:00', label: '09:00 AM' },
-    { value: '09:30', label: '09:30 AM' },
-    { value: '10:00', label: '10:00 AM' },
-    { value: '10:30', label: '10:30 AM' },
-    { value: '11:00', label: '11:00 AM' },
-    { value: '11:30', label: '11:30 AM' },
-    { value: '12:00', label: '12:00 PM' },
-    { value: '14:00', label: '02:00 PM' },
-    { value: '14:30', label: '02:30 PM' },
-    { value: '15:00', label: '03:00 PM' },
-    { value: '15:30', label: '03:30 PM' },
-    { value: '16:00', label: '04:00 PM' },
-    { value: '16:30', label: '04:30 PM' },
-    { value: '17:00', label: '05:00 PM' }
-  ];
 
   const dlg = $('#dialog');
   dlg.className = 'modal-book-card';
@@ -24158,11 +24337,18 @@ function openBookDialog(explicitPatientId, bd) {
               <input type="date" name="date" id="book-appt-date" value="${date}" min="${today}" required title="Appointment Date" style="padding-left:6px !important;border:none !important;border-right:1px solid #e2e8f0 !important;background:transparent !important;">
               <select name="time" id="book-appt-time" required style="padding-left:10px !important;border:none !important;background:transparent !important;">
                 <option value="">Select time slot...</option>
-                ${timeSlots.map(ts => `
-                  <option value="${ts.value}" ${ts.value === time ? 'selected' : ''}>
-                    ${ts.label}
-                  </option>
-                `).join('')}
+                ${BOOKING_TIME_SLOTS.map(ts => {
+                  const ev = evaluateSlotAvailability(date, ts.value, therapistDefault, ptId, roomDefault, bd.duration || 45);
+                  let tag = '🟢 Available';
+                  if (ev.clinicianConflict) tag = '⚠️ Clinician busy';
+                  else if (ev.patientConflict) tag = '⚠️ Patient booked';
+                  else if (ev.roomConflict) tag = '⚠️ Room full';
+                  return `
+                    <option value="${ts.value}" ${ts.value === time ? 'selected' : ''} style="${ev.isFree ? 'color:#0f766e;font-weight:600;' : 'color:#b91c1c;'}">
+                      ${ts.label} (${tag})
+                    </option>
+                  `;
+                }).join('')}
               </select>
             </div>
           </div>
@@ -24187,8 +24373,14 @@ function openBookDialog(explicitPatientId, bd) {
         </div>
       </div>
 
+      <!-- Real-time Overlap Conflict Notice Banner -->
+      <div id="book-conflict-banner" style="display:none;margin-top:12px;padding:10px 14px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;font-size:12.5px;color:#991b1b;align-items:center;justify-content:space-between;gap:10px;">
+        <div id="book-conflict-text" style="display:flex;align-items:center;gap:6px;"></div>
+        <button type="button" id="book-suggest-slot-btn" style="background:#dc2626;color:#fff;border:none;border-radius:6px;padding:4px 10px;font-size:11.5px;font-weight:700;cursor:pointer;white-space:nowrap;">Switch Slot</button>
+      </div>
+
       <!-- Doctor & Therapist Availability Section -->
-      <div class="book-capacity-card">
+      <div class="book-capacity-card" style="margin-top:12px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
           <div>
             <strong style="font-size:12.5px;color:var(--text-primary);display:flex;align-items:center;gap:6px;">
@@ -24282,6 +24474,9 @@ function openBookDialog(explicitPatientId, bd) {
       dlg.setAttribute('open', '');
     }
   }
+
+  // Trigger initial availability evaluation
+  setTimeout(() => updateBookingAvailability(date, time), 10);
 }
 
 // Clinician & Room chip selector in Book Appointment dialog
@@ -24344,6 +24539,18 @@ document.addEventListener('click', e => {
     return;
   }
 
+  const suggestBtn = e.target.closest('#book-suggest-slot-btn');
+  if (suggestBtn) {
+    const slot = suggestBtn.dataset.suggestedSlot;
+    const timeSel = document.getElementById('book-appt-time');
+    if (slot && timeSel) {
+      timeSel.value = slot;
+      const curDate = document.getElementById('book-appt-date')?.value;
+      updateBookingAvailability(curDate, slot);
+    }
+    return;
+  }
+
   const changeBedBtn = e.target.closest('[data-action="quick-change-room-beds"]');
   if (changeBedBtn) {
     e.stopPropagation();
@@ -24377,7 +24584,7 @@ document.addEventListener('click', e => {
 
 // Update clinician & room capacity and defaults when date, time, room, or patient changes in Book Appointment dialog
 document.addEventListener('change', e => {
-  if (e.target && (e.target.id === 'book-appt-date' || e.target.id === 'book-appt-time')) {
+  if (e.target && (e.target.id === 'book-appt-date' || e.target.id === 'book-appt-time' || e.target.id === 'book-clinician-select')) {
     const curDate = document.getElementById('book-appt-date')?.value;
     const curTime = document.getElementById('book-appt-time')?.value;
     updateBookingAvailability(curDate, curTime);
@@ -24397,6 +24604,9 @@ document.addEventListener('change', e => {
         sub.style.fontWeight = isMatch ? '600' : '400';
       }
     });
+    const curDate = document.getElementById('book-appt-date')?.value;
+    const curTime = document.getElementById('book-appt-time')?.value;
+    updateBookingAvailability(curDate, curTime);
   }
 
   if (e.target && e.target.id === 'book-patient-select') {

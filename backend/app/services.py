@@ -2059,12 +2059,13 @@ def apply(db, action: str, x, actor: User):
             t_val = dt_time(parts[0], parts[1])
         start = t_val.hour * 60 + t_val.minute
         require(t_val.second == 0 and start + x.duration <= 1440, 'Invalid session time.')
-        existing_patient_appt = db.scalar(select(Appointment.id).where(
+        existing_patient_appt = db.scalar(select(Appointment).where(
             Appointment.patient == pid,
             Appointment.date == data['date'],
             Appointment.status.not_in(['Cancelled', 'No-show'])
         ))
-        require(existing_patient_appt is None, f"Patient already has a session scheduled on {data['date']}. Only one session per day is permitted.", 409)
+        if existing_patient_appt:
+            require(False, f"Patient already has an active session scheduled on {data['date']} at {existing_patient_appt.time}. Please choose another date or reschedule the session.", 409)
 
         for a in db.scalars(select(Appointment).where(Appointment.date == data['date'], Appointment.status.not_in(['Cancelled', 'No-show']))):
             other = int(a.time[:2]) * 60 + int(a.time[3:])
@@ -2616,8 +2617,24 @@ def apply(db, action: str, x, actor: User):
             start = th * 60 + tm
             for a in db.scalars(select(Appointment).where(Appointment.date == new_d, Appointment.id != appt.id, Appointment.status.not_in(['Cancelled', 'No-show']))):
                 other = int(a.time[:2]) * 60 + int(a.time[3:])
-                if a.patient == appt.patient or a.therapist == appt.therapist or a.room == appt.room:
-                    require(not (start < other + a.duration and other < start + appt.duration), 'Patient, clinician or room has an overlapping session.')
+                if start < other + a.duration and other < start + appt.duration:
+                    if a.patient == appt.patient:
+                        require(False, f"Patient already has an active session scheduled at {a.time} on {new_d}.", 409)
+                    if a.therapist == appt.therapist:
+                        require(False, f"Selected clinician already has an active session scheduled at {a.time} on {new_d}.", 409)
+            if appt.room not in {'Bedside', 'Home visit'}:
+                room_beds = db.scalars(select(Bed).where(Bed.room == appt.room)).all()
+                room_cap = len(room_beds) if room_beds else 1
+                overlapping_room_appts = [
+                    a for a in db.scalars(select(Appointment).where(
+                        Appointment.date == new_d,
+                        Appointment.id != appt.id,
+                        Appointment.room == appt.room,
+                        Appointment.status.not_in(['Cancelled', 'No-show'])
+                    )).all()
+                    if start < (int(a.time[:2]) * 60 + int(a.time[3:])) + a.duration and (int(a.time[:2]) * 60 + int(a.time[3:])) < start + appt.duration
+                ]
+                require(len(overlapping_room_appts) < room_cap, f"All {room_cap} bed vacancies in '{appt.room}' are occupied at {new_t} on {new_d}. Please choose another room or time.", 409)
             appt.date = new_d
             appt.time = new_t
             appt.status = 'Scheduled'
