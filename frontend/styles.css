@@ -4730,10 +4730,25 @@ button.danger-solid:hover {
   margin: 16px 0 12px;
 }
 
-.req {
-  color: #ef4444;
-  margin-left: 2px;
-  font-weight: 700;
+/* ==========================================================================
+   GLOBAL MANDATORY FIELD INDICATOR (VIVID RED ASTERISK)
+   ========================================================================== */
+.req,
+.required,
+span.req,
+span.required,
+label .req,
+label span.req,
+.book-field-label .req,
+.ur-label .req,
+.mandatory-mark {
+  color: #dc2626 !important; /* Bold vivid medical red */
+  font-weight: 800 !important;
+  font-size: 14px !important;
+  margin-left: 3px !important;
+  display: inline-block !important;
+  line-height: 1 !important;
+  vertical-align: baseline !important;
 }
 
 
@@ -5443,6 +5458,7 @@ button.danger-solid:hover {
    MASTER PRINT STYLESHEET (A4 Hospital Document & Receipt Format)
    ========================================================================== */
 @media print {
+
   /* 1. Hide interactive application shell, navigation, modals and buttons */
   #app,
   #toast,
@@ -5470,7 +5486,8 @@ button.danger-solid:hover {
     margin: 12mm 15mm 15mm 15mm;
   }
 
-  html, body {
+  html,
+  body {
     background: #ffffff !important;
     color: #0f172a !important;
     margin: 0 !important;
@@ -5581,20 +5598,31 @@ button.danger-solid:hover {
     vertical-align: middle !important;
   }
 
-  th.text-right, td.text-right,
-  th[style*="text-align:right"], td[style*="text-align:right"],
-  th[style*="text-align: right"], td[style*="text-align: right"] {
+  th.text-right,
+  td.text-right,
+  th[style*="text-align:right"],
+  td[style*="text-align:right"],
+  th[style*="text-align: right"],
+  td[style*="text-align: right"] {
     text-align: right !important;
   }
 
-  th.text-center, td.text-center,
-  th[style*="text-align:center"], td[style*="text-align:center"],
-  th[style*="text-align: center"], td[style*="text-align: center"] {
+  th.text-center,
+  td.text-center,
+  th[style*="text-align:center"],
+  td[style*="text-align:center"],
+  th[style*="text-align: center"],
+  td[style*="text-align: center"] {
     text-align: center !important;
   }
 
   /* 6. Page Break Management */
-  h1, h2, h3, h4, .print-header, .print-section-title {
+  h1,
+  h2,
+  h3,
+  h4,
+  .print-header,
+  .print-section-title {
     page-break-after: avoid !important;
     break-after: avoid !important;
   }
@@ -6213,14 +6241,54 @@ button.danger-solid:hover {
 }
 
 /* Explicit Column Alignments and Widths */
-.dir-table th.col-patient, .dir-table td.col-patient { text-align: left !important; min-width: 220px !important; }
-.dir-table th.col-contact, .dir-table td.col-contact { text-align: left !important; min-width: 130px !important; }
-.dir-table th.col-condition, .dir-table td.col-condition { text-align: left !important; min-width: 180px !important; max-width: 230px !important; }
-.dir-table th.col-setting, .dir-table td.col-setting { text-align: left !important; min-width: 100px !important; }
-.dir-table th.col-visit, .dir-table td.col-visit { text-align: left !important; min-width: 160px !important; }
-.dir-table th.col-balance, .dir-table td.col-balance { text-align: left !important; min-width: 100px !important; }
-.dir-table th.col-status, .dir-table td.col-status { text-align: left !important; min-width: 100px !important; }
-.dir-table th.col-actions, .dir-table td.col-actions { text-align: left !important; min-width: 130px !important; }
+.dir-table th.col-patient,
+.dir-table td.col-patient {
+  text-align: left !important;
+  min-width: 220px !important;
+}
+
+.dir-table th.col-contact,
+.dir-table td.col-contact {
+  text-align: left !important;
+  min-width: 130px !important;
+}
+
+.dir-table th.col-condition,
+.dir-table td.col-condition {
+  text-align: left !important;
+  min-width: 180px !important;
+  max-width: 230px !important;
+}
+
+.dir-table th.col-setting,
+.dir-table td.col-setting {
+  text-align: left !important;
+  min-width: 100px !important;
+}
+
+.dir-table th.col-visit,
+.dir-table td.col-visit {
+  text-align: left !important;
+  min-width: 160px !important;
+}
+
+.dir-table th.col-balance,
+.dir-table td.col-balance {
+  text-align: left !important;
+  min-width: 100px !important;
+}
+
+.dir-table th.col-status,
+.dir-table td.col-status {
+  text-align: left !important;
+  min-width: 100px !important;
+}
+
+.dir-table th.col-actions,
+.dir-table td.col-actions {
+  text-align: left !important;
+  min-width: 130px !important;
+}
 
 /* Patient Column */
 .dir-pt-cell {
@@ -10050,30 +10118,38 @@ button[data-action="wa-send"][disabled] {
 .todays-filter-card {
   transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
 }
+
 .todays-filter-card:hover {
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(0,0,0,0.06);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
 }
+
 .todays-sessions-table {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
 }
+
 .todays-sessions-table th {
   position: sticky;
   top: 0;
   z-index: 2;
 }
+
 .todays-sessions-table tbody tr {
   transition: background-color 0.12s ease;
 }
+
 .todays-sessions-table tbody tr:hover {
   background-color: #f8fafc !important;
 }
+
 .todays-sessions-table td {
   vertical-align: middle;
 }
+
 @media (max-width: 992px) {
+
   .todays-sessions-table th,
   .todays-sessions-table td {
     padding: 10px 10px;
@@ -10304,8 +10380,8 @@ section.card,
   gap: 12px 16px !important;
 }
 
-.dash-banner > div:first-child,
-.page-header > div:first-child {
+.dash-banner>div:first-child,
+.page-header>div:first-child {
   display: flex !important;
   flex-direction: column !important;
   gap: 2px !important;
@@ -11056,13 +11132,13 @@ button.close-btn:hover {
 }
 
 /* Ensure headers, section heads, titles, and toolbars inside a table-card have proper padding & separation */
-.card:has(table) > .section-head,
-.card:has(table) > .card-head,
-.card:has(table) > .card-header,
-.card:has(table) > .table-header,
-.card:has(table) > .dash-detail-header,
-.card:has(table) > header,
-.card:has(table) > div:first-child:not(.table-wrap):not(.table-container):not(.table-modern-wrap):not(table):not(.table-responsive) {
+.card:has(table)>.section-head,
+.card:has(table)>.card-head,
+.card:has(table)>.card-header,
+.card:has(table)>.table-header,
+.card:has(table)>.dash-detail-header,
+.card:has(table)>header,
+.card:has(table)>div:first-child:not(.table-wrap):not(.table-container):not(.table-modern-wrap):not(table):not(.table-responsive) {
   padding: 14px 18px 12px 18px !important;
   margin: 0 !important;
   border-bottom: 1px solid #E2E8F0 !important;
@@ -11074,21 +11150,21 @@ button.close-btn:hover {
   background: #FFFFFF !important;
 }
 
-.card:has(table) > h2:first-child,
-.card:has(table) > h3:first-child,
-.card:has(table) > h4:first-child {
+.card:has(table)>h2:first-child,
+.card:has(table)>h3:first-child,
+.card:has(table)>h4:first-child {
   padding: 14px 18px 12px 18px !important;
   margin: 0 !important;
   border-bottom: 1px solid #E2E8F0 !important;
   box-sizing: border-box !important;
 }
 
-.card:has(table) > .section-head h2,
-.card:has(table) > .section-head h3,
-.card:has(table) > .section-head h4,
-.card:has(table) > h2,
-.card:has(table) > h3,
-.card:has(table) > h4,
+.card:has(table)>.section-head h2,
+.card:has(table)>.section-head h3,
+.card:has(table)>.section-head h4,
+.card:has(table)>h2,
+.card:has(table)>h3,
+.card:has(table)>h4,
 .section-head h2,
 .section-head h3,
 .section-head h4 {
@@ -11151,11 +11227,17 @@ table tbody tr:last-child td {
   border-bottom: none !important;
 }
 
-th.text-right, td.text-right, th.text-end, td.text-end, th.num, td.num {
+th.text-right,
+td.text-right,
+th.text-end,
+td.text-end,
+th.num,
+td.num {
   text-align: right !important;
 }
 
-th.text-center, td.text-center {
+th.text-center,
+td.text-center {
   text-align: center !important;
 }
 
@@ -11331,19 +11413,19 @@ dialog.modal-flush[open] {
 }
 
 /* Ensure dialog forms and content always take 100% full width of the dialog without right-side blank gaps */
-dialog > form,
-dialog > div,
+dialog>form,
+dialog>div,
 dialog .modal-box,
 dialog .modal-inner,
 dialog .modal-content,
 dialog .dash-card-form-body,
-dialog .dash-card-form-body > form,
+dialog .dash-card-form-body>form,
 dialog .dash-card-detail-panel,
 dialog .form-grid,
-.modal-dash-form > form,
-.modal-dash-form > div,
+.modal-dash-form>form,
+.modal-dash-form>div,
 .modal-dash-form .dash-card-form-body,
-.modal-dash-form .dash-card-form-body > form,
+.modal-dash-form .dash-card-form-body>form,
 .modal-dash-form .dash-card-detail-panel,
 .wa-dialog-body {
   width: 100% !important;
@@ -11414,7 +11496,7 @@ dialog[open] {
   box-sizing: border-box !important;
 }
 
-dialog[open] > form {
+dialog[open]>form {
   display: flex !important;
   flex-direction: column !important;
   flex: 1 1 auto !important;
@@ -11539,6 +11621,7 @@ aside {
 }
 
 @media (max-width: 768px) {
+
   .form-grid,
   .reg-grid,
   .grid-2,
@@ -11550,13 +11633,16 @@ aside {
   .reg-grid-layout {
     grid-template-columns: 1fr !important;
   }
+
   .card {
     padding: 12px 14px !important;
   }
+
   header {
     padding: 0 14px !important;
     height: 56px !important;
   }
+
   .header-search {
     width: 100% !important;
   }
@@ -11712,7 +11798,7 @@ aside .nav.active {
   box-shadow: none !important;
 }
 
-aside .nav > span {
+aside .nav>span {
   width: 20px !important;
   font-size: 18px !important;
   display: inline-flex !important;
@@ -11722,7 +11808,7 @@ aside .nav > span {
   flex-shrink: 0 !important;
 }
 
-aside .nav.active > span {
+aside .nav.active>span {
   color: #8CE0D1 !important;
 }
 
@@ -11769,11 +11855,11 @@ aside .nav-group-header.active-group:not(.open) {
   font-weight: 600 !important;
 }
 
-aside .nav-group-header.open .nav-group-left > span {
+aside .nav-group-header.open .nav-group-left>span {
   color: #5EEAD4 !important;
 }
 
-aside .nav-group-header.active-group .nav-group-left > span {
+aside .nav-group-header.active-group .nav-group-left>span {
   color: #8CE0D1 !important;
 }
 
@@ -11787,7 +11873,7 @@ aside .nav-group-left {
   flex: 1 1 auto !important;
 }
 
-aside .nav-group-left > span {
+aside .nav-group-left>span {
   width: 20px !important;
   font-size: 18px !important;
   display: inline-flex !important;
@@ -12115,6 +12201,7 @@ aside .nav-sub-item span.sub-icon {
   .smart-grid {
     grid-template-columns: 1fr !important;
   }
+
   .smart-setup-cards {
     min-width: 100% !important;
     grid-template-columns: repeat(2, 1fr) !important;
@@ -12358,9 +12445,20 @@ aside .nav-sub-item span.sub-icon {
   flex-shrink: 0 !important;
 }
 
-.smart-item-icon-box.treatment { background: #FAF5FF !important; border: 1px solid #F3E8FF !important; }
-.smart-item-icon-box.exercise { background: #ECFDF5 !important; border: 1px solid #D1FAE5 !important; }
-.smart-item-icon-box.equipment { background: #EFF6FF !important; border: 1px solid #DBEAFE !important; }
+.smart-item-icon-box.treatment {
+  background: #FAF5FF !important;
+  border: 1px solid #F3E8FF !important;
+}
+
+.smart-item-icon-box.exercise {
+  background: #ECFDF5 !important;
+  border: 1px solid #D1FAE5 !important;
+}
+
+.smart-item-icon-box.equipment {
+  background: #EFF6FF !important;
+  border: 1px solid #DBEAFE !important;
+}
 
 .smart-item-details {
   flex: 1 1 auto !important;
@@ -12392,9 +12490,20 @@ aside .nav-sub-item span.sub-icon {
   text-transform: uppercase !important;
 }
 
-.smart-item-type-badge.treatment { background: #F3E8FF !important; color: #7E22CE !important; }
-.smart-item-type-badge.exercise { background: #D1FAE5 !important; color: #065F46 !important; }
-.smart-item-type-badge.equipment { background: #DBEAFE !important; color: #1E40AF !important; }
+.smart-item-type-badge.treatment {
+  background: #F3E8FF !important;
+  color: #7E22CE !important;
+}
+
+.smart-item-type-badge.exercise {
+  background: #D1FAE5 !important;
+  color: #065F46 !important;
+}
+
+.smart-item-type-badge.equipment {
+  background: #DBEAFE !important;
+  color: #1E40AF !important;
+}
 
 .smart-btn-add {
   background: #FFFFFF !important;
@@ -12719,9 +12828,20 @@ aside .nav-sub-item span.sub-icon {
   flex-shrink: 0 !important;
 }
 
-.smart-summary-icon.time { background: #F0FDFA !important; color: #0D9488 !important; }
-.smart-summary-icon.ex { background: #ECFDF5 !important; color: #059669 !important; }
-.smart-summary-icon.eq { background: #EFF6FF !important; color: #2563EB !important; }
+.smart-summary-icon.time {
+  background: #F0FDFA !important;
+  color: #0D9488 !important;
+}
+
+.smart-summary-icon.ex {
+  background: #ECFDF5 !important;
+  color: #059669 !important;
+}
+
+.smart-summary-icon.eq {
+  background: #EFF6FF !important;
+  color: #2563EB !important;
+}
 
 .smart-summary-metric {
   display: flex !important;
@@ -13038,8 +13158,11 @@ dialog.modal-book-card .modal-body-scroll::-webkit-scrollbar-thumb:hover {
 }
 
 .book-field-label .req {
-  color: #ef4444;
-  margin-left: 2px;
+  color: #dc2626 !important;
+  font-weight: 800 !important;
+  font-size: 15px !important;
+  margin-left: 3px !important;
+  line-height: 1 !important;
 }
 
 .book-input-container {
@@ -13183,4 +13306,3 @@ dialog.modal-book-card .modal-body-scroll::-webkit-scrollbar-thumb:hover {
 .btn-book-submit:hover {
   background: #0f766e;
 }
-

@@ -12893,11 +12893,24 @@ function patientHeader() {
   </div>`;
 }
 
+function formatLabelWithRedAsterisk(label, required = false) {
+  if (!label) return '';
+  if (label.includes('*')) {
+    return label.replace(/\s*\*\s*/g, ' <span class="req">*</span>');
+  }
+  if (required) {
+    return `${label} <span class="req">*</span>`;
+  }
+  return label;
+}
+
 function input(label, key, type = 'text', value = '', required = true, extra = '') {
-  return `<label>${label}<input name="${key}" type="${type}" value="${esc(value)}" ${required ? 'required' : ''} ${type === 'number' ? 'min="0" step="any"' : ''} ${extra}></label>`;
+  const lblHtml = formatLabelWithRedAsterisk(label, required);
+  return `<label>${lblHtml}<input name="${key}" type="${type}" value="${esc(value)}" ${required ? 'required' : ''} ${type === 'number' ? 'min="0" step="any"' : ''} ${extra}></label>`;
 }
 function area(label, key, value = '', required = true) {
-  return `<label class="wide">${label}<textarea name="${key}" ${required ? 'required' : ''}>${esc(value)}</textarea></label>`;
+  const lblHtml = formatLabelWithRedAsterisk(label, required);
+  return `<label class="wide">${lblHtml}<textarea name="${key}" ${required ? 'required' : ''}>${esc(value)}</textarea></label>`;
 }
 // Referral sources are defined above at REFERRAL_SOURCES.
 // Local calendar date (YYYY-MM-DD) for date-picker limits.
@@ -12907,6 +12920,7 @@ const realGuardian = p => (p.guardian && p.guardian !== 'None on file') ? p.guar
 
 function select(label, key, opts, value = '', required = true) {
   const cleanLabel = label.replace(/[*:]/g, '').trim();
+  const lblHtml = formatLabelWithRedAsterisk(label, required);
   const cleanOpts = opts.filter(o => {
     const v = Array.isArray(o) ? o[0] : o;
     return v !== '' && v !== null && v !== undefined;
@@ -12916,7 +12930,7 @@ function select(label, key, opts, value = '', required = true) {
   if (value && !optValues.includes(value)) {
     extraOpt = `<option value="${esc(value)}" selected>${esc(value)}</option>`;
   }
-  return `<label>${label}<select name="${key}" ${required ? 'required' : ''}>
+  return `<label>${lblHtml}<select name="${key}" ${required ? 'required' : ''}>
     <option value="" ${!value ? 'selected' : ''}>-- Select ${cleanLabel} --</option>
     ${extraOpt}
     ${cleanOpts.map(o => {
@@ -24358,7 +24372,7 @@ function openBookDialog(explicitPatientId, bd) {
 
           <!-- Field 4: Room -->
           <div class="book-field-wrap">
-            <label class="book-field-label">Room</label>
+            <label class="book-field-label">Room <span class="req">*</span></label>
             <div class="book-input-container">
               <span class="book-input-icon">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
@@ -24759,3 +24773,60 @@ document.addEventListener('blur', function(e) {
     }
   }
 }, true);
+
+// ============================================================================
+// GLOBAL MANDATORY FIELD ASTERISK COLORIZER
+// Ensures all mandatory asterisks (*) across all forms and modals are rendered in bold red
+// ============================================================================
+function colorizeMandatoryAsterisks(root = document) {
+  try {
+    const labels = (root || document).querySelectorAll('label, .book-field-label, .ur-label');
+    labels.forEach(lbl => {
+      // Process text nodes directly inside label
+      lbl.childNodes.forEach(node => {
+        if (node.nodeType === 3 && node.nodeValue && node.nodeValue.includes('*')) {
+          const parts = node.nodeValue.split('*');
+          const frag = document.createDocumentFragment();
+          parts.forEach((p, idx) => {
+            if (p) frag.appendChild(document.createTextNode(p));
+            if (idx < parts.length - 1) {
+              const reqSpan = document.createElement('span');
+              reqSpan.className = 'req';
+              reqSpan.textContent = '*';
+              frag.appendChild(reqSpan);
+            }
+          });
+          node.replaceWith(frag);
+        }
+      });
+    });
+  } catch (_) {}
+}
+window.colorizeMandatoryAsterisks = colorizeMandatoryAsterisks;
+
+// Auto-run on DOM content loaded, dynamic modal popups, and tab changes
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => colorizeMandatoryAsterisks());
+} else {
+  setTimeout(() => colorizeMandatoryAsterisks(), 50);
+}
+
+// Observe dynamic DOM changes to colorize freshly injected forms & dialogs
+try {
+  const asteriskObserver = new MutationObserver(mutations => {
+    let shouldScan = false;
+    for (const m of mutations) {
+      if (m.addedNodes && m.addedNodes.length > 0) {
+        shouldScan = true;
+        break;
+      }
+    }
+    if (shouldScan) {
+      colorizeMandatoryAsterisks();
+    }
+  });
+  asteriskObserver.observe(document.body || document.documentElement, {
+    childList: true,
+    subtree: true
+  });
+} catch (_) {}
