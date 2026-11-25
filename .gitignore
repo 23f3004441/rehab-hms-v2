@@ -13,6 +13,8 @@ package.json
 preview.py
 .openai/
 *.db
+*.db-*
+*.db.*
 scratch/
 *.bak*
 

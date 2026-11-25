@@ -13076,7 +13076,8 @@ dialog:not([open]) {
 dialog.modal-book-card[open] {
   width: 760px !important;
   max-width: min(760px, 95vw) !important;
-  max-height: 88vh !important;
+  max-height: 90vh !important;
+  height: min(90vh, 760px) !important;
   border-radius: 16px !important;
   padding: 20px 24px 18px 24px !important;
   border: 1px solid #e2e8f0 !important;

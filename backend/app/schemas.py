@@ -344,6 +344,10 @@ class PlanInput(PatientRef):
     plan_id: str | None = Field(default=None, max_length=50)
     assessment_id: str | None = None
     care_setting: CareSetting = 'OPD'
+    care_pathway: str = Field(default='Outpatient', max_length=50)
+    treatment_disciplines: list[dict] = Field(default_factory=list)
+    inpatient_details: dict = Field(default_factory=dict)
+    home_visit_details: dict = Field(default_factory=dict)
     diagnosis: str = Field(default='', max_length=2000)
     goal: str = Field(default='', max_length=5000)
     short_term_goals: str = Field(default='', max_length=5000)
@@ -402,14 +406,16 @@ class AdmitInput(PatientRef):
     _blank_start = field_validator('start', mode='before')(lambda v: date.today() if not v else v)
 
 class BookInput(PatientRef):
-    plan: Short = 'auto'
+    model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
+    plan: Short | None = None
     date: date
     time: time
-    duration: int = Field(ge=15, le=120)
+    duration: int = Field(default=45, ge=15, le=120)
     therapist: Short
-    room: Literal['Therapy 1', 'Therapy 2', 'Neuro gym', 'Bedside', 'Home visit']
+    room: str = 'Therapy 1'
     care_setting: CareSetting = 'OPD'
-    purpose: Literal['Therapy session', 'Initial assessment', 'Doctor consultation', 'Re-evaluation'] = 'Therapy session'
+    purpose: str = 'Therapy session'
+    appointment_type: str = ''
 
 class StatusInput(PatientRef):
     appointment: Short

@@ -76,6 +76,32 @@ class Patient(Base):
     blood_group: Mapped[str | None] = mapped_column(String(10), nullable=True)
     payer_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
     priority: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    # Independent clinical lifecycle and workflow classification fields
+    current_care_setting: Mapped[str | None] = mapped_column(String(50), nullable=True, default='OP')
+    recommended_care_setting: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    clinical_stage: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    admission_status: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    care_plan_status: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    therapy_status: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    financial_status: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    followup_status: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    active_episode_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+
+class RehabilitationEpisode(Base):
+    __tablename__ = 'rehabilitation_episodes'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    episode_code: Mapped[str] = mapped_column(String(50), index=True)
+    patient: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
+    doctor: Mapped[str | None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    start_date: Mapped[str] = mapped_column(String(10), index=True)
+    end_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    workflow_stage: Mapped[str] = mapped_column(String(50), default='Awaiting Consultation', index=True)
+    recommended_care_setting: Mapped[str | None] = mapped_column(String(50), nullable=True, default='OP')
+    current_care_setting: Mapped[str] = mapped_column(String(50), default='OP', index=True)
+    status: Mapped[str] = mapped_column(String(30), default='Active', index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 class Bed(Base):
@@ -91,6 +117,8 @@ class Admission(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     patient: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
     bed: Mapped[str] = mapped_column(ForeignKey('beds.id'))
+    episode_id: Mapped[str | None] = mapped_column(ForeignKey('rehabilitation_episodes.id'), nullable=True, index=True)
+    care_plan_id: Mapped[str | None] = mapped_column(ForeignKey('care_plans.id'), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(20), default='Active')
     admission_code: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     data: Mapped[dict] = mapped_column(JSON)
@@ -111,6 +139,7 @@ class ClinicalRecord:
 class Assessment(ClinicalRecord, Base):
     __tablename__ = 'assessments'
     assessment_code: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
+    episode_id: Mapped[str | None] = mapped_column(ForeignKey('rehabilitation_episodes.id'), nullable=True, index=True)
     status: Mapped[str | None] = mapped_column(String(50), nullable=True, default='Draft')
     diagnosis: Mapped[str | None] = mapped_column(String(500), nullable=True)
     care_setting: Mapped[str | None] = mapped_column(String(50), nullable=True)
@@ -122,6 +151,9 @@ class Plan(ClinicalRecord, Base):
     __tablename__ = 'care_plans'
     status: Mapped[str] = mapped_column(String(20), default='Active')
     plan_code: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
+    episode_id: Mapped[str | None] = mapped_column(ForeignKey('rehabilitation_episodes.id'), nullable=True, index=True)
+    signed_assessment_id: Mapped[str | None] = mapped_column(ForeignKey('assessments.id'), nullable=True, index=True)
+    care_pathway: Mapped[str | None] = mapped_column(String(50), nullable=True)
     diagnosis: Mapped[str | None] = mapped_column(String(500), nullable=True)
     care_setting: Mapped[str | None] = mapped_column(String(50), nullable=True)
     total_sessions: Mapped[int | None] = mapped_column(Integer, nullable=True, default=12)
@@ -134,7 +166,9 @@ class Appointment(Base):
     __tablename__ = 'appointments'
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     patient: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
-    plan: Mapped[str] = mapped_column(ForeignKey('care_plans.id'))
+    plan: Mapped[str | None] = mapped_column(ForeignKey('care_plans.id'), nullable=True, index=True)
+    episode_id: Mapped[str | None] = mapped_column(ForeignKey('rehabilitation_episodes.id'), nullable=True, index=True)
+    appointment_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
     therapist: Mapped[str] = mapped_column(ForeignKey('users.id'))
     date: Mapped[str] = mapped_column(String(10), index=True)
     time: Mapped[str] = mapped_column(String(5))
@@ -169,6 +203,7 @@ class Charge(Base):
     __tablename__ = 'charges'
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     patient: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
+    episode_id: Mapped[str | None] = mapped_column(ForeignKey('rehabilitation_episodes.id'), nullable=True, index=True)
     date: Mapped[str] = mapped_column(String(10))
     description: Mapped[str] = mapped_column(String(300))
     amount: Mapped[int] = mapped_column(BigInteger)
@@ -316,6 +351,8 @@ class ShiftHandover(Base):
 
 class HomeVisit(ClinicalRecord, Base):
     __tablename__ = 'home_visits'
+    appointment_id: Mapped[str | None] = mapped_column(ForeignKey('appointments.id'), nullable=True, index=True)
+    episode_id: Mapped[str | None] = mapped_column(ForeignKey('rehabilitation_episodes.id'), nullable=True, index=True)
     care_plan_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     therapist: Mapped[str | None] = mapped_column(ForeignKey('users.id'), nullable=True)
     date: Mapped[str] = mapped_column(String(10), index=True)
@@ -328,6 +365,8 @@ class HomeVisit(ClinicalRecord, Base):
 
 class Discharge(ClinicalRecord, Base):
     __tablename__ = 'clinical_discharges'
+    episode_id: Mapped[str | None] = mapped_column(ForeignKey('rehabilitation_episodes.id'), nullable=True, index=True)
+    discharge_type: Mapped[str | None] = mapped_column(String(50), nullable=True, default='Inpatient')
     care_plan_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     discharge_code: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     date: Mapped[str] = mapped_column(String(10), index=True)

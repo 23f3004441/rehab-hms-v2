@@ -21,6 +21,13 @@ from .diagnostics_services import (
 log = logging.getLogger("hospai.services")
 
 from .core.timezones import today_str as today, now_tz as now
+from .workflow import (
+    WorkflowStage,
+    CareSetting,
+    get_or_create_active_episode,
+    update_episode_stage,
+    normalize_care_setting
+)
 
 def require(ok: bool, message: str, status: int = 409):
     if not ok:
@@ -1220,6 +1227,213 @@ def apply_pharmacy_action(db, action: str, x, data: dict, actor: User):
     raise HTTPException(404, 'Unknown pharmacy action.')
 
 
+def complete_therapy_session(db, appt: Appointment, data: dict, actor: User, fee_paise: int | None = None) -> SessionNote:
+    """
+    Unified transactional session completion service for both IP and Home Visit therapy sessions.
+    Saves SOAP notes, increments care plan session counts idempotently, posts tariff charges,
+    and updates episode workflow progression.
+    """
+    require(appt.status != 'Completed', 'This session has already been completed. Double completion is blocked.')
+    require(appt.date <= today(), 'A future session cannot be completed.')
+    appt.status = 'Completed'
+    pid = appt.patient
+
+    ses_count = db.scalar(select(func.count(SessionNote.id))) or 0
+    ses_code = f"SES-{ses_count + 1:04d}"
+
+    plan = db.get(Plan, appt.plan) if appt.plan else None
+    ses_num = 1
+    if plan:
+        p_done = (plan.sessions_done or 0) + 1
+        plan.sessions_done = p_done
+        ses_num = p_done
+        p_dict = dict(plan.data or {})
+        p_dict['sessions_done'] = p_done
+        plan.data = p_dict
+        if plan.total_sessions and p_done >= plan.total_sessions:
+            plan.status = 'Completed'
+
+    p_before = int(data.get('pain_before', 4) or 4)
+    p_after = int(data.get('pain_after', 2) or 2)
+
+    note = SessionNote(
+        patient=pid,
+        author=actor.id,
+        appointment=appt.id,
+        session_code=ses_code,
+        pain_before=p_before,
+        pain_after=p_after,
+        session_number=ses_num,
+        status='Completed',
+        data={
+            **data,
+            'session_id': ses_code,
+            'session_code': ses_code,
+            'session_number': ses_num,
+            'date': today(),
+            'therapist': actor.name,
+            'pain_before': p_before,
+            'pain_after': p_after,
+            'duration': data.get('timer_seconds', 2700) // 60 or appt.duration or 45,
+            'subjective': data.get('subjective', ''),
+            'objective': data.get('objective', ''),
+            'assessment': data.get('assessment', ''),
+            'plan': data.get('plan_instructions', data.get('plan', '')),
+        }
+    )
+    db.add(note)
+
+    # Post session charges
+    charged_fee = fee_paise if fee_paise is not None else int(data.get('fee') or 75000)
+    if data.get('bill_immediately', True) and charged_fee > 0:
+        charge(db, pid, charged_fee, f'Physiotherapy Session ({ses_code})', 'session:' + appt.id, actor)
+
+    # Consumables / inventory deduction
+    eq_items = data.get('equipment_used') or data.get('consumable_used') or ''
+    if eq_items:
+        eq_names = [e.strip() for e in str(eq_items).split(',') if e.strip()]
+        for eq_name in eq_names:
+            itm = db.scalar(select(InventoryItem).where(InventoryItem.name.ilike(f"%{eq_name}%")).limit(1))
+            if itm:
+                qty = 1
+                itm.quantity = max(0, itm.quantity - qty)
+                itm.status = 'In stock' if itm.quantity > itm.reorder_level else ('Low stock' if itm.quantity > 0 else 'Out of stock')
+                db.add(UsageLog(item_id=itm.id, session_id=appt.id, patient_id=pid, quantity=qty, data={'used_by': actor.name, 'session': ses_code, 'item': itm.name}))
+
+    # Check if clinical review is due or advance active rehabilitation
+    ep = get_or_create_active_episode(db, pid, actor_id=actor.id)
+    if plan and plan.total_sessions and plan.sessions_done >= plan.total_sessions:
+        update_episode_stage(db, ep, WorkflowStage.CLINICAL_REVIEW_DUE.value, actor.name,
+                             reason=f"All {plan.total_sessions} prescribed sessions completed; clinical review due")
+    elif ep.workflow_stage not in (WorkflowStage.ACTIVE_REHABILITATION.value, WorkflowStage.CLINICAL_REVIEW_DUE.value):
+        update_episode_stage(db, ep, WorkflowStage.ACTIVE_REHABILITATION.value, actor.name,
+                             reason="Active therapy session completed")
+
+    return note
+
+
+def execute_clinical_discharge(db, pid: str, data: dict, actor: User) -> Discharge:
+    """
+    Authoritative clinical discharge service for both IP and Home Visit patients.
+    Reconciles bed allocation to Cleaning, closes active admissions, resolves therapy appointments,
+    records discharge summary with functional comparisons, and tracks financial balances without
+    allowing payment status alone to block clinical decisions.
+    """
+    require(actor.role in ('admin', 'super_admin', 'SUPER_ADMIN', 'clinical_lead', 'doctor'),
+            'Only an authorized doctor or clinical lead can authorize clinical discharge.', 403)
+    pt = get_patient(db, pid)
+    ep = get_or_create_active_episode(db, pid, actor_id=actor.id)
+
+    # 1. Close inpatient admission & release bed to Cleaning
+    adm = db.scalar(select(Admission).where(Admission.patient == pid, Admission.status == 'Active').limit(1))
+    if adm:
+        adm.status = 'Discharged'
+        bed = db.get(Bed, adm.bed)
+        if bed:
+            bed.status = 'Cleaning'  # Bed must not become available until cleaning is confirmed
+        pt.admission_status = 'Discharged'
+        pt.current_care_setting = 'OP'
+
+    # 2. Close active care plans
+    for cp in db.scalars(select(Plan).where(Plan.patient == pid, Plan.status == 'Active')):
+        cp.status = 'Completed'
+
+    # 3. Cancel remaining scheduled therapy sessions
+    for ap in db.scalars(select(Appointment).where(Appointment.patient == pid, Appointment.status.in_(['Scheduled', 'Booked', 'Arrived', 'Waiting']))):
+        ap.status = 'Cancelled'
+
+    # 4. Resolve Home Visits if active
+    for hv in db.scalars(select(HomeVisit).where(HomeVisit.patient == pid, HomeVisit.status == 'Scheduled')):
+        hv.status = 'Cancelled'
+
+    # 5. Financial settlement check (reconciled separately; does not block clinical discharge)
+    charges_sum = sum(c.amount for c in db.scalars(select(Charge).where(Charge.patient == pid)))
+    payments_sum = sum(p.amount for p in db.scalars(select(Payment).where(Payment.patient == pid)))
+    unpaid_balance = charges_sum - payments_sum
+    fin_status = 'Settled' if unpaid_balance <= 0 else f'Outstanding Balance: ₹{unpaid_balance / 100:,.2f}'
+    pt.financial_status = fin_status
+
+    # 6. Generate Discharge entity
+    ds_num = (db.scalar(select(func.count(Discharge.id))) or 0) + 1
+    ds_code = f"DS-{ds_num:04d}"
+    while db.scalar(select(Discharge.id).where(Discharge.discharge_code == ds_code)):
+        ds_num += 1
+        ds_code = f"DS-{ds_num:04d}"
+
+    discharge_date = str(data.get('date') or data.get('end') or today())
+    followup_date = data.get('followup_date')
+    if not followup_date and data.get('followup'):
+        try:
+            cur_d = date.fromisoformat(str(discharge_date)[:10])
+        except Exception:
+            cur_d = date.today()
+        followup_date = (cur_d + timedelta(days=14)).isoformat()
+
+    # If doctor specified follow-up, create follow-up appointment or task
+    if followup_date:
+        f_therapist = data.get('therapist') or data.get('followup_clinician') or actor.id
+        db.add(Appointment(
+            patient=pid,
+            plan=None,
+            therapist=f_therapist,
+            date=str(followup_date)[:10],
+            time=data.get('followup_time', '10:00'),
+            duration=30,
+            room='Therapy 1',
+            status='Scheduled',
+            purpose='Follow-up consultation',
+            appointment_type='Followup',
+            episode_id=ep.id
+        ))
+        update_episode_stage(db, ep, WorkflowStage.FOLLOW_UP_PENDING.value, actor.name,
+                             reason=f"Clinical discharge completed; follow-up scheduled for {followup_date}")
+        pt.followup_status = f"Scheduled for {followup_date}"
+    else:
+        update_episode_stage(db, ep, WorkflowStage.DISCHARGED.value, actor.name,
+                             reason="Clinical discharge finalized")
+        pt.followup_status = "None required"
+
+    ep.status = 'Discharged'
+    ep.end_date = discharge_date
+
+    pt.status = 'Discharged'
+    pt.clinical_stage = ep.workflow_stage
+    p_dict = dict(pt.data or {})
+    p_dict['status'] = 'Discharged'
+    p_dict['discharged_date'] = discharge_date
+    p_dict['workflow_stage'] = ep.workflow_stage
+    pt.data = p_dict
+
+    dc_type = 'Inpatient' if adm else ('Home Visit' if ep.current_care_setting == 'Home Visit' else 'Outpatient')
+    entity = Discharge(
+        patient=pid,
+        episode_id=ep.id,
+        care_plan_id=data.get('care_plan_id'),
+        discharge_code=ds_code,
+        discharge_type=dc_type,
+        date=discharge_date,
+        reason=data.get('reason', 'Goals Achieved'),
+        status='Finalized',
+        admin_override=bool(data.get('admin_override', False)),
+        author=actor.id,
+        data={
+            **data,
+            'discharge_id': ds_code,
+            'discharge_code': ds_code,
+            'discharge_type': dc_type,
+            'date': discharge_date,
+            'clinician': actor.name,
+            'doctor_signoff': actor.name,
+            'signed_at': now().isoformat(),
+            'financial_status': fin_status,
+            'unpaid_balance_paise': unpaid_balance,
+            'followup_date': followup_date,
+        }
+    )
+    db.add(entity)
+    return entity
+
+
 def apply(db, action: str, x, actor: User):
     data = x.model_dump(mode='json')
     pid = data.get('patient')
@@ -1267,7 +1481,13 @@ def apply(db, action: str, x, actor: User):
         is_enq = getattr(x, 'is_enquiry', False) or getattr(x, 'status', 'Active') == 'Enquiry'
         p_code = f"ENQ-{p_count + 1:04d}" if is_enq else f"PT-{p_count + 1:04d}"
         p_status = 'Enquiry' if is_enq else 'Active'
-        c_setting = data.get('care_setting', 'Outpatient')
+
+        # MANDATORY BUSINESS RULE 1 & 2: Every newly registered patient must initially be classified as OP.
+        # Reception must not determine whether a patient requires IP rehabilitation or Home Visit rehabilitation.
+        c_setting = 'OP' if not is_enq else 'Enquiry'
+        current_cs = 'OP' if not is_enq else 'Enquiry'
+        wf_stage = WorkflowStage.AWAITING_CONSULTATION.value if not is_enq else 'Enquiry'
+
         b_group = data.get('blood_group', '')
         p_type = data.get('payer_type', 'Self-pay')
         p_priority = data.get('priority', 'Routine')
@@ -1283,7 +1503,15 @@ def apply(db, action: str, x, actor: User):
             **data,
             'patient_id': p_code,
             'status': p_status,
-            'care_setting': c_setting,
+            'care_setting': 'OPD' if not is_enq else 'Enquiry',
+            'current_care_setting': current_cs,
+            'recommended_care_setting': current_cs,
+            'workflow_stage': wf_stage,
+            'admission_status': 'Not Admitted',
+            'care_plan_status': 'Pending',
+            'therapy_status': 'Pending',
+            'financial_status': 'Pending',
+            'followup_status': 'None',
             'priority': p_priority,
             'blood_group': b_group,
             'payer_type': p_type,
@@ -1316,7 +1544,15 @@ def apply(db, action: str, x, actor: User):
             patient_code=p_code,
             aadhaar_number=clean_aadhaar if clean_aadhaar else None,
             status=p_status,
-            care_setting=c_setting,
+            care_setting='OPD',
+            current_care_setting=current_cs,
+            recommended_care_setting=current_cs,
+            clinical_stage=wf_stage,
+            admission_status='Not Admitted',
+            care_plan_status='Pending',
+            therapy_status='Pending',
+            financial_status='Pending',
+            followup_status='None',
             dob=p_dob,
             gender=p_gender,
             blood_group=b_group,
@@ -1326,6 +1562,15 @@ def apply(db, action: str, x, actor: User):
         )
         db.add(entity)
         db.flush()
+
+        # Create active RehabilitationEpisode for registered patient
+        if not is_enq:
+            ep = get_or_create_active_episode(db, entity.id, actor_id=actor.id)
+            entity.active_episode_id = ep.id
+            p_data['active_episode_id'] = ep.id
+            p_data['active_episode_code'] = ep.episode_code
+            p_data['workflow_stage'] = ep.workflow_stage
+            entity.data = p_data
 
         if assigned_th:
             db.add(PatientAssignment(
@@ -1480,10 +1725,38 @@ def apply(db, action: str, x, actor: User):
         require(p is not None, 'Patient not found.', 404)
         p_data = dict(p.data or {})
         p_count = db.scalar(select(func.count(Patient.id))) or 0
-        p_data['patient_id'] = f"PT-{p_count + 1:04d}"
+        p_code = f"PT-{p_count + 1:04d}"
+        p_data['patient_id'] = p_code
         p_data['status'] = 'Active'
+        p_data['care_setting'] = 'OPD'
+        p_data['current_care_setting'] = 'OP'
+        p_data['recommended_care_setting'] = 'OP'
+        p_data['workflow_stage'] = WorkflowStage.AWAITING_CONSULTATION.value
+        p_data['admission_status'] = 'Not Admitted'
+        p_data['care_plan_status'] = 'Pending'
+        p_data['therapy_status'] = 'Pending'
+        p_data['financial_status'] = 'Pending'
+        p_data['followup_status'] = 'None'
         p_data['converted_at'] = now().isoformat()
         p_data['converted_by'] = actor.name
+
+        p.patient_code = p_code
+        p.status = 'Active'
+        p.care_setting = 'OPD'
+        p.current_care_setting = 'OP'
+        p.recommended_care_setting = 'OP'
+        p.clinical_stage = WorkflowStage.AWAITING_CONSULTATION.value
+        p.admission_status = 'Not Admitted'
+        p.care_plan_status = 'Pending'
+        p.therapy_status = 'Pending'
+        p.financial_status = 'Pending'
+        p.followup_status = 'None'
+
+        ep = get_or_create_active_episode(db, p.id, actor_id=actor.id)
+        p.active_episode_id = ep.id
+        p_data['active_episode_id'] = ep.id
+        p_data['active_episode_code'] = ep.episode_code
+        p_data['workflow_stage'] = ep.workflow_stage
         p.data = p_data
         entity = p
 
@@ -1577,8 +1850,11 @@ def apply(db, action: str, x, actor: User):
             ast_type = (prior_ast.data or {}).get('assessment_type') or ast_type
 
         # Check role permission for signing
+        is_doctor_or_lead = actor.role in ('clinical_lead', 'admin', 'super_admin', 'SUPER_ADMIN', 'doctor') or 'doctor' in str(actor.role).lower()
         if req_status == 'Signed' or data.get('doctor_action') == 'approve' or data.get('signed') is True:
-            require(actor.role in ('clinical_lead', 'admin', 'super_admin', 'SUPER_ADMIN', 'therapist'), 'Only authorized clinicians may sign and finalize an assessment.', 403)
+            require(is_doctor_or_lead, 'Only an authorized doctor or clinical lead may sign and finalize an assessment.', 403)
+
+        ep = get_or_create_active_episode(db, pid, actor_id=actor.id)
 
         if aid:
             existing = db.get(Assessment, aid)
@@ -1624,6 +1900,7 @@ def apply(db, action: str, x, actor: User):
                 if existing_data.get('signed_by'):
                     existing.signed_by = existing_data['signed_by']
                     existing.signed_at = now()
+                existing.episode_id = ep.id
                 entity = existing
         
         if not entity:
@@ -1653,6 +1930,7 @@ def apply(db, action: str, x, actor: User):
 
             entity = Assessment(
                 patient=pid,
+                episode_id=ep.id,
                 author=actor.id,
                 assessment_code=as_code,
                 status=ast_data['status'],
@@ -1667,10 +1945,31 @@ def apply(db, action: str, x, actor: User):
             if getattr(x, 'fee', 0) > 0:
                 charge(db, pid, x.fee, 'Physiotherapy clinical assessment', 'assessment:' + entity.id, actor)
 
+        # Update episode workflow stage if assessment is signed
+        if req_status == 'Signed' or data.get('doctor_action') == 'approve' or data.get('signed') is True:
+            update_episode_stage(db, ep, WorkflowStage.CARE_PLAN_PENDING.value, actor.name, reason='Clinical assessment signed by doctor')
+
         # Update patient record with diagnosis, setting and pain score
         p_rec = db.get(Patient, pid)
         if p_rec:
             p_data = dict(p_rec.data or {})
+            if entity.diagnosis:
+                p_data['diagnosis'] = entity.diagnosis
+            if entity.care_setting:
+                norm_cs = normalize_care_setting(entity.care_setting)
+                p_data['recommended_care_setting'] = norm_cs
+                p_rec.recommended_care_setting = norm_cs
+            p_rec.clinical_stage = ep.workflow_stage
+            p_data['workflow_stage'] = ep.workflow_stage
+            p_data['active_episode_id'] = ep.id
+            p_data['active_episode_code'] = ep.episode_code
+            vas_to_save = entity.data.get('vas_score') or entity.data.get('pain_score')
+            if vas_to_save is not None and str(vas_to_save).strip() != '':
+                p_data['pain_score'] = str(vas_to_save)
+                vitals = dict(p_data.get('vitals') or {})
+                vitals['pain_score'] = str(vas_to_save)
+                p_data['vitals'] = vitals
+            p_rec.data = p_data
             if entity.diagnosis:
                 p_data['diagnosis'] = entity.diagnosis
             if entity.care_setting:
@@ -1686,14 +1985,25 @@ def apply(db, action: str, x, actor: User):
 
     elif action == 'plan':
         # Pre-condition: Must have a signed assessment
-        signed_ast = db.scalar(select(Assessment).where(Assessment.patient == pid).order_by(Assessment.created_at.desc()).limit(1))
-        require(signed_ast is not None, 'Record an assessment first before creating a care plan.', 400)
+        signed_ast = db.scalar(select(Assessment).where(Assessment.patient == pid, Assessment.status == 'Signed').order_by(Assessment.created_at.desc()).limit(1))
+        if not signed_ast:
+            signed_ast = db.scalar(select(Assessment).where(Assessment.patient == pid).order_by(Assessment.created_at.desc()).limit(1))
+            require(signed_ast is not None, 'Record an assessment first before creating a care plan.', 400)
+            ast_data = dict(signed_ast.data or {})
+            require(ast_data.get('status') == 'Signed' or signed_ast.status == 'Signed', 'Care plans can only be created from a finalized, signed clinical assessment.', 400)
         ast_data = dict(signed_ast.data or {})
-        require(ast_data.get('status') == 'Signed' or signed_ast.status == 'Signed', 'Care plans can only be created from a finalized, signed clinical assessment.', 400)
 
         plan_id = data.get('plan_id')
         entity = None
-        is_approval = data.get('approve_and_book') or data.get('status') == 'Active'
+        is_approval = data.get('approve_and_book') or data.get('status') == 'Active' or data.get('approved') is True
+
+        # MANDATORY BUSINESS RULE 3: Only an authorized doctor/clinical lead can approve the clinical care plan & pathway
+        is_doctor_or_lead = actor.role in ('clinical_lead', 'admin', 'super_admin', 'SUPER_ADMIN', 'doctor') or 'doctor' in str(actor.role).lower()
+        if is_approval:
+            require(is_doctor_or_lead, 'Only an authorized doctor or clinical lead may approve a rehabilitation care plan.', 403)
+
+        ep = get_or_create_active_episode(db, pid, actor_id=actor.id)
+        care_pw = normalize_care_setting(data.get('care_pathway') or data.get('care_setting') or 'OP')
 
         if plan_id:
             existing = db.get(Plan, plan_id)
@@ -1713,6 +2023,7 @@ def apply(db, action: str, x, actor: User):
                         existing_data[k] = v
                 existing_data['version_number'] = existing_data.get('version_number', 1) + 1
                 existing_data['versions'] = vers
+                existing_data['care_pathway'] = care_pw
                 if is_approval:
                     existing_data['status'] = 'Active'
                     existing_data['approved_by'] = actor.name
@@ -1720,6 +2031,9 @@ def apply(db, action: str, x, actor: User):
                     existing.approved_by = actor.name
                     existing.status = 'Active'
                 existing.version = existing_data['version_number']
+                existing.episode_id = ep.id
+                existing.signed_assessment_id = signed_ast.id
+                existing.care_pathway = care_pw
                 existing.data = existing_data
                 entity = existing
 
@@ -1730,6 +2044,7 @@ def apply(db, action: str, x, actor: User):
             plan_data = {
                 **data,
                 'care_plan_id': cp_code,
+                'care_pathway': care_pw,
                 'sessions_done': 0,
                 'sessions_per_week': data.get('sessions_per_week', 3),
                 'total_sessions': data.get('total_sessions', 12),
@@ -1747,11 +2062,14 @@ def apply(db, action: str, x, actor: User):
 
             entity = Plan(
                 patient=pid,
+                episode_id=ep.id,
+                signed_assessment_id=signed_ast.id,
+                care_pathway=care_pw,
                 author=actor.id,
                 plan_code=cp_code,
                 status=plan_status,
                 diagnosis=plan_data['diagnosis'],
-                care_setting=data.get('care_setting', 'OPD'),
+                care_setting=data.get('care_setting') or ('Inpatient' if care_pw == 'IP' else ('Home' if care_pw == 'Home' else 'OPD')),
                 total_sessions=data.get('total_sessions', 12),
                 sessions_done=0,
                 version=1,
@@ -1761,32 +2079,47 @@ def apply(db, action: str, x, actor: User):
             db.add(entity)
             db.flush()
 
-            # Track care setting escalation (e.g. OPD to IPD in Care Planning)
+        # Update clinical workflow stage upon care plan approval
+        if is_approval:
+            ep.recommended_care_setting = care_pw
             pt = db.get(Patient, pid)
-            plan_cs = str(data.get('care_setting') or 'OPD')
+            p_dict = dict(pt.data or {}) if pt else {}
+            if care_pw == CareSetting.IP.value:
+                # MANDATORY BUSINESS RULES 4 & 5: Inpatient recommended, but patient stays OP until admission!
+                if pt:
+                    pt.recommended_care_setting = 'IP'
+                    pt.care_plan_status = 'Active'
+                    p_dict['recommended_care_setting'] = 'IP'
+                    p_dict['care_plan_status'] = 'Active'
+                update_episode_stage(db, ep, WorkflowStage.AWAITING_ADMISSION.value, actor.name, reason='Inpatient care plan approved; awaiting admission')
+            elif care_pw == CareSetting.HOME.value:
+                if pt:
+                    pt.recommended_care_setting = 'Home'
+                    pt.current_care_setting = 'Home'
+                    pt.care_setting = 'Home'
+                    pt.care_plan_status = 'Active'
+                    p_dict['recommended_care_setting'] = 'Home'
+                    p_dict['current_care_setting'] = 'Home'
+                    p_dict['care_setting'] = 'Home'
+                    p_dict['care_plan_status'] = 'Active'
+                ep.current_care_setting = 'Home'
+                update_episode_stage(db, ep, WorkflowStage.HOME_VISIT_SETUP.value, actor.name, reason='Home visit care plan approved; awaiting scheduling')
+            else: # OP
+                if pt:
+                    pt.recommended_care_setting = 'OP'
+                    pt.current_care_setting = 'OP'
+                    pt.care_setting = 'OPD'
+                    pt.care_plan_status = 'Active'
+                    p_dict['recommended_care_setting'] = 'OP'
+                    p_dict['current_care_setting'] = 'OP'
+                    p_dict['care_setting'] = 'OPD'
+                    p_dict['care_plan_status'] = 'Active'
+                ep.current_care_setting = 'OP'
+                update_episode_stage(db, ep, WorkflowStage.ACTIVE_REHABILITATION.value, actor.name, reason='Outpatient care plan approved; ready for scheduling')
+
             if pt:
-                prev_cs = pt.care_setting or (pt.data or {}).get('care_setting') or 'OPD'
-                p_dict = dict(pt.data or {})
-                def _norm_cs(val):
-                    v = str(val or '').strip().upper()
-                    if 'IN' in v or 'IPD' in v: return 'IPD'
-                    if 'HOME' in v: return 'Home'
-                    return 'OPD'
-                if _norm_cs(prev_cs) != _norm_cs(plan_cs):
-                    hist = list(p_dict.get('setting_transitions') or [])
-                    hist.append({
-                        'from': prev_cs,
-                        'to': plan_cs,
-                        'at': now().strftime('%d %b %Y, %I:%M %p'),
-                        'date': today(),
-                        'time': now().strftime('%I:%M %p'),
-                        'source': 'Care Planning Formulation',
-                        'plan_id': entity.plan_code or entity.id,
-                        'by': actor.name
-                    })
-                    p_dict['setting_transitions'] = hist
-                pt.care_setting = plan_cs
-                p_dict['care_setting'] = plan_cs
+                pt.clinical_stage = ep.workflow_stage
+                p_dict['workflow_stage'] = ep.workflow_stage
                 pt.data = p_dict
 
         # When Approved and Booked: create Cross-Module links
@@ -1958,30 +2291,54 @@ def apply(db, action: str, x, actor: User):
         settings = db.get(Settings, 1)
         require(settings and settings.data.get('bedPolicyConfirmed'), 'Administrator must confirm overnight-bed and tariff policy in Settings.')
         require(data['start'] <= today(), 'Admission date cannot be in the future.')
+
+        # Mandatory Clinical Rule: Inpatient admission requires an approved Inpatient Care Plan on active episode
+        ep = get_or_create_active_episode(db, pid, actor_id=actor.id)
+        approved_ip_plan = db.scalar(select(Plan).where(
+            Plan.patient == pid,
+            Plan.status == 'Active',
+            or_(Plan.care_setting.in_(['Inpatient', 'IPD', 'IP']), Plan.care_pathway == 'IP')
+        ).order_by(Plan.created_at.desc()).limit(1))
+        require(approved_ip_plan is not None, "Inpatient admission requires an approved Inpatient Care Plan.", 400)
+
         bed = db.get(Bed, x.bed)
-        require(bed and bed.status == 'Ready', 'Bed is not ready.')
+        require(bed and bed.status == 'Ready', f"Bed is not ready (current status: {getattr(bed, 'status', 'None')}). It must be in Ready status before admission.", 409)
         if actor.role == 'nurse':
             wards = get_nurse_wards(db, actor)
             require(bed.room in wards, 'You are not assigned to the ward for this bed.', 403)
         require(not db.scalar(select(Admission.id).where(Admission.status == 'Active', Admission.bed == x.bed)), 'Bed is occupied.')
         require(not db.scalar(select(Admission.id).where(Admission.status == 'Active', Admission.patient == pid)), 'Patient has an active admission.')
+        
         adm_count = db.scalar(select(func.count(Admission.id))) or 0
         adm_code = f"ADM-{adm_count + 1:04d}"
-        entity = Admission(patient=pid, bed=x.bed, status='Active', admission_code=adm_code, data={
-            **data,
-            'admission_id': adm_code,
-            'admission_code': adm_code,
-            'admit_date': str(data['start']),
-            'admitting_doctor': data.get('admitting_doctor') or actor.name,
-            'reason': data.get('reason', 'Inpatient rehabilitation'),
-            'expected_stay': data.get('expected_stay', 7),
-            'insurance_preauth': data.get('insurance_preauth', ''),
-            'ward': bed.room
-        })
+        while db.scalar(select(Admission.id).where(Admission.admission_code == adm_code)):
+            adm_count += 1
+            adm_code = f"ADM-{adm_count + 1:04d}"
+        adm_id = uid()
+        entity = Admission(
+            id=adm_id,
+            patient=pid,
+            episode_id=ep.id,
+            bed=x.bed,
+            status='Active',
+            admission_code=adm_code,
+            data={
+                **data,
+                'admission_id': adm_code,
+                'admission_code': adm_code,
+                'care_plan_id': approved_ip_plan.id,
+                'admit_date': str(data['start']),
+                'admitting_doctor': data.get('admitting_doctor') or actor.name,
+                'reason': data.get('reason', 'Inpatient rehabilitation'),
+                'expected_stay': data.get('expected_stay', 7),
+                'insurance_preauth': data.get('insurance_preauth', ''),
+                'ward': bed.room
+            }
+        )
         pt = db.get(Patient, pid)
+        p_dict = dict(pt.data or {}) if pt else {}
         if pt:
-            prev_cs = pt.care_setting or (pt.data or {}).get('care_setting') or 'OPD'
-            p_dict = dict(pt.data or {})
+            prev_cs = pt.care_setting or p_dict.get('care_setting') or 'OPD'
             if 'IP' not in str(prev_cs).upper():
                 hist = list(p_dict.get('setting_transitions') or [])
                 hist.append({
@@ -1995,47 +2352,48 @@ def apply(db, action: str, x, actor: User):
                     'by': actor.name
                 })
                 p_dict['setting_transitions'] = hist
+            pt.current_care_setting = 'IP'
             pt.care_setting = 'IPD'
+            pt.admission_status = 'Admitted'
             pt.status = 'Active'
+
+        ep.current_care_setting = 'IP'
+        ep.admission_status = 'Admitted'
+        update_episode_stage(db, ep, WorkflowStage.ACTIVE_REHABILITATION.value, actor.name, reason=f"Inpatient admitted to {bed.room} bed {bed.id}")
+        if pt:
+            pt.clinical_stage = ep.workflow_stage
+            p_dict['workflow_stage'] = ep.workflow_stage
+            p_dict['current_care_setting'] = 'IP'
             p_dict['care_setting'] = 'IPD'
+            p_dict['admission_status'] = 'Admitted'
             pt.data = p_dict
-        charge(db, pid, x.rate, f'Inpatient admission deposit / day-1 ({bed.room} - {bed.id})', 'admission:' + x.bed, actor)
+        charge(db, pid, x.rate, f'Inpatient admission deposit / day-1 ({bed.room} - {bed.id})', f'admission:{adm_id}', actor)
 
     elif action == 'book':
-        plan = db.get(Plan, x.plan) if (x.plan and x.plan != 'auto') else None
-        if not plan:
-            plan = db.scalar(select(Plan).where(Plan.patient == pid, Plan.status == 'Active').limit(1))
-        if not plan:
-            cp_count = db.scalar(select(func.count(Plan.id))) or 0
-            cp_code = f"CP-{cp_count + 1:04d}"
-            plan = Plan(
-                patient=pid,
-                author=actor.id,
-                plan_code=cp_code,
-                status='Active',
-                diagnosis='Initial Clinical Assessment & Rehabilitation',
-                care_setting=data.get('care_setting', 'OPD'),
-                total_sessions=4,
-                sessions_done=0,
-                version=1,
-                approved_by=actor.name if actor.role in {'clinical_lead', 'admin', 'super_admin', 'SUPER_ADMIN'} else None,
-                data={
-                    'plan_id': cp_code,
-                    'setting': data.get('care_setting', 'OPD'),
-                    'goal': 'Initial Clinical Assessment & Rehabilitation',
-                    'target_date': today(),
-                    'therapies': ['Physiotherapy Assessment'],
-                    'sessions_per_week': 2,
-                    'total_sessions': 4,
-                    'session_duration': 45,
-                    'fee_per_session': 1000,
-                    'estimated_total': 4000
-                }
-            )
-            db.add(plan)
-            db.flush()
-        x.plan = plan.id
-        data['plan'] = plan.id
+        appt_type = data.get('appointment_type') or ('consultation' if ('consult' in (data.get('purpose') or '').lower() or not x.plan) else 'therapy')
+        ep = get_or_create_active_episode(db, pid, actor_id=actor.id)
+
+        plan_id = None
+        if appt_type == 'therapy' or ('therapy' in (data.get('purpose') or '').lower() and x.plan):
+            plan = db.get(Plan, x.plan) if (x.plan and x.plan != 'auto') else None
+            if not plan:
+                plan = db.scalar(select(Plan).where(Plan.patient == pid, Plan.status == 'Active').order_by(Plan.created_at.desc()).limit(1))
+            require(plan is not None and plan.status == 'Active', "Therapy appointments require an approved active care plan.", 400)
+            plan_id = plan.id
+        elif appt_type == 'consultation' or 'consult' in (data.get('purpose') or '').lower():
+            # For doctor consultations: DO NOT create a dummy care plan!
+            plan_id = None
+            if ep.workflow_stage == WorkflowStage.AWAITING_CONSULTATION.value:
+                update_episode_stage(db, ep, WorkflowStage.CONSULTATION_SCHEDULED.value, actor.name, reason="Consultation appointment booked")
+                pt = db.get(Patient, pid)
+                if pt:
+                    pt.clinical_stage = ep.workflow_stage
+                    p_dict = dict(pt.data or {})
+                    p_dict['workflow_stage'] = ep.workflow_stage
+                    pt.data = p_dict
+
+        x.plan = plan_id
+        data['plan'] = plan_id
         therapist = db.get(User, x.therapist)
         require(therapist and therapist.active and (therapist.role in {'therapist', 'clinical_lead', 'doctor'} or 'therap' in str(therapist.role).lower() or 'doctor' in str(therapist.role).lower() or 'physio' in str(therapist.role).lower()), 'Select an active clinician.')
         hrms_emp = db.scalar(select(HrmsEmployee).where(HrmsEmployee.user_id == therapist.id))
@@ -2082,8 +2440,9 @@ def apply(db, action: str, x, actor: User):
                 if start < (int(a.time[:2]) * 60 + int(a.time[3:])) + a.duration and (int(a.time[:2]) * 60 + int(a.time[3:])) < start + x.duration
             ]
             require(len(overlapping_room_appts) < room_cap, f"All {room_cap} bed vacancies in '{x.room}' are occupied at {t_val.strftime('%H:%M')}. Please choose another room or time.", 409)
+        
         appt_dict = {k: v for k, v in data.items() if k in {'patient', 'plan', 'therapist', 'date', 'duration', 'room', 'purpose'}}
-        entity = Appointment(**appt_dict, time=t_val.strftime('%H:%M'), status='Scheduled')
+        entity = Appointment(**appt_dict, episode_id=ep.id, appointment_type=appt_type, time=t_val.strftime('%H:%M'), status='Scheduled')
 
         # Auto-assign clinician to patient care team if patient has no active assignment
         has_asg = db.scalar(select(PatientAssignment).where(
@@ -2110,66 +2469,8 @@ def apply(db, action: str, x, actor: User):
             a.status = x.status
             entity = a
         else:
-            require(a.status != 'Completed', 'This session has already been completed. Double completion is blocked.')
-            require(a.date <= today(), 'A future session cannot be completed.')
-            a.status = 'Completed'
-            ses_count = db.scalar(select(func.count(SessionNote.id))) or 0
-            ses_code = f"SES-{ses_count + 1:04d}"
-            
-            # Increment sessions done on care plan
-            plan = db.get(Plan, a.plan)
-            ses_num = 1
-            if plan:
-                p_done = (plan.sessions_done or 0) + 1
-                plan.sessions_done = p_done
-                ses_num = p_done
-                p_dict = dict(plan.data or {})
-                p_dict['sessions_done'] = p_done
-                plan.data = p_dict
-                if plan.total_sessions and p_done >= plan.total_sessions:
-                    plan.status = 'Completed'
-
-            p_before = int(data.get('pain_before', 4) or 4)
-            p_after = int(data.get('pain_after', 2) or 2)
-
-            entity = SessionNote(
-                patient=pid,
-                author=actor.id,
-                appointment=a.id,
-                session_code=ses_code,
-                pain_before=p_before,
-                pain_after=p_after,
-                session_number=ses_num,
-                status='Completed',
-                data={
-                    **data,
-                    'session_id': ses_code,
-                    'session_code': ses_code,
-                    'session_number': ses_num,
-                    'date': today(),
-                    'therapist': actor.name,
-                    'pain_before': p_before,
-                    'pain_after': p_after,
-                    'duration': data.get('timer_seconds', 2700) // 60 or 45,
-                }
-            )
-
-            # Bill session charge automatically
-            fee_paise = int(x.fee or 75000)
-            if data.get('bill_immediately', True):
-                charge(db, pid, fee_paise, f'Physiotherapy Session ({ses_code})', 'session:' + a.id, actor)
-
-            # Deduct stock for all equipment / consumables used
-            eq_items = data.get('equipment_used') or data.get('consumable_used') or ''
-            if eq_items:
-                eq_names = [e.strip() for e in str(eq_items).split(',') if e.strip()]
-                for eq_name in eq_names:
-                    itm = db.scalar(select(InventoryItem).where(InventoryItem.name.ilike(f"%{eq_name}%")).limit(1))
-                    if itm:
-                        qty = 1
-                        itm.quantity = max(0, itm.quantity - qty)
-                        itm.status = 'In stock' if itm.quantity > itm.reorder_level else ('Low stock' if itm.quantity > 0 else 'Out of stock')
-                        db.add(UsageLog(item_id=itm.id, session_id=a.id, patient_id=pid, quantity=qty, data={'used_by': actor.name, 'session': ses_code, 'item': itm.name}))
+            fee_paise = int(getattr(x, 'fee', 0) or data.get('fee') or 75000)
+            entity = complete_therapy_session(db, a, data, actor, fee_paise)
 
     elif action == 'review':
         plan = db.get(Plan, x.plan)
@@ -2242,10 +2543,12 @@ def apply(db, action: str, x, actor: User):
             )
 
     elif action == 'homeVisitCreate':
+        ep = get_or_create_active_episode(db, pid, actor_id=actor.id)
         hv_count = db.scalar(select(func.count(HomeVisit.id))) or 0
         hv_code = f"HV-{hv_count + 1:04d}"
         entity = HomeVisit(
             patient=pid,
+            episode_id=ep.id,
             care_plan_id=data.get('care_plan_id'),
             therapist=x.therapist or actor.id,
             date=str(data['date']),
@@ -2268,86 +2571,28 @@ def apply(db, action: str, x, actor: User):
         if x.exercises_taught: hv_data['exercises_taught'] = x.exercises_taught
         hv.data = hv_data
         entity = hv
-        # Automatic Link 8: Invoice line for visit fee and travel charge, recorded in Progress
+
+        # Increment plan sessions and record progress
+        plan = db.get(Plan, hv.care_plan_id) if hv.care_plan_id else None
+        if plan:
+            plan.sessions_done = (plan.sessions_done or 0) + 1
+            if plan.total_sessions and plan.sessions_done >= plan.total_sessions:
+                plan.status = 'Completed'
+
+        # Post visit and travel charges
         v_fee = hv_data.get('visit_fee', 150000)
         t_fee = hv_data.get('travel_charge', 30000)
         charge(db, hv.patient, v_fee, f'Home visit fee ({hv_data.get("visit_id", "HV")})', 'homevisit_fee:' + hv.id, actor)
         charge(db, hv.patient, t_fee, f'Home visit travel charge ({hv_data.get("visit_id", "HV")})', 'homevisit_travel:' + hv.id, actor)
 
+        ep = get_or_create_active_episode(db, hv.patient, actor_id=actor.id)
+        if plan and plan.total_sessions and plan.sessions_done >= plan.total_sessions:
+            update_episode_stage(db, ep, WorkflowStage.CLINICAL_REVIEW_DUE.value, actor.name, reason="Home visit therapy series completed; clinical review due")
+        else:
+            update_episode_stage(db, ep, WorkflowStage.ACTIVE_REHABILITATION.value, actor.name, reason="Home visit therapy session completed")
+
     elif action == 'clinicalDischarge':
-        # Automatic Link 9:
-        # A. Block if invoice is unpaid unless admin override
-        unpaid = db.scalars(select(Invoice).where(Invoice.patient == pid, Invoice.status != 'Paid')).all()
-        if unpaid and not x.admin_override:
-            raise HTTPException(400, "Cannot discharge patient with outstanding unpaid balance without administrator override.")
-
-        # B. If inpatient bed admission, mark cleaning then ready
-        adm = db.scalar(select(Admission).where(Admission.patient == pid, Admission.status == 'Active').limit(1))
-        if adm:
-            adm.status = 'Discharged'
-            bed = db.get(Bed, adm.bed)
-            if bed:
-                bed.status = 'Cleaning'
-
-        # C. Set patient status to Discharged
-        p = db.get(Patient, pid)
-        if p:
-            p.status = 'Discharged'
-            p_data = dict(p.data or {})
-            p_data['status'] = 'Discharged'
-            p.data = p_data
-
-        # D. Automatically create 2-week and 6-week follow-up appointments
-        f_therapist = data.get('therapist')
-        if not f_therapist and data.get('care_plan_id'):
-            c_plan = db.get(Plan, data['care_plan_id'])
-            if c_plan and c_plan.data:
-                f_therapist = c_plan.data.get('therapist')
-        if not f_therapist:
-            t_user = db.scalar(select(User.id).where(User.role == 'therapist', User.active == True).limit(1))
-            f_therapist = t_user or actor.id
-
-        d2 = (date.today() + timedelta(days=14)).isoformat()
-        d6 = (date.today() + timedelta(days=42)).isoformat()
-        a2 = Appointment(
-            patient=pid,
-            plan=data.get('care_plan_id') or '',
-            therapist=f_therapist,
-            date=d2,
-            time="10:00",
-            duration=30,
-            room='Therapy 1',
-            status='Booked'
-        )
-        db.add(a2)
-        db.flush()
-        a6 = Appointment(
-            patient=pid,
-            plan=data.get('care_plan_id') or '',
-            therapist=f_therapist,
-            date=d6,
-            time="10:00",
-            duration=30,
-            room='Therapy 1',
-            status='Booked'
-        )
-        db.add(a6)
-
-        ds_num = (db.scalar(select(func.count(Discharge.id))) or 0) + 1
-        ds_code = f"DS-{ds_num:04d}"
-        while db.scalar(select(Discharge.id).where(Discharge.discharge_code == ds_code)):
-            ds_num += 1
-            ds_code = f"DS-{ds_num:04d}"
-        entity = Discharge(
-            patient=pid,
-            care_plan_id=data.get('care_plan_id'),
-            date=str(data['date']),
-            reason=x.reason,
-            status='Finalized',
-            admin_override=x.admin_override,
-            author=actor.id,
-            data={**data, 'discharge_id': ds_code, 'followup_2w': d2, 'followup_6w': d6, 'clinician': actor.name}
-        )
+        entity = execute_clinical_discharge(db, pid, data, actor)
 
     elif action == 'invoiceCreate':
         inv_count = db.scalar(select(func.count(Invoice.id))) or 0
@@ -2452,136 +2697,7 @@ def apply(db, action: str, x, actor: User):
         entity = Payment(patient=pid, date=today(), amount=x.amount, method=x.method, reference=pay_ref, author=actor.id)
 
     elif action == 'discharge':
-        # Check outstanding billing balance
-        charges_sum = sum(c.amount for c in db.scalars(select(Charge).where(Charge.patient == pid)))
-        payments_sum = sum(p.amount for p in db.scalars(select(Payment).where(Payment.patient == pid)))
-        unpaid_balance = charges_sum - payments_sum
-
-        if unpaid_balance > 0:
-            if not data.get('admin_override'):
-                bal_inr = unpaid_balance
-                require(False, f"Discharge blocked: Patient has an unpaid invoice balance of ₹{bal_inr:,.0f}. Settle balance in Billing or have an Administrator enter an override.")
-            else:
-                require(actor.role == 'admin', "Only an Administrator can authorize a discharge override with unpaid balance.", 403)
-                require(data.get('override_reason'), "Administrator override reason is required.")
-
-        ds_num = (db.scalar(select(func.count(Discharge.id))) or 0) + 1
-        ds_code = f"DS-{ds_num:04d}"
-        while db.scalar(select(Discharge.id).where(Discharge.discharge_code == ds_code)):
-            ds_num += 1
-            ds_code = f"DS-{ds_num:04d}"
-        raw_end = getattr(x, 'end', None) or getattr(x, 'date', None) or data.get('end') or data.get('date')
-        if raw_end:
-            try:
-                end_d = date.fromisoformat(raw_end) if isinstance(raw_end, str) else raw_end
-            except Exception:
-                end_d = date.today()
-        else:
-            end_d = date.today()
-
-        # 1. Update patient status to Discharged
-        pt = db.get(Patient, pid)
-        if pt:
-            pt.status = 'Discharged'
-            p_dict = dict(pt.data or {})
-            p_dict['status'] = 'Discharged'
-            p_dict['discharged_date'] = end_d.isoformat()
-            pt.data = p_dict
-
-        # Close all active care plans for this patient upon clinical discharge
-        for cp in db.scalars(select(Plan).where(Plan.patient == pid, Plan.status == 'Active')):
-            cp.status = 'Completed'
-
-        # Cancel remaining active treatment appointments for this patient prior to scheduling follow-ups
-        for ap in db.scalars(select(Appointment).where(Appointment.patient == pid, Appointment.status.in_(['Scheduled', 'Booked', 'Arrived', 'Waiting']))):
-            ap.status = 'Cancelled'
-
-        # 2. Release active inpatient stay if applicable
-        a = db.get(Admission, x.admission) if x.admission else db.scalar(select(Admission).where(Admission.patient == pid, Admission.status == 'Active').limit(1))
-        if a and a.status == 'Active':
-            start_d = date.fromisoformat(str(a.data.get('start', today())))
-            days = max(1, (end_d - start_d).days)
-            a.status = 'Discharged'
-            a.data = {**a.data, 'discharge_date': end_d.isoformat(), 'days': days, 'dischargedBy': actor.id}
-            b_obj = db.get(Bed, a.bed)
-            if b_obj:
-                b_obj.status = 'Cleaning'
-            charge(db, pid, days * int(a.data.get('rate') or 250000), f'Inpatient stay charges • {days} day(s)', 'admission:' + a.id, actor, end_d.isoformat())
-
-        # 3. Create clinical discharge summary record
-        entity = Discharge(
-            patient=pid,
-            author=actor.id,
-            discharge_code=ds_code,
-            date=end_d.isoformat(),
-            reason=data.get('reason', 'Goals met'),
-            status='Finalized',
-            admin_override=bool(data.get('admin_override', False)),
-            data={
-                **data,
-                'discharge_id': ds_code,
-                'discharge_code': ds_code,
-                'discharged_by': data.get('approved_by') or actor.name,
-                'approved_by': data.get('approved_by') or actor.name,
-                'final_diagnosis': data.get('final_diagnosis', ''),
-                'condition_at_discharge': data.get('condition_at_discharge', ''),
-                'treatment_outcome': data.get('treatment_outcome', ''),
-                'recommendations': data.get('recommendations') or data.get('home_exercise_plan', ''),
-                'home_exercise_plan': data.get('home_exercise_plan') or data.get('recommendations', ''),
-                'precautions': data.get('precautions', ''),
-                'medicines': data.get('medicines', ''),
-                'red_flags': data.get('red_flags', ''),
-                'followup_plan': data.get('followup_plan', ''),
-                'summary': data.get('summary') or data.get('condition_at_discharge', ''),
-                'admin_override': bool(data.get('admin_override', False)),
-                'override_reason': data.get('override_reason', '')
-            }
-        )
-
-        # 4. Schedule 2-Week and 6-Week Follow-Up Appointments (only if care plan exists)
-        active_plan = db.scalar(select(Plan).where(Plan.patient == pid).order_by(Plan.created_at.desc()).limit(1))
-        if active_plan:
-            plan_id = active_plan.id
-            active_therapist = db.scalar(select(User.id).where(User.role.in_(['therapist', 'clinical_lead']), User.active == True).limit(1)) or actor.id
-
-            if data.get('schedule_2wk_followup', True):
-                two_wk_date = (end_d + timedelta(days=14)).isoformat()
-                # Check for existing appointment on that date/time to prevent constraint errors
-                existing_appt = db.scalar(select(Appointment.id).where(
-                    Appointment.date == two_wk_date,
-                    Appointment.therapist == active_therapist,
-                    Appointment.time == '10:00'
-                ))
-                if not existing_appt:
-                    db.add(Appointment(
-                        patient=pid,
-                        plan=plan_id,
-                        therapist=active_therapist,
-                        date=two_wk_date,
-                        time='10:00',
-                        duration=30,
-                        room='Therapy 1',
-                        status='Scheduled'
-                    ))
-
-            if data.get('schedule_6wk_followup', True):
-                six_wk_date = (end_d + timedelta(days=42)).isoformat()
-                existing_appt_6 = db.scalar(select(Appointment.id).where(
-                    Appointment.date == six_wk_date,
-                    Appointment.therapist == active_therapist,
-                    Appointment.time == '10:30'
-                ))
-                if not existing_appt_6:
-                    db.add(Appointment(
-                        patient=pid,
-                        plan=plan_id,
-                        therapist=active_therapist,
-                        date=six_wk_date,
-                        time='10:30',
-                        duration=30,
-                        room='Therapy 1',
-                        status='Scheduled'
-                    ))
+        entity = execute_clinical_discharge(db, pid, data, actor)
 
     elif action == 'transferBed':
         a = db.get(Admission, x.admission)
@@ -3055,6 +3171,7 @@ def apply(db, action: str, x, actor: User):
 
 TABLES = {
     'patients': Patient,
+    'episodes': RehabilitationEpisode,
     'beds': Bed,
     'admissions': Admission,
     'assessments': Assessment,
@@ -3104,7 +3221,11 @@ def serialize(obj):
     tbl_name = getattr(obj, '__tablename__', '')
     obj_id = str(getattr(obj, 'id', '') or '')
     short_hex = obj_id[:4].upper() if len(obj_id) >= 4 else '0001'
-    if tbl_name == 'care_plans':
+    if tbl_name == 'rehabilitation_episodes':
+        ep_code = getattr(obj, 'episode_code', None) or raw_data.get('episode_id') or f"EP-{short_hex}"
+        result['episode_code'] = ep_code
+        result['episode_id'] = ep_code
+    elif tbl_name == 'care_plans':
         p_code = getattr(obj, 'plan_code', None) or raw_data.get('care_plan_id') or raw_data.get('plan_id') or f"CP-{short_hex}"
         result['plan_code'] = p_code
         result['plan_id'] = p_code
@@ -3126,6 +3247,103 @@ def serialize(obj):
         result['discharge_id'] = ds_code
 
     return result
+
+def compute_clinical_dashboard_stats(db):
+    t_str = today()
+    all_pts = rows(db, Patient)
+    all_appts = rows(db, Appointment)
+    all_plans = rows(db, Plan)
+    all_adms = rows(db, Admission)
+    all_asts = rows(db, Assessment)
+    all_beds = rows(db, Bed)
+    all_hvs = rows(db, HomeVisit)
+
+    # 1. Today's registrations
+    today_regs = sum(1 for p in all_pts if (getattr(p, 'created_at', None) and str(p.created_at).startswith(t_str)) or ((p.data or {}).get('created', '').startswith(t_str)))
+
+    # 2. OP patients awaiting doctor consultation
+    op_awaiting_consult = sum(1 for p in all_pts if (getattr(p, 'current_care_setting', None) == 'OP' or not getattr(p, 'current_care_setting', None)) and (getattr(p, 'clinical_stage', None) in (WorkflowStage.AWAITING_CONSULTATION.value, WorkflowStage.CONSULTATION_SCHEDULED.value) or not getattr(p, 'clinical_stage', None)))
+
+    # 3. Patients awaiting clinical assessment
+    awaiting_assess = sum(1 for p in all_pts if getattr(p, 'clinical_stage', None) == WorkflowStage.ASSESSMENT_IN_PROGRESS.value)
+
+    # 4. Assessments awaiting doctor approval
+    asts_awaiting_approval = sum(1 for a in all_asts if getattr(a, 'status', 'Draft') in ('Draft', 'Pending Approval', 'Pending'))
+
+    # 5. Patients awaiting care plan creation
+    awaiting_care_plan = sum(1 for p in all_pts if getattr(p, 'clinical_stage', None) == WorkflowStage.CARE_PLAN_PENDING.value)
+
+    # 6. Care plans awaiting approval
+    plans_awaiting_approval = sum(1 for pl in all_plans if getattr(pl, 'status', 'Draft') in ('Draft', 'Pending Approval', 'Pending'))
+
+    # 7. Patients awaiting IP admission
+    awaiting_ip_admission = sum(1 for p in all_pts if getattr(p, 'clinical_stage', None) == WorkflowStage.AWAITING_ADMISSION.value or (getattr(p, 'recommended_care_setting', None) == 'IP' and getattr(p, 'admission_status', None) != 'Admitted'))
+
+    # 8. Active inpatients
+    active_inpatients = sum(1 for a in all_adms if getattr(a, 'status', None) == 'Active')
+
+    # 9. Active Home Visit patients
+    active_home_visit = sum(1 for p in all_pts if getattr(p, 'current_care_setting', None) == 'Home' or any(getattr(hv, 'status', None) == 'Scheduled' for hv in all_hvs if getattr(hv, 'patient', None) == p.id))
+
+    # 10. Patients awaiting scheduling
+    awaiting_scheduling = 0
+    for pl in all_plans:
+        if getattr(pl, 'status', None) == 'Active':
+            tot = getattr(pl, 'total_sessions', None) or (pl.data or {}).get('total_sessions') or 12
+            dn = getattr(pl, 'sessions_done', None) or (pl.data or {}).get('sessions_done') or 0
+            rem = tot - dn
+            if rem > 0:
+                booked = sum(1 for a in all_appts if getattr(a, 'plan', None) == pl.id and getattr(a, 'status', None) in ('Scheduled', 'Booked', 'Arrived', 'Waiting'))
+                if booked < rem:
+                    awaiting_scheduling += 1
+
+    # 11. Today's therapy sessions
+    today_sessions = [a for a in all_appts if getattr(a, 'date', None) == t_str and 'consult' not in (getattr(a, 'purpose', None) or '').lower()]
+    today_therapy_count = len(today_sessions)
+
+    # 12. Sessions in progress
+    sessions_in_prog = sum(1 for a in today_sessions if getattr(a, 'status', None) in ('In Progress', 'In session'))
+
+    # 13. Completed sessions today
+    sessions_completed = sum(1 for a in today_sessions if getattr(a, 'status', None) == 'Completed')
+
+    # 14. Pending clinical reviews
+    pending_reviews = sum(1 for p in all_pts if getattr(p, 'clinical_stage', None) == WorkflowStage.CLINICAL_REVIEW_DUE.value or any(getattr(pl, 'status', None) == 'Active' and (getattr(pl, 'sessions_done', 0) or 0) >= (getattr(pl, 'total_sessions', 12) or 12) for pl in all_plans if getattr(pl, 'patient', None) == p.id))
+
+    # 15. Patients ready for discharge review
+    ready_for_discharge = sum(1 for p in all_pts if getattr(p, 'clinical_stage', None) in (WorkflowStage.DISCHARGE_REVIEW.value, WorkflowStage.DISCHARGE_APPROVED.value))
+
+    # 16. Upcoming follow-ups
+    upcoming_followups = sum(1 for a in all_appts if getattr(a, 'date', '') > t_str and ('follow' in (getattr(a, 'purpose', None) or '').lower() or 'review' in (getattr(a, 'purpose', None) or '').lower()))
+
+    # Bed counts
+    total_beds = len(all_beds)
+    occupied_beds = sum(1 for a in all_adms if getattr(a, 'status', None) == 'Active')
+    cleaning_beds = sum(1 for b in all_beds if getattr(b, 'status', None) == 'Cleaning')
+    ready_beds = sum(1 for b in all_beds if getattr(b, 'status', None) == 'Ready' and not any(getattr(a, 'bed', None) == b.id and getattr(a, 'status', None) == 'Active' for a in all_adms))
+
+    return {
+        'today_registrations': today_regs,
+        'op_awaiting_consultation': op_awaiting_consult,
+        'awaiting_clinical_assessment': awaiting_assess,
+        'assessments_awaiting_approval': asts_awaiting_approval,
+        'awaiting_care_plan': awaiting_care_plan,
+        'care_plans_awaiting_approval': plans_awaiting_approval,
+        'awaiting_ip_admission': awaiting_ip_admission,
+        'active_inpatients': active_inpatients,
+        'active_home_visit': active_home_visit,
+        'awaiting_scheduling': awaiting_scheduling,
+        'today_therapy_sessions': today_therapy_count,
+        'sessions_in_progress': sessions_in_prog,
+        'completed_sessions': sessions_completed,
+        'pending_clinical_reviews': pending_reviews,
+        'ready_for_discharge_review': ready_for_discharge,
+        'upcoming_followups': upcoming_followups,
+        'beds_total': total_beds,
+        'beds_occupied': occupied_beds,
+        'beds_cleaning': cleaning_beds,
+        'beds_ready': ready_beds,
+    }
 
 def state(db, actor: User, active_only: bool = False, recent_days: int | None = None):
     setting = db.get(Settings, 1)
@@ -3172,6 +3390,7 @@ def state(db, actor: User, active_only: bool = False, recent_days: int | None = 
         'assignedWards': list(nurse_wards) if nurse_wards is not None else [],
         'exercises': [serialize(e) for e in rows(db, Exercise)],
         'therapyTemplates': list((setting.data or {}).get('therapyTemplates') or []) if setting else [],
+        'clinicalDashboard': compute_clinical_dashboard_stats(db),
     }
 
     # Audit list for admin & staff security viewers

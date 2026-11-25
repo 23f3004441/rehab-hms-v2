@@ -5760,124 +5760,54 @@ function viewRegistrationSuccess(p, title = 'Patient Journey') {
             </div>
           </div>
 
-          <!-- CARE SETTING ADAPTIVE ACTION CARD -->
-          ${['Inpatient', 'IPD'].includes(pData.care_setting || p.care_setting) ? `
-            <!-- INPATIENT WARD ALLOCATION CARD -->
-            <div class="card" style="padding:22px;border-left:4px solid #3b82f6;">
-              <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
-                <div>
-                  <h3 style="margin:0 0 4px;font-size:16px;color:#0f172a;">Allocate Inpatient Ward Bed</h3>
-                  <p style="margin:0;font-size:13px;color:#64748b;">Patient registered for Inpatient Rehabilitation. Assign a ward bed and record admission deposit.</p>
-                </div>
-                <span class="badge" style="background:#dbeafe;color:#1e40af;font-weight:700;">Stage 3 (IPD)</span>
+          <!-- 2.3 CLINICAL WORKFLOW MANDATORY STAGE CARD -->
+          <div class="card" style="padding:22px;border-left:4px solid #0d9488;background:#ffffff;box-shadow:0 2px 10px rgba(13,148,136,0.08);">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+              <div>
+                <div style="font-size:11px;font-weight:700;color:#0d9488;text-transform:uppercase;letter-spacing:0.8px;">Clinical Workflow Status</div>
+                <h3 style="margin:2px 0 4px;font-size:17px;color:#0f172a;">Awaiting Doctor Consultation</h3>
+                <p style="margin:0;font-size:13px;color:#64748b;">All newly registered patients begin as Outpatient (OP). Doctor consultation is required before care pathway determination.</p>
               </div>
-
-              <!-- Available Beds Summary -->
-              <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:16px;">
-                <div style="font-size:11.5px;font-weight:700;color:#64748b;text-transform:uppercase;margin-bottom:8px;">Currently Available Ward Beds:</div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                  ${((s?.beds || []).filter(b => b.status === 'Ready' || b.status === 'Available')).map(b => `
-                    <span style="font-size:12px;font-weight:700;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;padding:4px 10px;border-radius:6px;">
-                      🛏️ ${esc(b.id)} (${esc(b.room || 'General Ward')})
-                    </span>
-                  `).join('') || '<span style="font-size:12px;color:#94a3b8;font-style:italic;">No beds currently in Ready status. Check Bed Board for turnover.</span>'}
-                </div>
-              </div>
-
-              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-                <button type="button" class="primary" data-action="nav" data-value="Bed Board" style="font-size:13.5px;padding:9px 20px;font-weight:700;background:#2563eb;color:#FFFFFF;border:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
-                  🛏️ Allocate Bed & Admit Now →
-                </button>
-                <button type="button" class="light" data-action="journey-step" data-step="1" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;">
-                  🗺️ Patient Journey Dashboard
-                </button>
+              <div style="text-align:right;">
+                <span class="badge" style="background:#ccfbf1;color:#0f766e;font-weight:700;padding:4px 10px;font-size:12px;">Care Setting: OP</span>
+                <div style="font-size:11px;color:#64748b;margin-top:4px;">Reg: ${esc(p.created ? p.created.slice(0,10) : C.today())}</div>
               </div>
             </div>
-          ` : (['Home Visit', 'Home', 'Home Care', 'Home Rehab'].includes(pData.care_setting || p.care_setting) ? `
-            <!-- HOME CARE DISPATCH CARD -->
-            <div class="card" style="padding:22px;border-left:4px solid #f59e0b;">
-              <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
-                <div>
-                  <h3 style="margin:0 0 4px;font-size:16px;color:#0f172a;">Schedule Domiciliary Home Visit</h3>
-                  <p style="margin:0;font-size:13px;color:#64748b;">Patient registered for Home-Based Care. Assign field therapist and schedule travel window.</p>
-                </div>
-                <span class="badge" style="background:#fef3c7;color:#92400e;font-weight:700;">Stage 3 (Home)</span>
-              </div>
 
-              <!-- Address & Caregiver Info -->
-              <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:12px 14px;margin-bottom:16px;font-size:13px;color:#78350f;">
-                <div>📍 <b>Address on file:</b> ${esc(pData.address || 'Address pending verification')}</div>
-                <div style="margin-top:4px;">📞 <b>Caregiver Contact:</b> ${esc(pData.caregiver_phone || pData.emergency_phone || p.phone)}</div>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin-bottom:18px;display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:12px;">
+              <div>
+                <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Patient Identifier</span>
+                <div style="font-size:14px;font-weight:700;color:#0f172a;margin-top:2px;font-family:monospace;">${esc(patientCode)}</div>
               </div>
-
-              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-                <button type="button" class="primary" data-action="nav" data-value="Home Visits" style="font-size:13.5px;padding:9px 20px;font-weight:700;background:#d97706;color:#FFFFFF;border:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
-                  🚗 Dispatch Field Therapist →
-                </button>
-                <button type="button" class="light" data-action="journey-step" data-step="1" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;">
-                  🗺️ Patient Journey Dashboard
-                </button>
+              <div>
+                <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Assigned Clinician</span>
+                <div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(preferredTherapistName)}</div>
+              </div>
+              <div>
+                <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Next Mandatory Step</span>
+                <div style="font-size:13.5px;font-weight:700;color:#0d9488;margin-top:2px;">Doctor Consultation</div>
               </div>
             </div>
-          ` : `
-            <!-- OUTPATIENT CONSULTATION & REGISTRATION FEE CARD -->
-            <div class="card" style="padding:22px;border-left:4px solid #168F88;">
-              <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
-                <div>
-                  <h3 style="margin:0 0 4px;font-size:16px;">Outpatient Consultation & Intake Fee</h3>
-                  <p style="margin:0;font-size:13px;color:#64748b;">${hasBookedAssessment ? 'Initial assessment booked.' : 'Confirm evaluation slot and collect ₹500 intake registration fee.'}</p>
-                </div>
-                <span class="badge" style="background:#ccfbf1;color:#0f766e;font-weight:600;">Stage 3 (OPD)</span>
-              </div>
 
-              ${hasBookedAssessment ? `
-              <div style="background:#ecfdf5;padding:14px;border-radius:8px;border:1px solid #a7f3d0;margin-bottom:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;">
-                <div><span style="font-size:11px;color:#047857;text-transform:uppercase;font-weight:600;">Date &amp; time</span><div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(asmtWhen)}</div></div>
-                <div><span style="font-size:11px;color:#047857;text-transform:uppercase;font-weight:600;">Physiotherapist</span><div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(asmtTherapistName || '—')}</div></div>
-                <div><span style="font-size:11px;color:#047857;text-transform:uppercase;font-weight:600;">Room</span><div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(asmtAppt.room || '—')}</div></div>
-              </div>` : `
-              <div style="background:#f8fafc;padding:14px;border-radius:8px;border:1px solid #e2e8f0;margin-bottom:16px;display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
-                <div>
-                  <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Preferred Date</span>
-                  <div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(pData.preferred_date || 'Not specified')}</div>
-                </div>
-                <div>
-                  <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Preferred Slot</span>
-                  <div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(pData.preferred_time || 'Not specified')}</div>
-                </div>
-                <div>
-                  <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Preferred Clinician</span>
-                  <div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(preferredTherapistName)}</div>
-                </div>
-              </div>
-
-              <div style="font-size:12.5px;font-weight:600;color:#334155;margin-bottom:8px;">Suggested slots:</div>
-              <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
-                ${evalSlots.map(sl => `
-                  <button type="button" class="cond-chip ${sl.id === activeSlotId ? 'active' : ''}" data-action="success-select-slot" data-slot="${sl.id}" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;cursor:pointer;border-radius:20px;${sl.id === activeSlotId ? 'background:#168F88;color:#FFFFFF;border:1.5px solid #168F88;font-weight:700;box-shadow:0 2px 6px rgba(22,143,136,0.25);' : 'background:#FFFFFF;color:#334155;border:1px solid #cbd5e1;font-weight:500;'}">
-                    ${esc(sl.label)}
-                  </button>
-                `).join('')}
-              </div>`}
-
-              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-                <button type="button" class="primary" data-action="success-start-assessment" data-patient="${esc(p.id)}" style="font-size:13.5px;padding:9px 20px;font-weight:700;background:#168F88;color:#FFFFFF;border:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(22,143,136,0.3);">
-                  ▶ Conduct Initial Assessment Now →
-                </button>
-                ${hasBookedAssessment ? `
-                  <button type="button" class="btn-outline-primary" data-action="success-open-scheduling" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;font-weight:600;border:1.5px solid #10b981;color:#047857;background:#ecfdf5;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
-                    ✓ Booked (${esc(asmtWhen)}) • View Calendar
-                  </button>
-                ` : `
-                  <button type="button" class="btn-outline-primary" data-action="success-confirm-assessment" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;font-weight:600;border:1.5px solid #168F88;color:#168F88;background:#fff;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
-                    📅 Book Slot (${esc(activeSlot.timeDisplay)})
-                  </button>
-                `}
-                <button type="button" class="light" data-action="open-create-invoice" data-patient="${esc(p.id)}" data-amount="500" style="font-size:13px;padding:8px 14px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;">
-                  💳 Collect Registration Fee
-                </button>
-                <button type="button" class="light" data-action="quick-admit-inpatient" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 14px;border:1.5px solid #2563eb;color:#2563eb;background:#eff6ff;border-radius:8px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:6px;" title="Admit this patient to Inpatient ward and allocate a bed">
-                  🛏️ Admit to Inpatient (IPD) →
+            <!-- MANDATORY SPECIFICATION ACTION BUTTONS -->
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <button type="button" class="primary" data-action="book-consultation" data-patient="${esc(p.id)}" style="font-size:13px;padding:9px 18px;font-weight:700;background:#0d9488;color:#FFFFFF;border:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(13,148,136,0.3);">
+                📅 Book Initial Consultation
+              </button>
+              <button type="button" class="btn-outline-primary" data-action="open-assign-doctor-modal" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1.5px solid #0d9488;color:#0d9488;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
+                👨‍⚕️ Assign Doctor
+              </button>
+              <button type="button" class="btn-outline-primary" data-action="send-to-doctor-queue" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1.5px solid #3b82f6;color:#2563eb;background:#eff6ff;border-radius:8px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
+                📋 Send to Doctor Queue
+              </button>
+              <button type="button" class="light" data-action="open-patient-profile" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;">
+                👤 View Patient Profile
+              </button>
+              <button type="button" class="light" data-action="open-reg-form-modal" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;">
+                🖨️ Print Registration Slip
+              </button>
+            </div>
+          </div>
                 </button>
               </div>
             </div>
@@ -24515,7 +24445,7 @@ function openBookDialog(explicitPatientId, bd) {
       <input type="hidden" name="duration" value="${bd.duration || 45}">
 
       <!-- SCROLLABLE BODY AREA -->
-      <div class="modal-body-scroll" style="flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding-right:6px;overscroll-behavior:contain;">
+      <div class="modal-body-scroll" style="flex:1 1 auto;min-height:0;max-height:calc(90vh - 150px);overflow-y:auto;overflow-x:hidden;padding-right:6px;overscroll-behavior:contain;">
         <!-- 2x2 Clean Inputs Grid (Matching Image 2) -->
         <div class="book-card-grid">
           <!-- Field 1: Patient * -->
@@ -24863,6 +24793,66 @@ document.addEventListener('change', e => {
       const curDate = document.getElementById('book-appt-date')?.value;
       const curTime = document.getElementById('book-appt-time')?.value;
       updateBookingAvailability(curDate, curTime);
+    }
+  }
+});
+
+// Explicit Submit listener for Book Appointment dialog
+document.addEventListener('submit', async e => {
+  const form = e.target.closest('form[data-form="book"]');
+  if (!form) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+
+  const errDiv = form.querySelector('#error');
+  if (errDiv) { errDiv.style.display = 'none'; errDiv.textContent = ''; }
+
+  const submitBtn = form.querySelector('button[type="submit"]');
+  const origBtnText = submitBtn ? submitBtn.innerHTML : '';
+  if (submitBtn) { submitBtn.disabled = true; submitBtn.innerHTML = 'Booking...'; }
+
+  try {
+    const fd = new FormData(form);
+    const data = Object.fromEntries(fd.entries());
+
+    if (!data.patient) throw new Error('Please select a patient.');
+    if (!data.therapist) throw new Error('Please select a clinician.');
+    if (!data.date) throw new Error('Please select appointment date.');
+    if (!data.time) throw new Error('Please select time slot.');
+    if (!data.room) throw new Error('Please select room.');
+
+    data.duration = parseInt(data.duration, 10) || 45;
+
+    // Check consultation vs therapy
+    const purp = (data.purpose || '').toLowerCase();
+    if (!data.purpose || purp.includes('consult') || data.plan === 'auto' || !data.plan) {
+      data.appointment_type = 'consultation';
+      data.purpose = data.purpose || 'Doctor consultation';
+      delete data.plan; // Nullable plan on backend for doctor consultations
+    } else {
+      data.appointment_type = 'therapy';
+    }
+
+    await transact('book', data);
+    toast('Appointment booked successfully!', 'success');
+
+    const dlg = document.getElementById('dialog');
+    if (dlg) {
+      try { if (dlg.open) dlg.close(); } catch (_) { dlg.removeAttribute('open'); }
+    }
+    await refresh();
+    render();
+  } catch (err) {
+    const msg = err?.detail || err?.message || 'Failed to book appointment.';
+    if (errDiv) {
+      errDiv.textContent = msg;
+      errDiv.style.display = 'block';
+    } else {
+      toast(msg, 'error');
+    }
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = origBtnText;
     }
   }
 });
