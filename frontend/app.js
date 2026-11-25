@@ -17455,7 +17455,11 @@ document.addEventListener('submit', async e => {
   if (e.target.id !== 'form') return;
   e.preventDefault();
   const form = e.target, button = form.querySelector('button[type=submit]');
-  button.disabled = true;
+  if (button) {
+    button.disabled = true;
+    button.dataset.origHtml = button.innerHTML;
+    button.innerHTML = '<span>Saving...</span>';
+  }
 
   const data = Object.fromEntries(new FormData(form));
   Object.assign(data, JSON.parse($('#dialog').dataset.extra || '{}'));
@@ -17636,22 +17640,33 @@ document.addEventListener('submit', async e => {
     formAction = 'pay';
   }
   if (form.dataset.form === 'book') {
-    const existingSameDay = (s?.appointments || []).find(a => 
-      a.patient === data.patient && 
-      a.date === data.date && 
-      !['Cancelled', 'No-show', 'No Show'].includes(a.status)
-    );
-    if (existingSameDay) {
+    if (!data.time) {
       const el = $('#error');
-      if (el) el.textContent = `Patient already has a session scheduled on ${data.date} (${fmtTime12(existingSameDay.time)}). Only one session per day is permitted.`;
+      if (el) { el.textContent = 'Please select a valid appointment time slot.'; el.style.display = 'block'; }
+      toast('Please select an appointment time slot.', 'error');
       button.disabled = false;
       return;
     }
 
-    // Precise pre-validation for clinician and multi-bed room conflicts
     const startMins = parseInt(data.time.slice(0, 2), 10) * 60 + parseInt(data.time.slice(3), 10);
     const duration = parseInt(data.duration, 10) || 45;
-    
+
+    // Check patient session overlap at the exact same time window
+    const patientConflict = (s?.appointments || []).find(a => {
+      if (a.patient !== data.patient || a.date !== data.date || ['Cancelled', 'No-show', 'No Show'].includes(a.status)) return false;
+      const otherMins = parseInt(a.time.slice(0, 2), 10) * 60 + parseInt(a.time.slice(3), 10);
+      const aDur = parseInt(a.duration, 10) || 45;
+      return startMins < otherMins + aDur && otherMins < startMins + duration;
+    });
+    if (patientConflict) {
+      const el = $('#error');
+      const msg = `Patient already has a session booked at ${fmtTime12(patientConflict.time)} on ${data.date}. Please select another time.`;
+      if (el) { el.textContent = msg; el.style.display = 'block'; }
+      toast(msg, 'error');
+      button.disabled = false;
+      return;
+    }
+
     // Check clinician conflict
     if (data.therapist) {
       const thConflict = (s?.appointments || []).find(a => {
@@ -17665,7 +17680,9 @@ document.addEventListener('submit', async e => {
         const thObj = (s?.staff || []).find(u => u.id === data.therapist);
         const thName = thObj ? thObj.name : 'Selected clinician';
         const el = $('#error');
-        if (el) el.textContent = `${thName} already has a scheduled session at ${fmtTime12(thConflict.time)} on ${data.date}. Please choose another clinician or time slot.`;
+        const msg = `${thName} is already scheduled with another patient at ${fmtTime12(thConflict.time)} on ${data.date}. A clinician can only treat one patient at a time. Please choose another clinician or time slot.`;
+        if (el) { el.textContent = msg; el.style.display = 'block'; }
+        toast(msg, 'error');
         button.disabled = false;
         return;
       }
@@ -17683,7 +17700,9 @@ document.addEventListener('submit', async e => {
       });
       if (overlappingRoomAppts.length >= roomCap) {
         const el = $('#error');
-        if (el) el.textContent = `All ${roomCap} bed vacancies in '${data.room}' are occupied at ${fmtTime12(data.time)} on ${data.date}. Please choose another room or time slot.`;
+        const msg = `All ${roomCap} bed vacancies in '${data.room}' are occupied at ${fmtTime12(data.time)} on ${data.date}. Please choose another room or time slot.`;
+        if (el) { el.textContent = msg; el.style.display = 'block'; }
+        toast(msg, 'error');
         button.disabled = false;
         return;
       }
@@ -17757,9 +17776,16 @@ document.addEventListener('submit', async e => {
     else toast('Saved to database');
   } catch (err) {
     const el = $('#error');
-    if (el) el.textContent = err.message;
+    if (el) {
+      el.textContent = err.message || 'Operation failed.';
+      el.style.display = 'block';
+    }
+    toast(err.message || 'Operation failed.', 'error');
   } finally {
-    button.disabled = false;
+    if (button) {
+      button.disabled = false;
+      if (button.dataset.origHtml) button.innerHTML = button.dataset.origHtml;
+    }
   }
 });
 
@@ -24463,22 +24489,23 @@ function openBookDialog(explicitPatientId, bd) {
             ${renderRoomChips(roomStatus, roomDefault)}
           </div>
         </div>
-
-        <p id="error" role="alert" style="margin:12px 0 0;font-size:13px;color:#ef4444;font-weight:500;"></p>
       </div>
 
-      <!-- Footer Buttons (Fixed & Always Fully Visible) -->
-      <div class="book-foot-row" style="flex-shrink:0;display:flex;justify-content:flex-end;align-items:center;gap:16px;margin-top:14px;padding-top:12px;border-top:1px solid #e2e8f0;background:#ffffff;">
-        <button type="button" class="btn-book-clear" data-action="dismiss">Clear</button>
-        <button type="submit" class="btn-book-submit">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <rect x="3" y="4" width="18" height="18" rx="2"/>
-            <line x1="16" y1="2" x2="16" y2="6"/>
-            <line x1="8" y1="2" x2="8" y2="6"/>
-            <line x1="3" y1="10" x2="21" y2="10"/>
-          </svg>
-          Book Appointment
-        </button>
+      <!-- Footer Action & Error Area (Fixed & Always Fully Visible) -->
+      <div style="flex-shrink:0;margin-top:12px;padding-top:10px;border-top:1px solid #e2e8f0;background:#ffffff;">
+        <div id="error" role="alert" style="display:none;margin-bottom:10px;padding:8px 12px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;font-size:12.5px;color:#b91c1c;font-weight:600;line-height:1.4;"></div>
+        <div class="book-foot-row" style="display:flex;justify-content:flex-end;align-items:center;gap:16px;margin:0;padding:0;border:none;">
+          <button type="button" class="btn-book-clear" data-action="dismiss">Clear</button>
+          <button type="submit" class="btn-book-submit">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <rect x="3" y="4" width="18" height="18" rx="2"/>
+              <line x1="16" y1="2" x2="16" y2="6"/>
+              <line x1="8" y1="2" x2="8" y2="6"/>
+              <line x1="3" y1="10" x2="21" y2="10"/>
+            </svg>
+            Book Appointment
+          </button>
+        </div>
       </div>
     </form>
   `;

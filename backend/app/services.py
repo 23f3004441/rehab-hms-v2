@@ -2037,7 +2037,7 @@ def apply(db, action: str, x, actor: User):
         x.plan = plan.id
         data['plan'] = plan.id
         therapist = db.get(User, x.therapist)
-        require(therapist and therapist.active and therapist.role in {'therapist', 'clinical_lead'}, 'Select an active clinician.')
+        require(therapist and therapist.active and (therapist.role in {'therapist', 'clinical_lead', 'doctor'} or 'therap' in str(therapist.role).lower() or 'doctor' in str(therapist.role).lower() or 'physio' in str(therapist.role).lower()), 'Select an active clinician.')
         hrms_emp = db.scalar(select(HrmsEmployee).where(HrmsEmployee.user_id == therapist.id))
         if hrms_emp:
             hrms_sh = db.scalar(select(HrmsShift).where(HrmsShift.employee_id == hrms_emp.id, HrmsShift.date == data['date']))
@@ -2059,19 +2059,12 @@ def apply(db, action: str, x, actor: User):
             t_val = dt_time(parts[0], parts[1])
         start = t_val.hour * 60 + t_val.minute
         require(t_val.second == 0 and start + x.duration <= 1440, 'Invalid session time.')
-        existing_patient_appt = db.scalar(select(Appointment).where(
-            Appointment.patient == pid,
-            Appointment.date == data['date'],
-            Appointment.status.not_in(['Cancelled', 'No-show'])
-        ))
-        if existing_patient_appt:
-            require(False, f"Patient already has an active session scheduled on {data['date']} at {existing_patient_appt.time}. Please choose another date or reschedule the session.", 409)
 
         for a in db.scalars(select(Appointment).where(Appointment.date == data['date'], Appointment.status.not_in(['Cancelled', 'No-show']))):
             other = int(a.time[:2]) * 60 + int(a.time[3:])
             if start < other + a.duration and other < start + x.duration:
                 if a.patient == pid:
-                    require(False, f"Patient already has an active session scheduled at {a.time}.", 409)
+                    require(False, f"Patient already has an active session scheduled at {a.time}. Please choose another time.", 409)
                 if a.therapist == x.therapist:
                     th_title = therapist.name if therapist else "Selected clinician"
                     require(False, f"{th_title} already has an active session scheduled at {a.time}. A clinician can only treat one patient at a time. Please choose another time or clinician.", 409)
