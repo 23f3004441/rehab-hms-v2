@@ -11676,9 +11676,19 @@ function viewCarePlans() {
 // ----------------------------------------------------------------------------
 // 5. NEW CARE PLAN FORM (View: New Care Plan)
 // ----------------------------------------------------------------------------
+let carePlanActiveTab = 'summary'; // 'summary' | 'pathway' | 'prescription' | 'goals'
+let carePlanPathway = 'IP'; // 'IP' | 'Home'
+let carePlanPrescriptions = [
+  { discipline: 'Physiotherapy', frequency: '3x / week', duration: '45 mins', total_sessions: 12, clinician: 'Dr. Clinical Lead' }
+];
+
 function viewNewCarePlan() {
   const allPatients = s?.patients || [];
-  let p = patient(planDraft?.patientId || selected) || (allPatients && allPatients[0]) || null;
+  
+  // Resolve patient from planDraft, selected, or the first patient who has an assessment, or first patient
+  const patientWithAst = allPatients.find(pt => (s?.assessments || []).some(a => String(a.patient) === String(pt.id)));
+  let p = patient(planDraft?.patientId || selected) || patientWithAst || (allPatients && allPatients[0]) || null;
+  
   if (!p) {
     return `
       <div class="breadcrumb-nav">Clinical Care <span>/</span> <b>New Care Plan</b></div>
@@ -11690,8 +11700,10 @@ function viewNewCarePlan() {
     `;
   }
 
-  // Resolve active assessment (type-coerced string matching to prevent number/string mismatch)
-  const signedAst = (s?.assessments || []).find(a => String(a.patient) === String(p.id) && (a.status === 'Signed' || (a.data && a.data.status === 'Signed')));
+  // Resolve active assessment
+  const signedAst = (s?.assessments || []).find(a => String(a.patient) === String(p.id) && (
+    a.status === 'Signed' || a.status === 'Approved' || (a.data && (a.data.status === 'Signed' || a.data.status === 'Approved'))
+  ));
   const lastAst = (s?.assessments || []).filter(a => String(a.patient) === String(p.id)).pop();
   const activeAst = signedAst || lastAst;
 
@@ -11718,284 +11730,242 @@ function viewNewCarePlan() {
 
   const pData = p.data || {};
   const astData = activeAst.data || {};
+  const initials = (p.name || 'PT').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
+  const currentCareSetting = p.current_care_setting || pData.current_care_setting || p.care_setting || pData.care_setting || 'OP';
+  
   const diagnosis = activeAst.diagnosis || astData.diagnosis || astData.provisional_diagnosis || pData.concern || 'Clinical Rehabilitation Protocol';
-  const careSetting = activeAst.care_setting || astData.recommended_care_setting || pData.care_setting || 'OPD';
+  const clinicalFindings = astData.clinical_findings || activeAst.rom || activeAst.baseline || 'Baseline mobility and functional limitations recorded.';
+  const precautions = astData.precautions || activeAst.precautions || 'Standard precautions. Monitor vitals and tolerance.';
 
-  // Smart anatomical goals derived from patient diagnosis
+  // Default goals
   const diagLower = diagnosis.toLowerCase();
   let defaultShortGoals = 'Reduce resting pain VAS to ≤3/10; control acute inflammation; restore initial 30% pain-free range of motion.';
   let defaultLongGoals = 'Independent painless functional mobility, full restoration of joint range, and return to normal daily activities / work without recurrence.';
-  let defaultTargets = 'Pain VAS ≤ 2/10; Muscle power Grade 4+/5; Normal functional movement pattern.';
+  let defaultReviewDate = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
 
   if (diagLower.includes('stroke') || diagLower.includes('neuro') || diagLower.includes('hemiparesis')) {
     defaultShortGoals = 'Facilitate active motor recovery, prevent joint contractures, achieve safe sit-to-stand transitions.';
     defaultLongGoals = 'Independent community ambulation with minimal assistive device; restore functional arm reach and grasp.';
-    defaultTargets = 'Berg Balance Score ≥ 45/56; 10-meter walk test ≤ 15 seconds; independent bed mobility.';
-  } else if (diagLower.includes('shoulder') || diagLower.includes('cuff') || diagLower.includes('capsulitis') || diagLower.includes('frozen')) {
-    defaultShortGoals = 'Alleviate night pain; increase pain-free shoulder abduction to 90° and flexion to 100° within 2 weeks.';
-    defaultLongGoals = 'Full functional shoulder overhead elevation (160°+) and painless behind-back reach; normal scapulohumeral rhythm.';
-    defaultTargets = 'Shoulder abduction 150°+; Rotator cuff strength Grade 4/5; SPADI score reduction by >50%.';
-  } else if (diagLower.includes('knee') || diagLower.includes('acl') || diagLower.includes('osteoarthritis') || diagLower.includes('meniscus')) {
+  } else if (diagLower.includes('knee') || diagLower.includes('acl') || diagLower.includes('osteoarthritis')) {
     defaultShortGoals = 'Eliminate joint effusion; achieve full knee extension (0°) and 90° flexion; reduce weight-bearing pain.';
     defaultLongGoals = 'Painless stair climbing, independent unassisted walking >1km, quadriceps strength symmetry >85%.';
-    defaultTargets = 'Knee ROM 0°-125°; Quadriceps MMT Grade 5; KOOS score improvement by >30 points.';
-  } else if (diagLower.includes('back') || diagLower.includes('lumbar') || diagLower.includes('spine') || diagLower.includes('sciatica')) {
-    defaultShortGoals = 'Centralize and reduce radiating pain; restore 40° pain-free lumbar flexion; independent sitting for 30 mins.';
-    defaultLongGoals = 'Full spinal mobility, core stability endurance >60s, return to pain-free desk work and driving.';
-    defaultTargets = 'Negative Straight Leg Raise; Lumbar Flexion 55°+; Oswestry Disability Index ≤ 12%.';
   }
-
-  // Standard Therapy Modalities
-  const THERAPIES = [
-    'Manual Therapy & Joint Mobilization',
-    'Therapeutic Ultrasound',
-    'Interferential Therapy (IFT / TENS)',
-    'Traction (Cervical / Lumbar)',
-    'Core Stabilization & Postural Re-ed',
-    'Active Range of Motion & Stretching',
-    'Gait Training & Dynamic Balance',
-    'Cryotherapy & Heat Therapy'
-  ];
 
   if (!planDraft || planDraft.patientId !== p.id) {
     planDraft = {
       patientId: p.id,
-      assessmentId: (signedAst || activeAst)?.id || null,
+      assessmentId: activeAst.id,
       diagnosis: diagnosis,
-      care_setting: careSetting,
-      short_term_goals: defaultShortGoals,
-      long_term_goals: defaultLongGoals,
-      measurable_targets: defaultTargets,
-      therapies: ['Manual Therapy & Joint Mobilization', 'Core Stabilization & Postural Re-ed', 'Interferential Therapy (IFT / TENS)'],
-      sessions_per_week: 3,
-      total_sessions: 12,
-      duration_minutes: 45,
-      start_date: C.today(),
-      target_date: new Date(Date.now() + 28 * 86400000).toISOString().slice(0, 10),
-      rate_per_session: 750,
-      discount_pct: 0,
-      insurance_cover_pct: 0,
-      doctor_approved: true,
-      patient_consent: true,
-      version: 1
+      clinical_findings: clinicalFindings,
+      precautions: precautions,
+      treatment_pathway: carePlanPathway,
+      goals: defaultShortGoals + '; ' + defaultLongGoals,
+      review_date: defaultReviewDate,
+      prescriptions: carePlanPrescriptions
     };
   }
 
-  // Cost calculations
-  const grossTotal = (planDraft.total_sessions || 12) * (planDraft.rate_per_session || 750);
-  const planDiscPct = (planDraft.discount_pct !== undefined && planDraft.discount_pct !== null && !isNaN(Number(planDraft.discount_pct))) ? Number(planDraft.discount_pct) : 0;
-  const planInsPct = (planDraft.insurance_cover_pct !== undefined && planDraft.insurance_cover_pct !== null && !isNaN(Number(planDraft.insurance_cover_pct))) ? Number(planDraft.insurance_cover_pct) : 0;
-  const discountAmt = planDiscPct > 0 ? Math.round(grossTotal * (planDiscPct / 100)) : 0;
-  const subtotalAfterDiscount = grossTotal - discountAmt;
-  const insuranceAmt = planInsPct > 0 ? Math.round(subtotalAfterDiscount * (planInsPct / 100)) : 0;
-  const netPayable = Math.max(0, subtotalAfterDiscount - insuranceAmt);
+  const isAssessmentApproved = (activeAst.status === 'Signed' || activeAst.status === 'Approved' || astData.status === 'Signed' || astData.status === 'Approved');
 
   return `
-    <div class="breadcrumb-nav">
-      Clinical Care <span>/</span> Care Planning <span>/</span> <b>Formulate Care Plan</b>
-    </div>
-
-    <!-- Patient & Signed Assessment Banner -->
-    <div class="card" style="padding:16px 20px;margin-bottom:18px;border-left:4px solid var(--teal);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
-      <div>
-        <div style="display:flex;align-items:center;gap:10px;">
-          <h2 style="margin:0;font-size:18px;color:#0f172a;">${esc(p.name)}</h2>
-          <span style="font-family:monospace;font-weight:700;color:#168F88;background:#f0fdfa;padding:2px 8px;border-radius:4px;border:1px solid #ccfbf1;">
-            ${pData.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase())}
-          </span>
-          <span class="badge badge-green">✓ ${signedAst ? 'Signed' : 'Baseline'} Assessment AS-${((signedAst || activeAst)?.id || 'REC').slice(0, 4).toUpperCase()}</span>
-        </div>
-        <div style="font-size:13px;color:#334155;margin-top:6px;">
-          <b>Diagnosis:</b> ${esc(diagnosis)} • <b>Setting:</b> <span class="badge badge-blue">${careSetting}</span> • <b>Physician:</b> ${esc((signedAst || activeAst)?.signed_by || 'Dr. Clinical Lead')}
-        </div>
+    <div style="padding:4px 0 32px;max-width:1160px;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+      <!-- Top Title Bar -->
+      <div style="font-size:12px;color:#758395;margin-bottom:6px;">
+        Clinical Care <span style="color:#CBD5E2;">/</span> Care Planning <span style="color:#CBD5E2;">/</span> <span style="color:#758395;">New Care Plan</span>
       </div>
-      <div>
-        <span class="badge badge-amber" style="font-size:12px;padding:6px 12px;">Version 1.0 (Initial Protocol)</span>
-      </div>
-    </div>
+      <h1 style="margin:0 0 20px;font-size:20px;font-weight:700;color:#111B2E;">
+        Create Rehabilitation Care Plan
+      </h1>
 
-    <!-- SECTION 1: GOALS & TARGETS -->
-    <div class="card" style="padding:22px;margin-bottom:18px;">
-      <h3 style="margin:0 0 16px;font-size:15px;color:#0f172a;display:flex;align-items:center;gap:8px;">
-        <span>🎯</span> 1. Rehab Goals & Measurable Functional Targets
-      </h3>
-      <div class="form-grid" style="grid-template-columns:1fr 1fr;gap:16px;">
-        <div>
-          <label style="font-size:13px;font-weight:600;display:block;margin-bottom:4px;">Short-Term Goals (1-2 Weeks) *</label>
-          <textarea id="plan-short-goals" rows="3" style="width:100%;padding:10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">${esc(planDraft.short_term_goals)}</textarea>
-        </div>
-        <div>
-          <label style="font-size:13px;font-weight:600;display:block;margin-bottom:4px;">Long-Term Functional Goals (Discharge Target) *</label>
-          <textarea id="plan-long-goals" rows="3" style="width:100%;padding:10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">${esc(planDraft.long_term_goals)}</textarea>
-        </div>
-        <div style="grid-column:1 / -1;">
-          <label style="font-size:13px;font-weight:600;display:block;margin-bottom:4px;">Measurable Functional Targets</label>
-          <input type="text" id="plan-targets" value="${esc(planDraft.measurable_targets)}" style="width:100%;padding:8px 12px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
-        </div>
-      </div>
-    </div>
-
-    <!-- SECTION 2: TREATMENT PROGRAM & MODALITIES -->
-    <div class="card" style="padding:22px;margin-bottom:18px;">
-      <h3 style="margin:0 0 16px;font-size:15px;color:#0f172a;display:flex;align-items:center;gap:8px;">
-        <span>⚡</span> 2. Treatment Modalities & Frequency Program
-      </h3>
-
-      <div style="margin-bottom:20px;">
-        <label style="font-size:13px;font-weight:600;display:block;margin-bottom:8px;">Therapy Modalities to Deliver (Multi-select)</label>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          ${THERAPIES.map(th => {
-            const active = (planDraft.therapies || []).includes(th);
-            return `
-              <button type="button" class="filter-chip ${active ? 'active' : ''}" data-action="plan-therapy-toggle" data-therapy="${th}" style="font-size:12.5px;">
-                ${active ? '✓ ' : ''}${th}
-              </button>
-            `;
-          }).join('')}
-        </div>
-      </div>
-
-      <div class="form-grid" style="grid-template-columns:repeat(5,1fr);gap:14px;background:#f8fafc;padding:16px;border-radius:8px;border:1px solid #e2e8f0;">
-        <div>
-          <label style="font-size:12px;font-weight:600;color:#64748b;display:block;margin-bottom:3px;">Care Setting</label>
-          <select id="plan-setting" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;">
-            <option value="" ${!planDraft.care_setting ? 'selected' : ''}>-- Select Care Setting --</option>
-            <option value="OPD" ${planDraft.care_setting === 'OPD' ? 'selected' : ''}>OPD (Outpatient)</option>
-            <option value="IPD" ${planDraft.care_setting === 'IPD' ? 'selected' : ''}>IPD (Inpatient)</option>
-            <option value="Home" ${planDraft.care_setting === 'Home' ? 'selected' : ''}>Home Visit Care</option>
-          </select>
-        </div>
-        <div>
-          <label style="font-size:12px;font-weight:600;color:#64748b;display:block;margin-bottom:3px;">Sessions / Week</label>
-          <input type="number" id="plan-sessions-per-week" min="1" max="7" value="${planDraft.sessions_per_week}" data-action="plan-calc-estimate" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
-        </div>
-        <div>
-          <label style="font-size:12px;font-weight:600;color:#64748b;display:block;margin-bottom:3px;">Total Sessions</label>
-          <input type="number" id="plan-total-sessions" min="1" max="60" value="${planDraft.total_sessions}" data-action="plan-calc-estimate" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
-        </div>
-        <div>
-          <label style="font-size:12px;font-weight:600;color:#64748b;display:block;margin-bottom:3px;">Duration (Mins)</label>
-          <input type="number" id="plan-duration" value="${planDraft.duration_minutes}" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
-        </div>
-        <div>
-          <label style="font-size:12px;font-weight:600;color:#64748b;display:block;margin-bottom:3px;">Start Date</label>
-          <input type="date" id="plan-start-date" value="${planDraft.start_date}" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
-        </div>
-      </div>
-    </div>
-
-    <!-- SECTION 3: COST ESTIMATE TABLE (PROGRESSIVE DISCLOSURE) -->
-    <details class="more-details" style="margin-bottom:18px;">
-      <summary style="font-size:15px;color:#0f172a;">
-        <span>💳 3. Package Cost Estimate & Patient Financing (Optional)</span>
-        <span class="more-details__hint">Net Payable: ₹${netPayable.toLocaleString('en-IN')} (${planDraft.total_sessions} sessions)</span>
-      </summary>
-      <div class="more-details__body">
-        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;margin:12px 0 16px;">
-          <table class="table-modern" style="width:100%;margin:0;">
-            <thead>
-              <tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0;">
-                <th style="padding:10px 16px;text-align:left;font-size:12px;">Service Item</th>
-                <th style="padding:10px 16px;text-align:center;font-size:12px;">Quantity</th>
-                <th style="padding:10px 16px;text-align:right;font-size:12px;">Unit Rate (₹)</th>
-                <th style="padding:10px 16px;text-align:right;font-size:12px;">Subtotal (₹)</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr style="border-bottom:1px solid #f1f5f9;">
-                <td style="padding:12px 16px;font-weight:600;">
-                  Comprehensive Physiotherapy Session (${esc(planDraft.care_setting || pt?.care_setting || 'OPD')})
-                </td>
-                <td style="padding:12px 16px;text-align:center;">
-                  <span id="plan-qty-display">${planDraft.total_sessions}</span> sessions
-                </td>
-                <td style="padding:12px 16px;text-align:right;">
-                  <input type="number" id="plan-rate" value="${planDraft.rate_per_session}" data-action="plan-calc-estimate" style="width:90px;padding:4px 8px;font-size:13px;border:1px solid #cbd5e1;border-radius:4px;text-align:right;">
-                </td>
-                <td style="padding:12px 16px;text-align:right;font-weight:700;">
-                  ₹<span id="plan-gross-display">${grossTotal.toLocaleString('en-IN')}</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <!-- Pricing Summary Bar -->
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1.5fr;gap:16px;background:#f8fafc;padding:16px;border-radius:8px;border:1px solid #e2e8f0;align-items:center;">
-          <div>
-            <label style="font-size:12px;font-weight:600;color:#64748b;display:block;margin-bottom:3px;">Package Discount %</label>
-            <input type="number" id="plan-discount-pct" min="0" max="100" value="${planDiscPct > 0 ? planDiscPct : ''}" placeholder="0" data-action="plan-calc-estimate" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
-          </div>
-          <div>
-            <label style="font-size:12px;font-weight:600;color:#64748b;display:block;margin-bottom:3px;">Insurance Cover %</label>
-            <input type="number" id="plan-insurance-pct" min="0" max="100" value="${planInsPct > 0 ? planInsPct : ''}" placeholder="0" data-action="plan-calc-estimate" style="width:100%;padding:6px 10px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;">
-          </div>
-          <div style="text-align:right;">
-            <div style="font-size:11.5px;color:#64748b;">Discount Savings</div>
-            <div style="font-size:14px;font-weight:700;color:${discountAmt > 0 ? '#059669' : '#64748b'};"><span id="plan-discount-prefix">${discountAmt > 0 ? '- ' : ''}</span>₹<span id="plan-discount-amt">${discountAmt.toLocaleString('en-IN')}</span></div>
-          </div>
-          <div style="text-align:right;border-left:1px solid #cbd5e1;padding-left:16px;">
-            <div style="font-size:12px;font-weight:600;color:#64748b;">Net Patient Payable</div>
-            <div style="font-size:22px;font-weight:800;color:var(--teal);">₹<span id="plan-net-payable">${netPayable.toLocaleString('en-IN')}</span></div>
-          </div>
-        </div>
-      </div>
-    </details>
-
-    <!-- SECTION 4: SESSION TIMELINE PREVIEW (PROGRESSIVE DISCLOSURE) -->
-    <details class="more-details" style="margin-bottom:18px;">
-      <summary style="font-size:15px;color:#0f172a;">
-        <span>📅 4. Session Timeline & Scheduling Cadence Preview (Optional)</span>
-        <span class="more-details__hint">4-week cadence · 3x sessions/week</span>
-      </summary>
-      <div class="more-details__body">
-        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:12px;">
-          ${[1, 2, 3, 4].map(wk => `
-            <div style="background:#f8fafc;padding:12px;border-radius:6px;border:1px solid #e2e8f0;">
-              <div style="font-size:12px;font-weight:700;color:#168F88;margin-bottom:6px;">Week ${wk} Cadence</div>
-              <div style="font-size:11.5px;color:#334155;margin-bottom:4px;">• 3x Sessions (Mon / Wed / Fri)</div>
-              <div style="font-size:11px;color:#64748b;">Duration: 45 min per session</div>
-              <div style="margin-top:6px;font-size:11px;color:#059669;font-weight:600;">✓ Auto-books APT-000${wk * 3 - 2} to 000${wk * 3}</div>
+      <!-- Outer Container Card -->
+      <div style="background:#FFFFFF;border:1px solid #E2E8E7;border-radius:12px;padding:24px 28px;box-shadow:0 1px 3px rgba(17,27,46,0.03);">
+        
+        <!-- Persistent Patient Header Card -->
+        <div style="background:#FFFFFF;border:1.5px solid #E2E8E7;border-radius:10px;padding:16px 20px;display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
+          <div style="display:flex;align-items:center;gap:14px;">
+            <div style="width:44px;height:44px;border-radius:50%;background:#E2F3F0;color:#168F88;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;flex-shrink:0;">
+              ${esc(initials)}
             </div>
-          `).join('')}
+            <div>
+              <div style="font-size:16px;font-weight:700;color:#111B2E;display:flex;align-items:center;gap:10px;">
+                <span>${esc(p.name)}</span>
+                <select data-action="plan-switch-patient" style="font-size:12px;font-weight:500;padding:2px 8px;border-radius:6px;border:1px solid #CBD5E1;background:#fff;color:#475569;cursor:pointer;">
+                  ${allPatients.map(pt => `<option value="${pt.id}" ${pt.id === p.id ? 'selected' : ''}>Switch: ${esc(pt.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div style="font-size:12.5px;color:#758395;margin-top:2px;">
+                Current Care Setting: <span style="font-weight:600;color:#111B2E;">${esc(currentCareSetting)}</span>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            ${isAssessmentApproved ? `
+              <div style="background:#EAF6F0;color:#168F88;padding:8px 16px;border-radius:8px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px;border:1px solid #C4E7DC;">
+                Assessment Approved ✓
+              </div>
+            ` : `
+              <button type="button" class="btn-outline-primary" data-action="open-ast-form" data-patient="${esc(p.id)}" data-ast="${esc(activeAst.id)}" style="padding:6px 14px;border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;">
+                Review & Approve Assessment
+              </button>
+            `}
+          </div>
         </div>
-      </div>
-    </details>
 
-    <!-- SECTION 5: APPROVAL & CONSENT -->
-    <div class="card" style="padding:22px;margin-bottom:24px;background:#f0fdf4;border:1px solid #bbf7d0;">
-      <h3 style="margin:0 0 12px;font-size:15px;color:#166534;display:flex;align-items:center;gap:8px;">
-        <span>✍️</span> 5. Doctor Approval & Patient Informed Consent
-      </h3>
-      <div style="display:flex;gap:24px;align-items:center;">
-        <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#166534;">
-          <input type="checkbox" id="plan-doc-approved" checked>
-          Doctor / Clinical Lead Approval Confirmed
-        </label>
-        <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#166534;">
-          <input type="checkbox" id="plan-consent" checked>
-          Patient Consent for Package Treatment Obtained
-        </label>
-      </div>
-    </div>
+        <!-- Section Navigation Tabs -->
+        <div style="display:flex;gap:36px;border-bottom:1.5px solid #E2E8E7;margin-bottom:24px;padding-bottom:2px;">
+          <button type="button" data-action="plan-tab" data-tab="summary" style="background:none;border:none;padding:8px 0 10px;font-size:13.5px;font-weight:700;color:${carePlanActiveTab === 'summary' ? '#168F88' : '#758395'};border-bottom:2.5px solid ${carePlanActiveTab === 'summary' ? '#168F88' : 'transparent'};cursor:pointer;">
+            Clinical Summary
+          </button>
+          <button type="button" data-action="plan-tab" data-tab="pathway" style="background:none;border:none;padding:8px 0 10px;font-size:13.5px;font-weight:700;color:${carePlanActiveTab === 'pathway' ? '#168F88' : '#758395'};border-bottom:2.5px solid ${carePlanActiveTab === 'pathway' ? '#168F88' : 'transparent'};cursor:pointer;">
+            Treatment Pathway
+          </button>
+          <button type="button" data-action="plan-tab" data-tab="prescription" style="background:none;border:none;padding:8px 0 10px;font-size:13.5px;font-weight:700;color:${carePlanActiveTab === 'prescription' ? '#168F88' : '#758395'};border-bottom:2.5px solid ${carePlanActiveTab === 'prescription' ? '#168F88' : 'transparent'};cursor:pointer;">
+            Treatment Prescription
+          </button>
+          <button type="button" data-action="plan-tab" data-tab="goals" style="background:none;border:none;padding:8px 0 10px;font-size:13.5px;font-weight:700;color:${carePlanActiveTab === 'goals' ? '#168F88' : '#758395'};border-bottom:2.5px solid ${carePlanActiveTab === 'goals' ? '#168F88' : 'transparent'};cursor:pointer;">
+            Goals & Review
+          </button>
+        </div>
 
-    <!-- Sticky Bottom Action Bar -->
-    <div class="bottom-action-bar" style="position:sticky;bottom:0;background:#fff;padding:14px 24px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;z-index:30;box-shadow:0 -4px 15px rgba(0,0,0,0.05);margin:16px 0 0;border-radius:0 0 var(--radius-card) var(--radius-card);">
-      <div>
-        <button type="button" class="light" data-action="nav" data-value="Care Plans" style="font-size:13px;">
-          ← Cancel
-        </button>
-      </div>
-      <div style="display:flex;gap:12px;align-items:center;">
-        <button type="button" class="light" data-action="plan-save-draft" style="font-size:13px;font-weight:600;">
-          💾 Save Draft Plan
-        </button>
-        <button type="button" class="light" data-action="plan-send-estimate" style="font-size:13px;font-weight:600;color:#168F88;border-color:#99f6e4;">
-          📤 Send Estimate (PDF / WhatsApp)
-        </button>
-        <button type="button" class="primary" data-action="plan-approve-book" style="font-size:13px;font-weight:600;background:#059669;border-color:#059669;">
-          🚀 Approve & Book Sessions Series →
-        </button>
+        <!-- SECTION 1: Clinical Assessment Summary -->
+        <div style="border:1.5px solid #E2E8E7;border-radius:10px;padding:20px;margin-bottom:20px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <div style="font-size:14px;font-weight:700;color:#111B2E;">Clinical Assessment Summary</div>
+            <button type="button" class="light" data-action="open-ast-form" data-patient="${esc(p.id)}" data-ast="${esc(activeAst.id)}" style="font-size:12px;padding:4px 10px;border-radius:6px;border:1px solid #CBD5E1;background:#fff;cursor:pointer;color:#168F88;font-weight:600;">
+              View Full Assessment →
+            </button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;">
+            <div>
+              <label style="font-size:12px;font-weight:600;color:#758395;display:block;margin-bottom:6px;">Diagnosis</label>
+              <input type="text" id="cp-diagnosis" value="${esc(diagnosis)}" style="width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#F8FAFC;font-size:13px;color:#111B2E;font-weight:600;">
+            </div>
+            <div>
+              <label style="font-size:12px;font-weight:600;color:#758395;display:block;margin-bottom:6px;">Clinical Findings</label>
+              <input type="text" id="cp-findings" value="${esc(clinicalFindings)}" style="width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#F8FAFC;font-size:13px;color:#111B2E;">
+            </div>
+            <div>
+              <label style="font-size:12px;font-weight:600;color:#758395;display:block;margin-bottom:6px;">Precautions</label>
+              <input type="text" id="cp-precautions" value="${esc(precautions)}" style="width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#F8FAFC;font-size:13px;color:#111B2E;">
+            </div>
+          </div>
+        </div>
+
+        <!-- SECTION 2: Recommended Treatment Pathway -->
+        <div style="margin-bottom:20px;">
+          <div style="font-size:14px;font-weight:700;color:#111B2E;margin-bottom:12px;">Recommended Treatment Pathway</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;">
+            <!-- Inpatient Card -->
+            <label style="display:block;border:1.5px solid ${carePlanPathway === 'IP' ? '#168F88' : '#E2E8E7'};background:${carePlanPathway === 'IP' ? '#F4FBF9' : '#FFFFFF'};border-radius:10px;padding:16px 20px;cursor:pointer;transition:all 0.15s ease;">
+              <div style="display:flex;align-items:flex-start;gap:12px;">
+                <input type="radio" name="cp-pathway" value="IP" ${carePlanPathway === 'IP' ? 'checked' : ''} data-action="plan-set-pathway" style="margin-top:3px;accent-color:#168F88;width:16px;height:16px;">
+                <div>
+                  <div style="font-size:14px;font-weight:700;color:#111B2E;">Inpatient Rehabilitation</div>
+                  <div style="font-size:12.5px;color:#758395;margin-top:4px;">Admission, bed allocation and facility care</div>
+                </div>
+              </div>
+            </label>
+
+            <!-- Home Visit Card -->
+            <label style="display:block;border:1.5px solid ${carePlanPathway === 'Home' ? '#168F88' : '#E2E8E7'};background:${carePlanPathway === 'Home' ? '#F4FBF9' : '#FFFFFF'};border-radius:10px;padding:16px 20px;cursor:pointer;transition:all 0.15s ease;">
+              <div style="display:flex;align-items:flex-start;gap:12px;">
+                <input type="radio" name="cp-pathway" value="Home" ${carePlanPathway === 'Home' ? 'checked' : ''} data-action="plan-set-pathway" style="margin-top:3px;accent-color:#168F88;width:16px;height:16px;">
+                <div>
+                  <div style="font-size:14px;font-weight:700;color:#111B2E;">Home Visit Rehabilitation</div>
+                  <div style="font-size:12.5px;color:#758395;margin-top:4px;">Therapy at the patient's residence</div>
+                </div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- SECTION 3: Treatment Prescription Table -->
+        <div style="border:1.5px solid #E2E8E7;border-radius:10px;padding:20px;margin-bottom:20px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <div style="font-size:14px;font-weight:700;color:#111B2E;">Treatment Prescription</div>
+            <button type="button" class="btn-outline-primary" data-action="cp-add-prescription-row" style="background:#E2F3F0;color:#168F88;border:none;padding:7px 14px;border-radius:8px;font-size:12.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;">
+              + Add Treatment
+            </button>
+          </div>
+
+          <div style="overflow-x:auto;">
+            <table style="width:100%;border-collapse:collapse;font-size:13px;">
+              <thead>
+                <tr style="text-align:left;color:#758395;font-size:12px;border-bottom:1px solid #E2E8E7;">
+                  <th style="padding:8px 6px;font-weight:600;width:24%;">Therapy Discipline</th>
+                  <th style="padding:8px 6px;font-weight:600;width:18%;">Frequency</th>
+                  <th style="padding:8px 6px;font-weight:600;width:18%;">Duration</th>
+                  <th style="padding:8px 6px;font-weight:600;width:16%;">Total Sessions</th>
+                  <th style="padding:8px 6px;font-weight:600;width:20%;">Clinician</th>
+                  <th style="padding:8px 6px;font-weight:600;width:4%;text-align:center;"></th>
+                </tr>
+              </thead>
+              <tbody id="cp-prescriptions-body">
+                ${(carePlanPrescriptions || []).map((rx, idx) => `
+                  <tr style="border-bottom:1px solid #F1F4F8;">
+                    <td style="padding:10px 6px;">
+                      <select class="cp-rx-discipline" data-idx="${idx}" style="width:100%;height:38px;padding:0 10px;border-radius:6px;border:1px solid #E2E8E7;background:#fff;font-size:13px;">
+                        <option value="Physiotherapy" ${rx.discipline === 'Physiotherapy' ? 'selected' : ''}>Physiotherapy</option>
+                        <option value="Occupational Therapy" ${rx.discipline === 'Occupational Therapy' ? 'selected' : ''}>Occupational Therapy</option>
+                        <option value="Speech Therapy" ${rx.discipline === 'Speech Therapy' ? 'selected' : ''}>Speech Therapy</option>
+                        <option value="Hydrotherapy" ${rx.discipline === 'Hydrotherapy' ? 'selected' : ''}>Hydrotherapy</option>
+                        <option value="Manual Therapy" ${rx.discipline === 'Manual Therapy' ? 'selected' : ''}>Manual Therapy</option>
+                        <option value="Electrotherapy" ${rx.discipline === 'Electrotherapy' ? 'selected' : ''}>Electrotherapy</option>
+                      </select>
+                    </td>
+                    <td style="padding:10px 6px;">
+                      <input type="text" class="cp-rx-frequency" data-idx="${idx}" value="${esc(rx.frequency || '3x / week')}" placeholder="3x / week" style="width:100%;height:38px;padding:0 10px;border-radius:6px;border:1px solid #E2E8E7;background:#fff;font-size:13px;">
+                    </td>
+                    <td style="padding:10px 6px;">
+                      <input type="text" class="cp-rx-duration" data-idx="${idx}" value="${esc(rx.duration || '45 mins')}" placeholder="45 mins" style="width:100%;height:38px;padding:0 10px;border-radius:6px;border:1px solid #E2E8E7;background:#fff;font-size:13px;">
+                    </td>
+                    <td style="padding:10px 6px;">
+                      <input type="number" class="cp-rx-sessions" data-idx="${idx}" min="1" max="100" value="${rx.total_sessions || 12}" placeholder="12" style="width:100%;height:38px;padding:0 10px;border-radius:6px;border:1px solid #E2E8E7;background:#fff;font-size:13px;">
+                    </td>
+                    <td style="padding:10px 6px;">
+                      <input type="text" class="cp-rx-clinician" data-idx="${idx}" value="${esc(rx.clinician || 'Dr. Clinical Lead')}" placeholder="Dr. Clinical Lead" style="width:100%;height:38px;padding:0 10px;border-radius:6px;border:1px solid #E2E8E7;background:#fff;font-size:13px;">
+                    </td>
+                    <td style="padding:10px 6px;text-align:center;">
+                      ${carePlanPrescriptions.length > 1 ? `
+                        <button type="button" data-action="cp-remove-prescription-row" data-idx="${idx}" style="background:none;border:none;color:#E11D48;cursor:pointer;font-size:16px;line-height:1;">✕</button>
+                      ` : ''}
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- SECTION 4: Rehabilitation Goals & Review Date -->
+        <div style="border:1.5px solid #E2E8E7;border-radius:10px;padding:20px;margin-bottom:24px;">
+          <div style="font-size:14px;font-weight:700;color:#111B2E;margin-bottom:14px;">Rehabilitation Goals & Review Date</div>
+          <div style="display:grid;grid-template-columns:2.5fr 1fr;gap:18px;">
+            <div>
+              <label style="font-size:12px;font-weight:600;color:#758395;display:block;margin-bottom:6px;">Functional Rehabilitation Goals</label>
+              <input type="text" id="cp-goals" value="${esc(planDraft.goals || defaultShortGoals)}" placeholder="Specific functional goals (e.g. Pain VAS ≤2/10, unassisted walking)" style="width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#FFFFFF;font-size:13px;color:#111B2E;">
+            </div>
+            <div>
+              <label style="font-size:12px;font-weight:600;color:#758395;display:block;margin-bottom:6px;">Clinical Review Date</label>
+              <input type="date" id="cp-review-date" value="${esc(planDraft.review_date || defaultReviewDate)}" style="width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#FFFFFF;font-size:13px;color:#111B2E;">
+            </div>
+          </div>
+        </div>
+
+        <!-- Footer Actions -->
+        <div style="display:flex;justify-content:flex-end;align-items:center;gap:12px;padding-top:10px;border-top:1px solid #F1F4F8;">
+          <button type="button" class="light" data-action="nav" data-value="Care Plans" style="background:#FFFFFF;border:1px solid #CBD5E1;color:#111B2E;padding:9px 22px;border-radius:8px;font-size:13.5px;font-weight:600;cursor:pointer;">
+            Cancel
+          </button>
+          <button type="button" class="light" data-action="cp-save-draft" style="background:#FFFFFF;border:1px solid #CBD5E1;color:#111B2E;padding:9px 22px;border-radius:8px;font-size:13.5px;font-weight:600;cursor:pointer;">
+            Save Draft
+          </button>
+          <button type="button" class="primary" data-action="cp-approve-care-plan" style="background:#168F88;border:none;color:#FFFFFF;padding:10px 24px;border-radius:8px;font-size:13.5px;font-weight:700;box-shadow:0 1px 3px rgba(22,143,136,0.3);cursor:pointer;">
+            Approve Care Plan
+          </button>
+        </div>
+
       </div>
     </div>
   `;
@@ -12410,17 +12380,19 @@ function viewClinicalAssessment() {
 
         <div style="margin:18px -24px 0;">${renderAssessmentConsentBlock(astDraft?.patientId || astSelectedPatient || selected, isSigned)}</div>
 
-        <!-- Card Footer matching screenshot -->
+        <!-- Card Footer matching Section B actions -->
         <div style="display:flex;justify-content:space-between;align-items:center;padding-top:20px;border-top:1px solid #F0F4F2;flex-wrap:wrap;gap:14px;">
           <div style="display:flex;align-items:center;gap:8px;color:#758395;font-size:13px;">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
-            <span>${isSigned ? 'Signed • Finalized' : 'Draft • Not signed'}</span>
+            <span>${isSigned ? 'Signed • Finalized' : 'Draft • In Progress'}</span>
           </div>
 
-          <div style="display:flex;align-items:center;gap:12px;">
-            <button type="button" class="light" data-action="ast-cancel" style="background:#FFFFFF;border:1px solid #E2E8E7;color:#111B2E;padding:9px 20px;border-radius:8px;font-weight:600;font-size:13.5px;cursor:pointer;">Cancel</button>
-            <button type="button" class="btn-outline-primary" data-action="ast-save-draft" style="background:#FFFFFF;border:1.5px solid #168F88;color:#168F88;padding:9px 20px;border-radius:8px;font-weight:600;font-size:13.5px;cursor:pointer;">Save draft</button>
-            <button type="button" class="primary" data-action="ast-save-assessment" style="background:#168F88;border:none;color:#FFFFFF;padding:10px 24px;border-radius:8px;font-weight:600;font-size:13.5px;box-shadow:0 1px 3px rgba(22,143,136,0.25);cursor:pointer;">Save assessment</button>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <button type="button" class="light" data-action="ast-cancel" style="background:#FFFFFF;border:1px solid #E2E8E7;color:#111B2E;padding:9px 18px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;">Cancel</button>
+            <button type="button" class="btn-outline-primary" data-action="ast-save-draft" style="background:#FFFFFF;border:1.5px solid #168F88;color:#168F88;padding:9px 18px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;">Save Draft</button>
+            <button type="button" class="light" data-action="ast-submit-review" style="background:#EFF6FF;border:1.5px solid #3B82F6;color:#2563EB;padding:9px 18px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;">Submit for Review</button>
+            <button type="button" class="primary" data-action="ast-approve-assessment" style="background:#059669;border:none;color:#FFFFFF;padding:9px 20px;border-radius:8px;font-weight:600;font-size:13px;box-shadow:0 1px 3px rgba(5,150,105,0.25);cursor:pointer;">Approve Assessment</button>
+            <button type="button" class="primary" data-action="ast-approve-create-plan" style="background:#168F88;border:none;color:#FFFFFF;padding:10px 22px;border-radius:8px;font-weight:700;font-size:13.5px;box-shadow:0 2px 6px rgba(22,143,136,0.3);cursor:pointer;">Approve & Create Care Plan →</button>
           </div>
         </div>
       </div>
@@ -13315,12 +13287,17 @@ document.addEventListener('click', async e => {
       render();
       window.scrollTo(0, 0);
     }
-    else if (a === 'ast-save-draft' || a === 'ast-save-assessment') {
+    else if (a === 'ast-save-draft' || a === 'ast-save-assessment' || a === 'ast-submit-review' || a === 'ast-approve-assessment' || a === 'ast-approve-create-plan') {
       b.disabled = true;
       try {
         const pId = astDraft?.patientId || astSelectedPatient || selected || (s?.patients && s.patients[0]?.id);
         const ptObj = (s?.patients || []).find(p => p.id === pId) || {};
-        const isFinal = a === 'ast-save-assessment';
+        
+        let targetStatus = 'Draft';
+        if (a === 'ast-submit-review') targetStatus = 'Pending review';
+        else if (a === 'ast-save-assessment' || a === 'ast-approve-assessment' || a === 'ast-approve-create-plan') targetStatus = 'Signed';
+
+        const isFinal = (targetStatus === 'Signed');
         
         const diagnosis = $('#ast-diagnosis')?.value?.trim() || astDraft?.diagnosis || ptObj.data?.concern || 'Clinical rehabilitation assessment';
         const astType = $('#ast-type')?.value || astDraft?.assessment_type || 'Initial assessment';
@@ -13353,7 +13330,7 @@ document.addEventListener('click', async e => {
           diagnosis: diagnosis,
           assessment_type: astType,
           date: astDate,
-          status: isFinal ? 'Signed' : 'Draft',
+          status: targetStatus,
           fee: 0,
           data: {
             diagnosis,
@@ -13368,7 +13345,7 @@ document.addEventListener('click', async e => {
             rom_notes: romNotes,
             mmt_notes: mmtNotes,
             past_history: pastHistoryOpt,
-            status: isFinal ? 'Signed' : 'Draft'
+            status: targetStatus
           }
         }, requestKey());
 
@@ -13376,16 +13353,42 @@ document.addEventListener('click', async e => {
           patientId: pId,
           patientName: ptObj.name || 'Patient',
           patientCode: ptObj.data?.patient_id || ('PT-' + (pId || '').slice(0, 5).toUpperCase()),
-          status: isFinal ? 'Signed' : 'Draft',
+          status: targetStatus,
           isFinal: isFinal
         };
 
-        // Reset details of previous patient so the form is clean like a fresh page
-        astDraft = null;
-        astSelectedPatient = null;
-        selected = null;
-        await refresh();
-        toast(isFinal ? `✓ Clinical assessment saved and signed for ${ptObj.name || 'patient'}!` : `Draft assessment saved for ${ptObj.name || 'patient'}.`, 'success');
+        if (a === 'ast-approve-create-plan') {
+          // Immediately navigate to New Care Plan for the exact same patient
+          selected = pId;
+          planDraft = {
+            patientId: pId,
+            diagnosis: diagnosis,
+            clinical_findings: clinicalFindings,
+            precautions: precautions,
+            treatment_pathway: carePlanPathway || 'IP',
+            goals: 'Reduce resting pain VAS to ≤3/10; restore pain-free functional mobility and independence.',
+            review_date: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
+            prescriptions: [
+              { discipline: 'Physiotherapy', frequency: '3x / week', duration: '45 mins', total_sessions: 12, clinician: user?.name || 'Dr. Clinical Lead' }
+            ]
+          };
+          page = 'New Care Plan';
+          await refresh();
+          toast(`✓ Assessment approved! Formulating Care Plan for ${ptObj.name || 'patient'}...`, 'success');
+        } else {
+          // Reset details of previous patient so the form is clean like a fresh page
+          astDraft = null;
+          astSelectedPatient = null;
+          selected = null;
+          await refresh();
+          if (targetStatus === 'Pending review') {
+            toast(`Assessment submitted for review for ${ptObj.name || 'patient'}.`, 'success');
+          } else if (isFinal) {
+            toast(`✓ Clinical assessment approved and finalized for ${ptObj.name || 'patient'}!`, 'success');
+          } else {
+            toast(`Draft assessment saved for ${ptObj.name || 'patient'}.`, 'success');
+          }
+        }
       } catch (err) {
         console.error('Save assessment error:', err);
         toast('Failed to save assessment: ' + err.message, 'error');
@@ -13607,6 +13610,145 @@ document.addEventListener('click', async e => {
     else if (a === 'set-careplan-filter') {
       carePlanFilter = v;
       render();
+    }
+    else if (a === 'plan-switch-patient') {
+      const pid = b.value;
+      selected = pid;
+      planDraft = { patientId: pid };
+      render();
+    }
+    else if (a === 'plan-tab') {
+      carePlanActiveTab = b.dataset.tab || 'summary';
+      render();
+    }
+    else if (a === 'plan-set-pathway') {
+      carePlanPathway = b.value;
+      if (planDraft) planDraft.treatment_pathway = carePlanPathway;
+      render();
+    }
+    else if (a === 'cp-add-prescription-row') {
+      carePlanPrescriptions.push({
+        discipline: 'Physiotherapy',
+        frequency: '3x / week',
+        duration: '45 mins',
+        total_sessions: 10,
+        clinician: 'Dr. Clinical Lead'
+      });
+      render();
+    }
+    else if (a === 'cp-remove-prescription-row') {
+      const idx = parseInt(b.dataset.idx, 10);
+      if (!isNaN(idx) && carePlanPrescriptions.length > 1) {
+        carePlanPrescriptions.splice(idx, 1);
+        render();
+      }
+    }
+    else if (a === 'cp-save-draft' || a === 'cp-approve-care-plan') {
+      b.disabled = true;
+      try {
+        const pId = planDraft?.patientId || selected;
+        const pt = patient(pId) || (s?.patients || []).find(x => x.id === pId) || {};
+        const isApprove = (a === 'cp-approve-care-plan');
+        
+        // Sync prescription values from DOM inputs if available
+        const rowDisciplines = Array.from(document.querySelectorAll('.cp-rx-discipline')).map(el => el.value);
+        const rowFrequencies = Array.from(document.querySelectorAll('.cp-rx-frequency')).map(el => el.value);
+        const rowDurations = Array.from(document.querySelectorAll('.cp-rx-duration')).map(el => el.value);
+        const rowSessions = Array.from(document.querySelectorAll('.cp-rx-sessions')).map(el => parseInt(el.value, 10) || 10);
+        const rowClinicians = Array.from(document.querySelectorAll('.cp-rx-clinician')).map(el => el.value);
+
+        if (rowDisciplines.length > 0) {
+          carePlanPrescriptions = rowDisciplines.map((d, i) => ({
+            discipline: d,
+            frequency: rowFrequencies[i] || '3x / week',
+            duration: rowDurations[i] || '45 mins',
+            total_sessions: rowSessions[i] || 10,
+            clinician: rowClinicians[i] || 'Dr. Clinical Lead'
+          }));
+        }
+
+        const totalSessions = carePlanPrescriptions.reduce((sum, rx) => sum + (rx.total_sessions || 10), 0);
+        const pathway = carePlanPathway || 'IP';
+        const goals = $('#cp-goals')?.value || planDraft?.goals || 'Restore functional mobility and independence.';
+        const reviewDate = $('#cp-review-date')?.value || planDraft?.review_date || C.today();
+        const diag = $('#cp-diagnosis')?.value || planDraft?.diagnosis || 'Clinical Rehabilitation Protocol';
+
+        await transact('plan', {
+          patient: pId,
+          diagnosis: diag,
+          care_pathway: pathway,
+          care_setting: pathway === 'IP' ? 'Inpatient' : 'Home',
+          goals: goals,
+          review_date: reviewDate,
+          total_sessions: totalSessions,
+          sessions_per_week: 3,
+          duration: 45,
+          fee: 800,
+          status: isApprove ? 'Active' : 'Draft',
+          approve_and_book: isApprove,
+          approved: isApprove,
+          prescriptions: carePlanPrescriptions,
+          data: {
+            diagnosis: diag,
+            care_pathway: pathway,
+            goals: goals,
+            review_date: reviewDate,
+            prescriptions: carePlanPrescriptions,
+            total_sessions: totalSessions,
+            status: isApprove ? 'Active' : 'Draft'
+          }
+        }, requestKey());
+
+        await refresh();
+
+        if (isApprove) {
+          if (pathway === 'IP') {
+            modal('Care Plan Approved ✓', `
+              <div style="text-align:center;padding:14px 10px;">
+                <div style="width:52px;height:52px;border-radius:50%;background:#E2F3F0;color:#168F88;font-size:26px;font-weight:700;display:flex;align-items:center;justify-content:center;margin:0 auto 14px;">✓</div>
+                <h3 style="margin:0 0 8px;font-size:18px;color:#111B2E;">Care Plan Approved for ${esc(pt.name || 'Patient')}</h3>
+                <p style="color:#64748B;font-size:13.5px;max-width:440px;margin:0 auto 20px;">
+                  Inpatient pathway confirmed. The patient is classified as <b>Awaiting IP Admission</b> with <b>${totalSessions} prescribed sessions</b>.
+                </p>
+                <div style="display:flex;gap:12px;justify-content:center;">
+                  <button type="button" class="primary" data-action="nav" data-value="Admissions & Beds" style="background:#168F88;color:#fff;border:none;padding:10px 20px;border-radius:8px;font-size:13.5px;font-weight:700;cursor:pointer;">
+                    Proceed to Admission & Bed Allocation →
+                  </button>
+                  <button type="button" class="light" data-action="nav" data-value="Care Plans" style="background:#fff;border:1px solid #CBD5E1;padding:10px 18px;border-radius:8px;font-size:13.5px;font-weight:600;cursor:pointer;">
+                    View Care Plans
+                  </button>
+                </div>
+              </div>
+            `, '', {}, '', '');
+          } else {
+            modal('Home Care Plan Approved ✓', `
+              <div style="text-align:center;padding:14px 10px;">
+                <div style="width:52px;height:52px;border-radius:50%;background:#E2F3F0;color:#168F88;font-size:26px;font-weight:700;display:flex;align-items:center;justify-content:center;margin:0 auto 14px;">✓</div>
+                <h3 style="margin:0 0 8px;font-size:18px;color:#111B2E;">Home Visit Care Plan Approved for ${esc(pt.name || 'Patient')}</h3>
+                <p style="color:#64748B;font-size:13.5px;max-width:440px;margin:0 auto 20px;">
+                  Home Visit pathway confirmed. The patient is set up for home therapy visits with <b>${totalSessions} prescribed sessions</b>.
+                </p>
+                <div style="display:flex;gap:12px;justify-content:center;">
+                  <button type="button" class="primary" data-action="nav" data-value="Scheduling" style="background:#168F88;color:#fff;border:none;padding:10px 20px;border-radius:8px;font-size:13.5px;font-weight:700;cursor:pointer;">
+                    Allocate & Schedule Home Sessions →
+                  </button>
+                  <button type="button" class="light" data-action="nav" data-value="Care Plans" style="background:#fff;border:1px solid #CBD5E1;padding:10px 18px;border-radius:8px;font-size:13.5px;font-weight:600;cursor:pointer;">
+                    View Care Plans
+                  </button>
+                </div>
+              </div>
+            `, '', {}, '', '');
+          }
+        } else {
+          toast('Care plan saved as draft.', 'success');
+          page = 'Care Plans';
+        }
+      } catch (err) {
+        toast('Care plan operation failed: ' + err.message, 'error');
+      } finally {
+        b.disabled = false;
+        render();
+      }
     }
     else if (a === 'open-new-care-plan') {
       planDraft = null;
