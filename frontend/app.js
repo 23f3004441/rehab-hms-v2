@@ -5808,10 +5808,6 @@ function viewRegistrationSuccess(p, title = 'Patient Journey') {
               </button>
             </div>
           </div>
-                </button>
-              </div>
-            </div>
-          `)}
 
           <!-- Keys Carried to Profile -->
           <div class="card" style="padding:20px;">
