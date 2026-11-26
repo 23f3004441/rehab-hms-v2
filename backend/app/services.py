@@ -2258,9 +2258,18 @@ def apply(db, action: str, x, actor: User):
         per_week = int(data.get('sessions_per_week') or (plan.data or {}).get('sessions_per_week') or 3)
         interval = max(1, 7 // per_week) if per_week in (1, 2, 3) else 2
 
+        ep = get_or_create_active_episode(db, pid, actor_id=actor.id)
+        ep_id = ep.id if ep else None
+
         cur_d = start_d
         scheduled_count = 0
         custom_slots = data.get('slots')
+        if isinstance(custom_slots, str):
+            try:
+                import json
+                custom_slots = json.loads(custom_slots)
+            except Exception:
+                custom_slots = None
 
         if isinstance(custom_slots, list) and len(custom_slots) > 0:
             for sl in custom_slots:
@@ -2273,6 +2282,7 @@ def apply(db, action: str, x, actor: User):
                     db.add(Appointment(
                         patient=pid,
                         plan=plan.id,
+                        episode_id=ep_id,
                         therapist=sl_th,
                         date=sl_date,
                         time=sl_time,

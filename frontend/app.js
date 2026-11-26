@@ -14109,6 +14109,121 @@ document.addEventListener('click', async e => {
         `, '', {}, 'Close', 'light');
       }
     }
+        else if (a === 'autofill-manual-slots') {
+      const remaining = parseInt(b.dataset.remaining || 12, 10);
+      const chks = Array.from(document.querySelectorAll('.manual-day-chk:checked')).map(el => parseInt(el.value, 10));
+      if (chks.length === 0) {
+        toast('Please check at least one day of the week.', 'error');
+        return;
+      }
+      const startVal = $('#manual-sched-start')?.value || C.today();
+      const timeVal = $('#manual-sched-time')?.value || '10:00';
+      const thVal = $('#manual-sched-th')?.value || '';
+      const rmVal = $('#manual-sched-rm')?.value || 'Therapy 1';
+      const therapists = (s?.staff || []).filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
+
+      const tbody = $('#manual-slots-tbody');
+      if (!tbody) return;
+
+      const newRows = [];
+      let curD = new Date(`${startVal}T00:00:00`);
+      let count = 0;
+      let guard = 0;
+      while (count < remaining && guard < 180) {
+        guard++;
+        const dayOfWeek = curD.getDay(); // 0=Sun, 1=Mon, ..., 6=Sat
+        if (chks.includes(dayOfWeek)) {
+          const dStr = curD.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+          newRows.push({
+            date: dStr,
+            time: timeVal,
+            therapist: thVal,
+            room: rmVal
+          });
+          count++;
+        }
+        curD.setDate(curD.getDate() + 1);
+      }
+
+      tbody.innerHTML = newRows.map((sl, idx) => `
+        <tr class="manual-slot-row" style="border-bottom:1px solid #F1F5F9;">
+          <td style="padding:5px 8px;text-align:center;font-weight:700;color:#64748B;" class="manual-slot-num">${idx + 1}</td>
+          <td style="padding:5px 8px;">
+            <input type="date" class="manual-slot-date" value="${sl.date}" required style="width:100%;padding:4px 6px;font-size:12px;border:1px solid #CBD5E1;border-radius:4px;">
+          </td>
+          <td style="padding:5px 8px;">
+            <input type="time" class="manual-slot-time" value="${sl.time}" required style="width:100%;padding:4px 6px;font-size:12px;border:1px solid #CBD5E1;border-radius:4px;">
+          </td>
+          <td style="padding:5px 8px;">
+            <select class="manual-slot-th" style="width:100%;padding:4px 6px;font-size:12px;border:1px solid #CBD5E1;border-radius:4px;">
+              ${therapists.map(t => `<option value="${t.id}" ${t.id === sl.therapist ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
+            </select>
+          </td>
+          <td style="padding:5px 8px;">
+            <input type="text" class="manual-slot-rm" value="${esc(sl.room)}" style="width:100%;padding:4px 6px;font-size:12px;border:1px solid #CBD5E1;border-radius:4px;">
+          </td>
+          <td style="padding:5px 8px;text-align:center;">
+            <button type="button" class="btn-remove-slot" data-action="remove-manual-slot" style="background:#FEE2E2;border:none;color:#DC2626;width:24px;height:24px;border-radius:4px;font-weight:700;cursor:pointer;" title="Remove this session slot">×</button>
+          </td>
+        </tr>
+      `).join('');
+
+      const badge = $('#manual-slots-badge');
+      if (badge) badge.textContent = `${newRows.length} Session(s) to Allocate`;
+      toast(`Populated ${newRows.length} session slots. You can edit any date or time below!`);
+    }
+    else if (a === 'add-manual-slot') {
+      const tbody = $('#manual-slots-tbody');
+      if (!tbody) return;
+      const curRows = tbody.querySelectorAll('.manual-slot-row').length;
+      const therapists = (s?.staff || []).filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
+      const thVal = $('#manual-sched-th')?.value || therapists[0]?.id || '';
+      const rmVal = $('#manual-sched-rm')?.value || 'Therapy 1';
+      const timeVal = $('#manual-sched-time')?.value || '10:00';
+
+      const tr = document.createElement('tr');
+      tr.className = 'manual-slot-row';
+      tr.style.borderBottom = '1px solid #F1F5F9';
+      tr.innerHTML = `
+        <td style="padding:5px 8px;text-align:center;font-weight:700;color:#64748B;" class="manual-slot-num">${curRows + 1}</td>
+        <td style="padding:5px 8px;">
+          <input type="date" class="manual-slot-date" value="${C.today()}" required style="width:100%;padding:4px 6px;font-size:12px;border:1px solid #CBD5E1;border-radius:4px;">
+        </td>
+        <td style="padding:5px 8px;">
+          <input type="time" class="manual-slot-time" value="${timeVal}" required style="width:100%;padding:4px 6px;font-size:12px;border:1px solid #CBD5E1;border-radius:4px;">
+        </td>
+        <td style="padding:5px 8px;">
+          <select class="manual-slot-th" style="width:100%;padding:4px 6px;font-size:12px;border:1px solid #CBD5E1;border-radius:4px;">
+            ${therapists.map(t => `<option value="${t.id}" ${t.id === thVal ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
+          </select>
+        </td>
+        <td style="padding:5px 8px;">
+          <input type="text" class="manual-slot-rm" value="${esc(rmVal)}" style="width:100%;padding:4px 6px;font-size:12px;border:1px solid #CBD5E1;border-radius:4px;">
+        </td>
+        <td style="padding:5px 8px;text-align:center;">
+          <button type="button" class="btn-remove-slot" data-action="remove-manual-slot" style="background:#FEE2E2;border:none;color:#DC2626;width:24px;height:24px;border-radius:4px;font-weight:700;cursor:pointer;" title="Remove this session slot">×</button>
+        </td>
+      `;
+      tbody.appendChild(tr);
+      const badge = $('#manual-slots-badge');
+      if (badge) badge.textContent = `${curRows + 1} Session(s) to Allocate`;
+    }
+    else if (a === 'remove-manual-slot') {
+      const tr = b.closest('.manual-slot-row');
+      if (tr) {
+        tr.remove();
+        const tbody = $('#manual-slots-tbody');
+        if (tbody) {
+          const rows = tbody.querySelectorAll('.manual-slot-row');
+          rows.forEach((r, idx) => {
+            const numEl = r.querySelector('.manual-slot-num');
+            if (numEl) numEl.textContent = String(idx + 1);
+          });
+          const badge = $('#manual-slots-badge');
+          if (badge) badge.textContent = `${rows.length} Session(s) to Allocate`;
+        }
+      }
+    }
     else if (a === 'open-batch-schedule-modal') {
       const plId = b.dataset.plan || v;
       const pl = (s?.plans || []).find(x => x.id === plId);
@@ -14121,29 +14236,154 @@ document.addEventListener('click', async e => {
       const remaining = Math.max(0, tot - done - existingBooked);
 
       const therapists = (s?.staff || []).filter(u => u.role === 'therapist' || u.role === 'clinical_lead');
-      const thOptions = therapists.map(t => [t.id, t.name + ' (' + (t.role === 'clinical_lead' ? 'Lead' : 'Physio') + ')']);
       const cSetting = pl.care_setting || plData.care_setting || 'OPD';
       const defRoom = cSetting === 'IPD' ? 'Bedside' : (cSetting === 'Home' ? 'Home visit' : 'Therapy 1');
+      const defDuration = plData.session_duration || 45;
+      const defTherapist = therapists[0]?.id || '';
+
+      // Generate initial draft slots for the remaining count based on Mon-Wed-Fri starting tomorrow
+      const draftSlots = [];
+      let curD = new Date(`${C.today()}T00:00:00`);
+      curD.setDate(curD.getDate() + 1);
+      const activeDays = [1, 3, 5]; // Mon=1, Wed=3, Fri=5
+      let count = 0;
+      let guard = 0;
+      while (count < remaining && guard < 120) {
+        guard++;
+        const dayOfWeek = curD.getDay();
+        if (activeDays.includes(dayOfWeek)) {
+          draftSlots.push({
+            date: curD.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
+            time: '10:00',
+            therapist: defTherapist,
+            room: defRoom
+          });
+          count++;
+        }
+        curD.setDate(curD.getDate() + 1);
+      }
 
       modal(`Manual Session Allocation: ${getPlanDisplayCode(pl)}`, `
-        <div style="font-size:13px;color:#475569;margin-bottom:14px;background:#F0FDFA;border:1px solid #CCFBF1;padding:12px;border-radius:8px;">
-          <b style="color:#0F766E;font-size:14px;">Manual Treatment Session Allocation</b>
-          <div style="margin-top:4px;">Patient: <b>${esc(pt.name || 'Patient')}</b> (${getPatientDisplayCode(pt)})</div>
-          <div>Care Protocol: <b>${esc(pl.diagnosis || 'Rehab Protocol')}</b> • Setting: <b>${esc(cSetting)}</b></div>
-          <div style="margin-top:4px;color:#0F766E;font-weight:600;">Plan Total: ${tot} sessions | Done: ${done} | Already Booked: ${existingBooked} | <b>To Schedule: ${remaining} session(s)</b></div>
+        <div style="font-size:13px;color:#475569;margin-bottom:14px;background:#F0FDFA;border:1px solid #CCFBF1;padding:12px 14px;border-radius:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <b style="color:#0F766E;font-size:14px;">Manual Treatment Session Allocation</b>
+            <span class="badge teal" id="manual-slots-badge">${remaining} Session(s) to Allocate</span>
+          </div>
+          <div style="margin-top:6px;font-size:12.5px;">
+            Patient: <b>${esc(pt.name || 'Patient')}</b> (${getPatientDisplayCode(pt)}) · Care Protocol: <b>${esc(pl.diagnosis || 'Rehab Protocol')}</b> · Setting: <b>${esc(cSetting)}</b>
+          </div>
+          <div style="margin-top:4px;color:#0F766E;font-size:12px;">
+            Total Prescribed: <b>${tot}</b> | Done: <b>${done}</b> | Already Scheduled: <b>${existingBooked}</b> | Remaining: <b>${remaining}</b>
+          </div>
         </div>
-        ${input('Start Date *', 'start_date', 'date', C.today())}
-        ${input('Preferred Time *', 'time', 'time', '10:00')}
-        ${select('Days per Week', 'sessions_per_week', [
-          ['3', '3 days/week (e.g. Mon, Wed, Fri)'],
-          ['2', '2 days/week (e.g. Tue, Thu)'],
-          ['5', '5 days/week (Daily Mon-Fri)'],
-          ['6', '6 days/week (Mon-Sat)']
-        ], String(plData.sessions_per_week || 3))}
-        ${select('Assigned Therapist', 'therapist', thOptions, thOptions[0]?.[0] || '')}
-        ${input('Room / Location', 'room', 'text', defRoom)}
-        ${input('Session Duration (mins)', 'duration', 'number', plData.session_duration || 45)}
+
+        <!-- SECTION 1: Decide Treatment Days & Defaults (Quick Helper) -->
+        <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:12px;margin-bottom:14px;">
+          <div style="font-weight:700;font-size:13px;color:#1E293B;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
+            <span>1. Decide Treatment Days &amp; Defaults</span>
+            <small style="color:#64748B;font-weight:normal;">Select days or adjust each slot individually below</small>
+          </div>
+          
+          <div style="margin-bottom:10px;">
+            <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:6px;">Decide Days of the Week:</label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;" id="manual-sched-days-wrap">
+              ${[
+                { name: 'Mon', val: 1, checked: true },
+                { name: 'Tue', val: 2, checked: false },
+                { name: 'Wed', val: 3, checked: true },
+                { name: 'Thu', val: 4, checked: false },
+                { name: 'Fri', val: 5, checked: true },
+                { name: 'Sat', val: 6, checked: false }
+              ].map(d => `
+                <label style="display:inline-flex;align-items:center;gap:5px;background:#fff;border:1px solid #CBD5E1;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;user-select:none;">
+                  <input type="checkbox" class="manual-day-chk" value="${d.val}" ${d.checked ? 'checked' : ''} style="cursor:pointer;accent-color:#168F88;">
+                  <span>${d.name}</span>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:8px;align-items:flex-end;">
+            <div>
+              <label style="font-size:11.5px;color:#64748B;font-weight:600;display:block;margin-bottom:2px;">Start Date</label>
+              <input type="date" id="manual-sched-start" name="start_date" value="${C.today()}" style="width:100%;padding:5px 8px;font-size:12px;border:1px solid #CBD5E1;border-radius:6px;">
+            </div>
+            <div>
+              <label style="font-size:11.5px;color:#64748B;font-weight:600;display:block;margin-bottom:2px;">Default Time</label>
+              <input type="time" id="manual-sched-time" name="time" value="10:00" style="width:100%;padding:5px 8px;font-size:12px;border:1px solid #CBD5E1;border-radius:6px;">
+            </div>
+            <div>
+              <label style="font-size:11.5px;color:#64748B;font-weight:600;display:block;margin-bottom:2px;">Default Clinician</label>
+              <select id="manual-sched-th" name="therapist" style="width:100%;padding:5px 8px;font-size:12px;border:1px solid #CBD5E1;border-radius:6px;">
+                ${therapists.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11.5px;color:#64748B;font-weight:600;display:block;margin-bottom:2px;">Default Room</label>
+              <input type="text" id="manual-sched-rm" name="room" value="${esc(defRoom)}" style="width:100%;padding:5px 8px;font-size:12px;border:1px solid #CBD5E1;border-radius:6px;">
+            </div>
+            <div>
+              <label style="font-size:11.5px;color:#64748B;font-weight:600;display:block;margin-bottom:2px;">Duration (mins)</label>
+              <input type="number" id="manual-sched-dur" name="duration" value="${defDuration}" style="width:100%;padding:5px 8px;font-size:12px;border:1px solid #CBD5E1;border-radius:6px;">
+            </div>
+            <div>
+              <button type="button" data-action="autofill-manual-slots" data-remaining="${remaining}" style="width:100%;background:#0D9488;color:#fff;border:none;padding:7px 10px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;">
+                🔄 Auto-Fill Dates
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- SECTION 2: Manual Session Slots Table -->
+        <div style="border:1px solid #E2E8F0;border-radius:8px;overflow:hidden;margin-bottom:12px;">
+          <div style="background:#F1F5F9;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:13px;color:#1E293B;">2. Decide / Edit Individual Session Dates &amp; Times</strong>
+            <button type="button" data-action="add-manual-slot" style="background:#fff;border:1px solid #0D9488;color:#0F766E;padding:4px 10px;border-radius:6px;font-size:11.5px;font-weight:700;cursor:pointer;">
+              + Add Session Slot
+            </button>
+          </div>
+          <div style="max-height:240px;overflow-y:auto;background:#fff;">
+            <table style="width:100%;border-collapse:collapse;font-size:12px;">
+              <thead style="background:#F8FAFC;position:sticky;top:0;z-index:2;border-bottom:1px solid #E2E8F0;">
+                <tr>
+                  <th style="padding:6px 8px;text-align:center;width:35px;color:#64748B;">#</th>
+                  <th style="padding:6px 8px;text-align:left;color:#64748B;">Date *</th>
+                  <th style="padding:6px 8px;text-align:left;width:100px;color:#64748B;">Time</th>
+                  <th style="padding:6px 8px;text-align:left;color:#64748B;">Clinician</th>
+                  <th style="padding:6px 8px;text-align:left;color:#64748B;">Room</th>
+                  <th style="padding:6px 8px;text-align:center;width:40px;color:#64748B;">Action</th>
+                </tr>
+              </thead>
+              <tbody id="manual-slots-tbody">
+                ${draftSlots.map((sl, idx) => `
+                  <tr class="manual-slot-row" style="border-bottom:1px solid #F1F5F9;">
+                    <td style="padding:5px 8px;text-align:center;font-weight:700;color:#64748B;" class="manual-slot-num">${idx + 1}</td>
+                    <td style="padding:5px 8px;">
+                      <input type="date" class="manual-slot-date" value="${sl.date}" required style="width:100%;padding:4px 6px;font-size:12px;border:1px solid #CBD5E1;border-radius:4px;">
+                    </td>
+                    <td style="padding:5px 8px;">
+                      <input type="time" class="manual-slot-time" value="${sl.time}" required style="width:100%;padding:4px 6px;font-size:12px;border:1px solid #CBD5E1;border-radius:4px;">
+                    </td>
+                    <td style="padding:5px 8px;">
+                      <select class="manual-slot-th" style="width:100%;padding:4px 6px;font-size:12px;border:1px solid #CBD5E1;border-radius:4px;">
+                        ${therapists.map(t => `<option value="${t.id}" ${t.id === sl.therapist ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
+                      </select>
+                    </td>
+                    <td style="padding:5px 8px;">
+                      <input type="text" class="manual-slot-rm" value="${esc(sl.room)}" style="width:100%;padding:4px 6px;font-size:12px;border:1px solid #CBD5E1;border-radius:4px;">
+                    </td>
+                    <td style="padding:5px 8px;text-align:center;">
+                      <button type="button" class="btn-remove-slot" data-action="remove-manual-slot" style="background:#FEE2E2;border:none;color:#DC2626;width:24px;height:24px;border-radius:4px;font-weight:700;cursor:pointer;" title="Remove this session slot">×</button>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
       `, 'schedulePlanSessions', { plan: pl.id }, 'Confirm & Allocate Sessions', 'primary');
+      const dlg = $('#dialog');
+      if (dlg) dlg.className = 'modal-wide';
     }
     else if (a === 'plan-therapy-toggle') {
       if (!planDraft) planDraft = {};
@@ -18020,6 +18260,25 @@ document.addEventListener('submit', async e => {
 
   const data = Object.fromEntries(new FormData(form));
   Object.assign(data, JSON.parse($('#dialog').dataset.extra || '{}'));
+
+  if (form.dataset.form === 'schedulePlanSessions') {
+    const slotRows = Array.from(document.querySelectorAll('.manual-slot-row'));
+    if (slotRows.length > 0) {
+      data.slots = slotRows.map(row => ({
+        date: row.querySelector('.manual-slot-date')?.value,
+        time: row.querySelector('.manual-slot-time')?.value || '10:00',
+        therapist: row.querySelector('.manual-slot-th')?.value || data.therapist,
+        room: row.querySelector('.manual-slot-rm')?.value || data.room || 'Therapy 1',
+        duration: parseInt(data.duration || 45, 10)
+      })).filter(s => s.date);
+    }
+    if (!data.slots || data.slots.length === 0) {
+      toast('Please specify at least one session slot date to schedule.', 'error');
+      button.disabled = false;
+      button.innerHTML = button.dataset.origHtml || 'Confirm & Allocate Sessions';
+      return;
+    }
+  }
 
   if (data.consent) data.consent = true;
   if (data.attest) data.attest = true;
