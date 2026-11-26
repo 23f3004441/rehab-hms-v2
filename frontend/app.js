@@ -11812,22 +11812,6 @@ function viewNewCarePlan() {
           </div>
         </div>
 
-        <!-- Section Navigation Tabs -->
-        <div style="display:flex;gap:36px;border-bottom:1.5px solid #E2E8E7;margin-bottom:24px;padding-bottom:2px;">
-          <button type="button" data-action="plan-tab" data-tab="summary" style="background:none;border:none;padding:8px 0 10px;font-size:13.5px;font-weight:700;color:${carePlanActiveTab === 'summary' ? '#168F88' : '#758395'};border-bottom:2.5px solid ${carePlanActiveTab === 'summary' ? '#168F88' : 'transparent'};cursor:pointer;">
-            Clinical Summary
-          </button>
-          <button type="button" data-action="plan-tab" data-tab="pathway" style="background:none;border:none;padding:8px 0 10px;font-size:13.5px;font-weight:700;color:${carePlanActiveTab === 'pathway' ? '#168F88' : '#758395'};border-bottom:2.5px solid ${carePlanActiveTab === 'pathway' ? '#168F88' : 'transparent'};cursor:pointer;">
-            Treatment Pathway
-          </button>
-          <button type="button" data-action="plan-tab" data-tab="prescription" style="background:none;border:none;padding:8px 0 10px;font-size:13.5px;font-weight:700;color:${carePlanActiveTab === 'prescription' ? '#168F88' : '#758395'};border-bottom:2.5px solid ${carePlanActiveTab === 'prescription' ? '#168F88' : 'transparent'};cursor:pointer;">
-            Treatment Prescription
-          </button>
-          <button type="button" data-action="plan-tab" data-tab="goals" style="background:none;border:none;padding:8px 0 10px;font-size:13.5px;font-weight:700;color:${carePlanActiveTab === 'goals' ? '#168F88' : '#758395'};border-bottom:2.5px solid ${carePlanActiveTab === 'goals' ? '#168F88' : 'transparent'};cursor:pointer;">
-            Goals & Review
-          </button>
-        </div>
-
         <!-- SECTION 1: Clinical Assessment Summary -->
         <div style="border:1.5px solid #E2E8E7;border-radius:10px;padding:20px;margin-bottom:20px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
