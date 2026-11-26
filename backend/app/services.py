@@ -2115,7 +2115,7 @@ def apply(db, action: str, x, actor: User):
             ep.recommended_care_setting = care_pw
             pt = db.get(Patient, pid)
             p_dict = dict(pt.data or {}) if pt else {}
-            if care_pw == CareSetting.IP.value:
+            if care_pw in (CareSetting.IP.value, 'IP', 'IPD', 'Inpatient'):
                 # MANDATORY BUSINESS RULES 4 & 5: Inpatient recommended, but patient stays OP until admission!
                 if pt:
                     pt.recommended_care_setting = 'IP'
@@ -2123,7 +2123,7 @@ def apply(db, action: str, x, actor: User):
                     p_dict['recommended_care_setting'] = 'IP'
                     p_dict['care_plan_status'] = 'Active'
                 update_episode_stage(db, ep, WorkflowStage.AWAITING_ADMISSION.value, actor.name, reason='Inpatient care plan approved; awaiting admission')
-            elif care_pw == CareSetting.HOME.value:
+            elif care_pw in (CareSetting.HOME_VISIT.value, getattr(CareSetting, 'HOME', None), 'Home', 'Home Visit'):
                 if pt:
                     pt.recommended_care_setting = 'Home'
                     pt.current_care_setting = 'Home'

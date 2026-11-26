@@ -43,6 +43,7 @@ class WorkflowStage(str, Enum):
 class CareSetting(str, Enum):
     OP = "OP"
     IP = "IP"
+    HOME = "Home Visit"
     HOME_VISIT = "Home Visit"
     ASSESSMENT_ONLY = "Assessment Only"
 
