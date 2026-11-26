@@ -11404,8 +11404,17 @@ dialog.modal-md[open] {
 
 dialog.modal-wide,
 dialog.modal-wide[open] {
-  width: 1040px !important;
-  max-width: min(1040px, 96vw) !important;
+  width: 1120px !important;
+  max-width: min(1120px, 96vw) !important;
+}
+
+dialog.modal-wide .form-grid,
+dialog[data-form="schedulePlanSessions"] .form-grid,
+#form[data-form="schedulePlanSessions"] .form-grid {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 14px !important;
+  width: 100% !important;
 }
 
 dialog.modal-flush,
