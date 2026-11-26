@@ -271,7 +271,7 @@ function canViewPage(p) {
   if (p === 'Clinical Assessment' || p === 'Initial Assessment' || p === 'New Assessment' || p === 'Assessment Queue' || p === 'Doctor Review') return can('clinical_assessment', 'view');
   if (p === 'Care Planning' || p === 'Care Plans' || p === 'New Care Plan') return can('care_planning', 'view');
   if (p === 'Cost Estimates') return can('care_planning', 'view') || can('billing_payments', 'view');
-  if (p === 'Scheduling' || p === 'Daily Appointments' || p === 'Reminders') return can('scheduling', 'view');
+  if (p === 'Scheduling' || p === 'Daily Appointments' || p === 'Care Plan Allocations' || p === 'Reminders') return can('scheduling', 'view');
   if (p === 'Therapy Sessions' || p === "Today's Sessions" || p === 'Session Notes' || p === 'Exercise Library' || p === 'Session History') return can('therapy_sessions', 'view');
   if (p === 'Progress & Outcomes') return can('progress_outcomes', 'view');
   if (p === 'Discharge & Follow-up') return can('patient_management', 'view') || can('nursing_ward_care', 'view') || can('care_planning', 'view');
@@ -365,6 +365,7 @@ const allNavSections = [
         icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>`,
         roles: ['admin', 'reception', 'clinical_lead', 'therapist'],
         subItems: [
+          { id: 'Care Plan Allocations', label: 'Care Plan Allocations', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>` },
           { id: 'Daily Appointments', label: 'Daily Appointments', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>` },
           { id: 'Reminders', label: 'Reminders', icon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>` }
         ]
@@ -494,7 +495,7 @@ function getGroupIdForPage(targetPage) {
           if ((p === 'Patient Registration' || p === 'Patient Management' || p === 'Patient Directory' || p === 'New Registration' || p === 'Profile & Contacts' || p === 'Patient Profile') && (item.id === 'Patient Registration' || item.id === 'Patient Management')) return item.id;
           if ((p === 'Clinical Assessment' || p === 'Initial Assessment' || p === 'Assessment Queue' || p === 'Doctor Review' || p === 'New Assessment') && item.id === 'Clinical Assessment') return item.id;
           if ((p === 'Care Planning' || p === 'Care Plans' || p === 'New Care Plan' || p === 'Cost Estimates') && item.id === 'Care Planning') return item.id;
-          if ((p === 'Scheduling' || p === 'Daily Appointments' || p === 'Reminders') && item.id === 'Scheduling') return item.id;
+          if ((p === 'Scheduling' || p === 'Daily Appointments' || p === 'Care Plan Allocations' || p === 'Reminders') && item.id === 'Scheduling') return item.id;
           if ((p === 'Therapy Sessions' || p === "Today's Sessions" || p === 'Session Notes' || p === 'Exercise Library' || p === 'Session History') && item.id === 'Therapy Sessions') return item.id;
           if ((p === 'Admissions & Beds' || p === 'Bed Board' || p === 'New Admission' || p === 'Admission Records') && item.id === 'Admissions & Beds') return item.id;
           if ((p === 'Staff & Security' || p === 'Users & Roles' || p === 'Audit History' || p === 'Roles & Permissions' || p === 'Staff Accounts') && (item.id === 'Staff & Security' || item.id === 'Users & Roles')) return item.id;
@@ -1449,7 +1450,7 @@ function render() {
                           ((page === 'Profile & Contacts' || page === 'Patient Profile') && sub.id === 'Profile & Contacts') ||
                           (page === 'Clinical Assessment' && ((astViewMode === 'queue' && sub.id === 'Assessment Queue') || (astViewMode !== 'queue' && sub.id === 'Initial Assessment'))) ||
                           (page === 'Care Planning' && sub.id === 'Care Plans') ||
-                          (page === 'Scheduling' && ((schedView === 'followup' && sub.id === 'Reminders') || (schedView !== 'followup' && sub.id === 'Daily Appointments'))) ||
+                          (page === 'Scheduling' && ((schedView === 'followup' && sub.id === 'Reminders') || (schedView === 'allocations' && sub.id === 'Care Plan Allocations') || (schedView === 'daily' && sub.id === 'Daily Appointments'))) ||
                           (page === 'Therapy Sessions' && sub.id === "Today's Sessions") ||
                           (page === 'Admissions & Beds' && sub.id === 'Bed Board') ||
                           ((page === 'Roles & Permissions' || ((page === 'Users & Roles' || page === 'Staff & Security') && usersRolesTab === 'roles')) && sub.id === 'Roles & Permissions') ||
@@ -1667,8 +1668,10 @@ function pageView() {
   if (page === 'Care Planning' || page === 'Care Plans') return (typeof viewCarePlans === 'function' ? viewCarePlans : window.viewCarePlans)();
   if (page === 'New Care Plan') return (typeof viewNewCarePlan === 'function' ? viewNewCarePlan : window.viewNewCarePlan)();
   if (page === 'Cost Estimates') return (typeof viewCostEstimates === 'function' ? viewCostEstimates : window.viewCostEstimates)();
-  if (page === 'Scheduling' || page === 'Daily Appointments') {
+  if (page === 'Scheduling' || page === 'Daily Appointments' || page === 'Care Plan Allocations') {
     if (page === 'Daily Appointments') schedView = 'daily';
+    else if (page === 'Care Plan Allocations') schedView = 'allocations';
+    else if (page === 'Scheduling' && !schedView) schedView = 'allocations';
     return viewTherapySchedule();
   }
   if (page === 'Reminders') {
@@ -10602,6 +10605,107 @@ function viewTherapySchedule() {
     </div>
   `;
 
+  // Compute approved care plans requiring session scheduling
+  const activePlans = (s?.plans || []).filter(pl => pl.status === 'Active');
+  const pendingAllocations = activePlans.map(pl => {
+    const pt = pts.find(p => p.id === pl.patient) || {};
+    const plData = pl.data || {};
+    const tot = pl.total_sessions || plData.total_sessions || 12;
+    const done = pl.sessions_done || plData.sessions_done || 0;
+    const booked = (s?.appointments || []).filter(ap => ap.plan === pl.id && ['Scheduled', 'Booked', 'Arrived', 'Waiting', 'In session', 'In Progress'].includes(ap.status)).length;
+    const remaining = Math.max(0, tot - done - booked);
+    return {
+      plan: pl,
+      patient: pt,
+      total: tot,
+      done: done,
+      booked: booked,
+      remaining: remaining,
+      careSetting: pl.care_setting || plData.care_setting || 'OPD',
+      therapist: plData.clinician || (clinicians.find(c => c.id === plData.therapist)?.name) || 'To be allocated'
+    };
+  }).filter(item => item.remaining > 0);
+
+  const pendingAllocBanner = pendingAllocations.length ? `
+    <div style="background:#F0FDFA;border:1px solid #99F6E4;border-radius:10px;padding:12px 16px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <span style="font-size:20px;">📋</span>
+        <div>
+          <b style="color:#0F766E;font-size:13.5px;">${pendingAllocations.length} Approved Care Plan(s) Awaiting Manual Scheduling</b>
+          <div style="color:#475569;font-size:12px;">
+            ${pendingAllocations.slice(0, 3).map(p => `${esc(p.patient.name)} (${getPlanDisplayCode(p.plan)}: ${p.remaining} sessions left)`).join(' · ')}${pendingAllocations.length > 3 ? '...' : ''}
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="tab-link-btn" data-action="set-sched-view" data-value="allocations" style="background:#168F88;color:#fff;border:none;padding:6px 14px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;">
+          View Allocations Queue (${pendingAllocations.length}) →
+        </button>
+      </div>
+    </div>
+  ` : '';
+
+  const schedAllocationsHtml = `
+    <div class="card" style="margin-bottom:20px;">
+      <div class="section-head" style="margin-bottom:12px;">
+        <div>
+          <h3 style="margin:0 0 4px;font-size:16px;color:#0f172a;">Care Plan Session Allocations Worklist (${pendingAllocations.length})</h3>
+          <p style="margin:0;font-size:13px;color:#64748b;">
+            Approved rehabilitation care plans requiring manual appointment slot allocation. Select start date, preferred time, therapist, and room to schedule sessions.
+          </p>
+        </div>
+        <span class="badge teal" style="font-size:12px;">Manual Scheduling Queue</span>
+      </div>
+      <div class="table-scroll">
+      <table class="schedule-table">
+        <thead>
+          <tr>
+            <th>Patient</th>
+            <th>Care Plan</th>
+            <th>Care Setting</th>
+            <th>Prescribed Sessions</th>
+            <th>Booking Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${pendingAllocations.map(item => `
+            <tr>
+              <td>
+                <b>${esc(item.patient.name || 'Patient')}</b>
+                <br><small style="color:#64748b;">${getPatientDisplayCode(item.patient)} · ${esc(item.patient.phone || '—')}</small>
+              </td>
+              <td>
+                <b>${getPlanDisplayCode(item.plan)}</b>
+                <br><small style="color:#64748b;">${esc(item.plan.diagnosis || item.plan.data?.diagnosis || 'Rehab Protocol')}</small>
+              </td>
+              <td>
+                <span class="badge-setting ${item.careSetting === 'IPD' || item.careSetting === 'Inpatient' ? 'inpatient' : (item.careSetting === 'Home' ? 'daycare' : 'outpatient')}" style="font-size:11px;padding:2px 8px;">
+                  ${item.careSetting}
+                </span>
+              </td>
+              <td>
+                <b>${item.total} total</b>
+                <br><small style="color:#0e6f68;">${item.done} completed · ${item.booked} booked</small>
+              </td>
+              <td>
+                <span class="badge ${item.booked === 0 ? 'amber' : 'blue'}" style="font-size:11px;padding:3px 8px;">
+                  ${item.booked === 0 ? '⚠️ Awaiting Initial Allocation' : '⚡ Partially Scheduled'} (${item.remaining} left)
+                </span>
+              </td>
+              <td>
+                <button type="button" class="small primary" data-action="open-batch-schedule-modal" data-plan="${item.plan.id}" style="background:#168F88;color:#fff;border:none;padding:6px 14px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px;">
+                  📅 Allocate &amp; Schedule Sessions →
+                </button>
+              </td>
+            </tr>
+          `).join('') || `<tr><td colspan="6" style="text-align:center;padding:28px;color:#64748b;">All active care plans have been fully allocated. No pending care plan allocations!</td></tr>`}
+        </tbody>
+      </table>
+      </div>
+    </div>
+  `;
+
   const schedFollowupsHtml = `
     <!-- Card 1: Confirmed Upcoming Therapy Sessions (Next 7 Days) -->
     <div class="card" style="margin-bottom:20px;">
@@ -10714,6 +10818,10 @@ function viewTherapySchedule() {
 
     <!-- Scheduling Tab Switch -->
     <div style="display:flex;gap:12px;margin-bottom:18px;border-bottom:1px solid #e2e8f0;align-items:center;flex-wrap:wrap;">
+      <button type="button" class="tab-link-btn ${schedView === 'allocations' ? 'active' : ''}" data-action="set-sched-view" data-value="allocations">
+        Care Plan Allocations
+        <span class="badge ${pendingAllocations.length ? 'amber' : 'light'}" style="margin-left:6px;font-size:11px;padding:2px 7px;">${pendingAllocations.length} Awaiting</span>
+      </button>
       <button type="button" class="tab-link-btn ${schedView === 'daily' ? 'active' : ''}" data-action="set-sched-view" data-value="daily">
         Daily Appointments
         <span class="badge ${allDayAppts.length ? 'teal' : 'light'}" style="margin-left:6px;font-size:11px;padding:2px 7px;">${allDayAppts.length} on ${scheduleDate === todayStr ? 'Today' : scheduleDate}</span>
@@ -10725,7 +10833,7 @@ function viewTherapySchedule() {
       </button>
     </div>
 
-    ${schedView === 'daily' ? schedDailyHtml : schedFollowupsHtml}
+    ${schedView === 'allocations' ? schedAllocationsHtml : (schedView === 'daily' ? (pendingAllocBanner + schedDailyHtml) : schedFollowupsHtml)}
   `;
 }
 
@@ -13879,7 +13987,7 @@ document.addEventListener('click', async e => {
         const reviewDate = $('#cp-review-date')?.value || planDraft?.review_date || C.today();
         const diag = $('#cp-diagnosis')?.value || planDraft?.diagnosis || 'Clinical Rehabilitation Protocol';
 
-        await transact('plan', {
+        const res = await transact('plan', {
           patient: pId,
           diagnosis: diag,
           care_pathway: pathway,
@@ -13891,7 +13999,7 @@ document.addEventListener('click', async e => {
           duration: 45,
           fee: 800,
           status: isApprove ? 'Active' : 'Draft',
-          approve_and_book: isApprove,
+          approve_and_book: false,
           approved: isApprove,
           prescriptions: carePlanPrescriptions,
           data: {
@@ -13906,6 +14014,7 @@ document.addEventListener('click', async e => {
         }, requestKey());
 
         await refresh();
+        const planId = res?.id || res?.entity?.id || (s?.plans || []).filter(x => x.patient === pId).slice(-1)[0]?.id;
 
         if (isApprove) {
           if (pathway === 'IP') {
@@ -13914,14 +14023,17 @@ document.addEventListener('click', async e => {
                 <div style="width:52px;height:52px;border-radius:50%;background:#E2F3F0;color:#168F88;font-size:26px;font-weight:700;display:flex;align-items:center;justify-content:center;margin:0 auto 14px;">✓</div>
                 <h3 style="margin:0 0 8px;font-size:18px;color:#111B2E;">Care Plan Approved for ${esc(pt.name || 'Patient')}</h3>
                 <p style="color:#64748B;font-size:13.5px;max-width:440px;margin:0 auto 20px;">
-                  Inpatient pathway confirmed. The patient is classified as <b>Awaiting IP Admission</b> with <b>${totalSessions} prescribed sessions</b>.
+                  Inpatient pathway confirmed. The patient is classified as <b>Awaiting IP Admission</b> with <b>${totalSessions} prescribed sessions</b> queued in Scheduling for manual allocation.
                 </p>
-                <div style="display:flex;gap:12px;justify-content:center;">
-                  <button type="button" class="primary" data-action="nav" data-value="Admissions & Beds" style="background:#168F88;color:#fff;border:none;padding:10px 20px;border-radius:8px;font-size:13.5px;font-weight:700;cursor:pointer;">
+                <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
+                  <button type="button" class="primary" data-action="nav" data-value="Admissions & Beds" style="background:#168F88;color:#fff;border:none;padding:10px 18px;border-radius:8px;font-size:13.5px;font-weight:700;cursor:pointer;">
                     Proceed to Admission & Bed Allocation →
                   </button>
-                  <button type="button" class="light" data-action="nav" data-value="Care Plans" style="background:#fff;border:1px solid #CBD5E1;padding:10px 18px;border-radius:8px;font-size:13.5px;font-weight:600;cursor:pointer;">
-                    View Care Plans
+                  <button type="button" class="light" data-action="open-batch-schedule-modal" data-plan="${planId}" style="background:#F0FDFA;border:1px solid #0D9488;color:#0F766E;padding:10px 18px;border-radius:8px;font-size:13.5px;font-weight:700;cursor:pointer;">
+                    📅 Allocate &amp; Schedule Sessions Now →
+                  </button>
+                  <button type="button" class="light" data-action="nav" data-value="Care Plan Allocations" style="background:#fff;border:1px solid #CBD5E1;padding:10px 16px;border-radius:8px;font-size:13.5px;font-weight:600;cursor:pointer;">
+                    Go to Scheduling
                   </button>
                 </div>
               </div>
@@ -13932,14 +14044,14 @@ document.addEventListener('click', async e => {
                 <div style="width:52px;height:52px;border-radius:50%;background:#E2F3F0;color:#168F88;font-size:26px;font-weight:700;display:flex;align-items:center;justify-content:center;margin:0 auto 14px;">✓</div>
                 <h3 style="margin:0 0 8px;font-size:18px;color:#111B2E;">Home Visit Care Plan Approved for ${esc(pt.name || 'Patient')}</h3>
                 <p style="color:#64748B;font-size:13.5px;max-width:440px;margin:0 auto 20px;">
-                  Home Visit pathway confirmed. The patient is set up for home therapy visits with <b>${totalSessions} prescribed sessions</b>.
+                  Home Visit pathway confirmed with <b>${totalSessions} prescribed sessions</b>. Sessions are queued in Scheduling for manual allocation.
                 </p>
-                <div style="display:flex;gap:12px;justify-content:center;">
-                  <button type="button" class="primary" data-action="nav" data-value="Scheduling" style="background:#168F88;color:#fff;border:none;padding:10px 20px;border-radius:8px;font-size:13.5px;font-weight:700;cursor:pointer;">
-                    Allocate & Schedule Home Sessions →
+                <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
+                  <button type="button" class="primary" data-action="open-batch-schedule-modal" data-plan="${planId}" style="background:#168F88;color:#fff;border:none;padding:10px 20px;border-radius:8px;font-size:13.5px;font-weight:700;cursor:pointer;">
+                    📅 Allocate &amp; Schedule Sessions Now →
                   </button>
-                  <button type="button" class="light" data-action="nav" data-value="Care Plans" style="background:#fff;border:1px solid #CBD5E1;padding:10px 18px;border-radius:8px;font-size:13.5px;font-weight:600;cursor:pointer;">
-                    View Care Plans
+                  <button type="button" class="light" data-action="nav" data-value="Care Plan Allocations" style="background:#fff;border:1px solid #CBD5E1;padding:10px 18px;border-radius:8px;font-size:13.5px;font-weight:600;cursor:pointer;">
+                    Go to Scheduling
                   </button>
                 </div>
               </div>
@@ -14013,10 +14125,10 @@ document.addEventListener('click', async e => {
       const cSetting = pl.care_setting || plData.care_setting || 'OPD';
       const defRoom = cSetting === 'IPD' ? 'Bedside' : (cSetting === 'Home' ? 'Home visit' : 'Therapy 1');
 
-      modal(`Auto-Schedule Recurring Sessions: ${getPlanDisplayCode(pl)}`, `
+      modal(`Manual Session Allocation: ${getPlanDisplayCode(pl)}`, `
         <div style="font-size:13px;color:#475569;margin-bottom:14px;background:#F0FDFA;border:1px solid #CCFBF1;padding:12px;border-radius:8px;">
-          <b style="color:#0F766E;">Automated Recurring Batch Scheduler</b>
-          <div style="margin-top:3px;">Patient: <b>${esc(pt.name || 'Patient')}</b> (${getPatientDisplayCode(pt)})</div>
+          <b style="color:#0F766E;font-size:14px;">Manual Treatment Session Allocation</b>
+          <div style="margin-top:4px;">Patient: <b>${esc(pt.name || 'Patient')}</b> (${getPatientDisplayCode(pt)})</div>
           <div>Care Protocol: <b>${esc(pl.diagnosis || 'Rehab Protocol')}</b> • Setting: <b>${esc(cSetting)}</b></div>
           <div style="margin-top:4px;color:#0F766E;font-weight:600;">Plan Total: ${tot} sessions | Done: ${done} | Already Booked: ${existingBooked} | <b>To Schedule: ${remaining} session(s)</b></div>
         </div>
@@ -14031,7 +14143,7 @@ document.addEventListener('click', async e => {
         ${select('Assigned Therapist', 'therapist', thOptions, thOptions[0]?.[0] || '')}
         ${input('Room / Location', 'room', 'text', defRoom)}
         ${input('Session Duration (mins)', 'duration', 'number', plData.session_duration || 45)}
-      `, 'schedulePlanSessions', { plan: pl.id });
+      `, 'schedulePlanSessions', { plan: pl.id }, 'Confirm & Allocate Sessions', 'primary');
     }
     else if (a === 'plan-therapy-toggle') {
       if (!planDraft) planDraft = {};
@@ -16628,6 +16740,7 @@ document.addEventListener('click', async e => {
     else if (a === 'set-sched-view') {
       schedView = v;
       if (v === 'followup') page = 'Reminders';
+      else if (v === 'allocations') page = 'Care Plan Allocations';
       else page = 'Daily Appointments';
       syncNavGroupForPage('Scheduling');
       render();

@@ -2203,37 +2203,11 @@ def apply(db, action: str, x, actor: User):
             if pat_pay > 0:
                 charge(db, pid, pat_pay, f"Care Plan Package ({entity.plan_code or 'CP'})", f"invoice:{inv.id}", actor)
 
-            # B. Automatically create appointment series in Scheduling
-            per_week = data.get('sessions_per_week', 3)
-            c_setting = data.get('care_setting', 'OPD')
-            cur_date = date.today() + timedelta(days=1)
-            sessions_scheduled = 0
-            therapist_id = actor.id if actor.role == 'therapist' else (db.scalar(select(User.id).where(User.role == 'therapist', User.active == True).limit(1)) or actor.id)
-            while sessions_scheduled < tot_sess:
-                if cur_date.weekday() != 6:  # Skip Sunday
-                    existing_sess = db.scalar(select(Appointment.id).where(
-                        Appointment.patient == pid,
-                        Appointment.date == cur_date.isoformat(),
-                        Appointment.status.not_in(['Cancelled', 'No-show'])
-                    ))
-                    if not existing_sess:
-                        room_name = 'Bedside' if c_setting == 'IPD' else ('Home visit' if c_setting == 'Home' else 'Therapy 1')
-                        new_appt = Appointment(
-                            patient=pid,
-                            plan=entity.id,
-                            therapist=therapist_id,
-                            date=cur_date.isoformat(),
-                            time="10:00",
-                            duration=data.get('session_duration', 45),
-                            room=room_name,
-                            purpose='Therapy session',
-                            status='Scheduled'
-                        )
-                        db.add(new_appt)
-                    sessions_scheduled += 1
-                    cur_date += timedelta(days=(7 // per_week) if per_week > 0 else 2)
-                else:
-                    cur_date += timedelta(days=1)
+            # B. Care plan approved: Place into Scheduling Worklist (Awaiting Scheduling) for manual session allocation
+            if pt:
+                pt.therapy_status = 'Awaiting Scheduling'
+                p_dict['therapy_status'] = 'Awaiting Scheduling'
+                pt.data = p_dict
 
             # C. If Home Visit care setting, schedule initial home visit record
             if c_setting == 'Home':
@@ -2286,34 +2260,74 @@ def apply(db, action: str, x, actor: User):
 
         cur_d = start_d
         scheduled_count = 0
-        loop_guard = 0
-        while scheduled_count < needed and loop_guard < 120:
-            loop_guard += 1
-            if cur_d.weekday() != 6:
-                patient_clash = db.scalar(select(Appointment.id).where(
-                    Appointment.patient == pid,
-                    Appointment.date == cur_d.isoformat(),
-                    Appointment.status.not_in(['Cancelled', 'No-show'])
-                ))
-                therapist_clash = db.scalar(select(Appointment.id).where(
-                    Appointment.date == cur_d.isoformat(),
-                    Appointment.time == time_slot,
-                    Appointment.therapist == therapist_id,
-                    Appointment.status.not_in(['Cancelled', 'No-show'])
-                ))
-                if not patient_clash and not therapist_clash:
+        custom_slots = data.get('slots')
+
+        if isinstance(custom_slots, list) and len(custom_slots) > 0:
+            for sl in custom_slots:
+                sl_date = str(sl.get('date') or '').strip()
+                sl_time = str(sl.get('time') or '10:00').strip()
+                sl_th = sl.get('therapist') or therapist_id
+                sl_rm = sl.get('room') or room_name
+                sl_dur = int(sl.get('duration') or duration)
+                if sl_date:
                     db.add(Appointment(
                         patient=pid,
                         plan=plan.id,
-                        therapist=therapist_id,
-                        date=cur_d.isoformat(),
-                        time=time_slot,
-                        duration=duration,
-                        room=room_name,
+                        therapist=sl_th,
+                        date=sl_date,
+                        time=sl_time,
+                        duration=sl_dur,
+                        room=sl_rm,
+                        purpose='Therapy session',
                         status='Scheduled'
                     ))
                     scheduled_count += 1
-            cur_d += timedelta(days=interval)
+        else:
+            loop_guard = 0
+            while scheduled_count < needed and loop_guard < 120:
+                loop_guard += 1
+                if cur_d.weekday() != 6:
+                    patient_clash = db.scalar(select(Appointment.id).where(
+                        Appointment.patient == pid,
+                        Appointment.date == cur_d.isoformat(),
+                        Appointment.status.not_in(['Cancelled', 'No-show'])
+                    ))
+                    therapist_clash = db.scalar(select(Appointment.id).where(
+                        Appointment.date == cur_d.isoformat(),
+                        Appointment.time == time_slot,
+                        Appointment.therapist == therapist_id,
+                        Appointment.status.not_in(['Cancelled', 'No-show'])
+                    ))
+                    if not patient_clash and not therapist_clash:
+                        db.add(Appointment(
+                            patient=pid,
+                            plan=plan.id,
+                            therapist=therapist_id,
+                            date=cur_d.isoformat(),
+                            time=time_slot,
+                            duration=duration,
+                            room=room_name,
+                            purpose='Therapy session',
+                            status='Scheduled'
+                        ))
+                        scheduled_count += 1
+                cur_d += timedelta(days=interval)
+
+        # Update clinical workflow and therapy status upon manual scheduling
+        pt = db.get(Patient, pid)
+        if pt:
+            pt.therapy_status = 'Scheduled'
+            p_dict = dict(pt.data or {})
+            p_dict['therapy_status'] = 'Scheduled'
+            pt.data = p_dict
+        ep = get_or_create_active_episode(db, pid, actor_id=actor.id)
+        if ep:
+            update_episode_stage(db, ep, WorkflowStage.ACTIVE_REHABILITATION.value, actor.name, reason='Care plan sessions manually allocated and scheduled')
+            if pt:
+                pt.clinical_stage = ep.workflow_stage
+                p_dict = dict(pt.data or {})
+                p_dict['workflow_stage'] = ep.workflow_stage
+                pt.data = p_dict
 
         db.flush()
         entity = plan
