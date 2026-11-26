@@ -5742,7 +5742,7 @@ function viewRegistrationSuccess(p, title = 'Patient Journey') {
                 <div style="font-size:14px;font-weight:700;color:#fff;">Patient Health Card</div>
               </div>
               <div style="background:rgba(255,255,255,0.15);padding:3px 8px;border-radius:4px;font-size:11px;font-weight:600;">
-                ${esc(pData.care_setting || 'Outpatient')}
+                ${esc(journey.hasOpdToIpd ? 'Inpatient (IPD)' : (pData.care_setting || p.care_setting || 'Outpatient'))}
               </div>
             </div>
 
@@ -5825,54 +5825,163 @@ function viewRegistrationSuccess(p, title = 'Patient Journey') {
             </div>
           </div>
 
-          <!-- 2.3 CLINICAL WORKFLOW MANDATORY STAGE CARD -->
-          <div class="card" style="padding:22px;border-left:4px solid #0d9488;background:#ffffff;box-shadow:0 2px 10px rgba(13,148,136,0.08);">
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
-              <div>
-                <div style="font-size:11px;font-weight:700;color:#0d9488;text-transform:uppercase;letter-spacing:0.8px;">Clinical Workflow Status</div>
-                <h3 style="margin:2px 0 4px;font-size:17px;color:#0f172a;">Awaiting Doctor Consultation</h3>
-                <p style="margin:0;font-size:13px;color:#64748b;">All newly registered patients begin as Outpatient (OP). Doctor consultation is required before care pathway determination.</p>
-              </div>
-              <div style="text-align:right;">
-                <span class="badge" style="background:#ccfbf1;color:#0f766e;font-weight:700;padding:4px 10px;font-size:12px;">Care Setting: OP</span>
-                <div style="font-size:11px;color:#64748b;margin-top:4px;">Reg: ${esc(p.created ? p.created.slice(0,10) : C.today())}</div>
-              </div>
-            </div>
+          <!-- 2.3 CLINICAL WORKFLOW MANDATORY STAGE CARD (Dynamic to Active Journey Stage) -->
+          ${(() => {
+            const activeSt = journey.activeStage || journey.stages[0];
+            const curCareSetting = journey.hasOpdToIpd ? 'Inpatient (IPD)' : (pData.care_setting || p.care_setting || 'Outpatient (OP)');
+            
+            let stageTitle = activeSt?.title || 'Clinical Workflow Status';
+            let stageDesc = activeSt?.summary || 'Standard clinical pathway progression.';
+            let nextStepText = activeSt?.title || 'Next Action';
+            let stageActionsHtml = '';
 
-            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin-bottom:18px;display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:12px;">
-              <div>
-                <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Patient Identifier</span>
-                <div style="font-size:14px;font-weight:700;color:#0f172a;margin-top:2px;font-family:monospace;">${esc(patientCode)}</div>
-              </div>
-              <div>
-                <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Assigned Clinician</span>
-                <div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(preferredTherapistName)}</div>
-              </div>
-              <div>
-                <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Next Mandatory Step</span>
-                <div style="font-size:13.5px;font-weight:700;color:#0d9488;margin-top:2px;">Doctor Consultation</div>
-              </div>
-            </div>
+            if (activeSt?.key === 'plan') {
+              stageTitle = 'Rehabilitation Care Plan Pending';
+              stageDesc = 'Clinical assessment has been signed and approved. Formulate treatment pathway (Inpatient or Home Visit) and prescribe rehabilitation therapy sessions.';
+              nextStepText = 'Formulate Care Plan';
+              stageActionsHtml = `
+                <button type="button" class="primary" data-action="journey-action" data-stage="plan" data-patient="${esc(p.id)}" style="font-size:13px;padding:9px 18px;font-weight:700;background:#0d9488;color:#FFFFFF;border:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(13,148,136,0.3);">
+                  📋 Activate Care Plan →
+                </button>
+                <button type="button" class="btn-outline-primary" data-action="journey-action" data-stage="assessment" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1.5px solid #0d9488;color:#0d9488;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
+                  🩺 View Assessment
+                </button>
+                <button type="button" class="light" data-action="open-patient-profile" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;">
+                  👤 View Patient Profile
+                </button>
+                <button type="button" class="light" data-action="open-reg-form-modal" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;">
+                  🖨️ Print Registration Slip
+                </button>
+              `;
+            } else if (activeSt?.key === 'admission') {
+              stageTitle = 'Inpatient Bed Admission Pending';
+              stageDesc = 'Inpatient rehabilitation care plan formulated. Allocate ward bed and confirm admission to proceed with therapy delivery.';
+              nextStepText = 'Allocate Bed & Admit';
+              stageActionsHtml = `
+                <button type="button" class="primary" data-action="quick-admit-inpatient" data-patient="${esc(p.id)}" style="font-size:13px;padding:9px 18px;font-weight:700;background:#0d9488;color:#FFFFFF;border:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(13,148,136,0.3);">
+                  🛏️ Allocate Bed &amp; Admit →
+                </button>
+                <button type="button" class="btn-outline-primary" data-action="journey-action" data-stage="plan" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1.5px solid #0d9488;color:#0d9488;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
+                  📋 View Care Plan
+                </button>
+                <button type="button" class="light" data-action="open-patient-profile" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;">
+                  👤 View Patient Profile
+                </button>
+                <button type="button" class="light" data-action="open-reg-form-modal" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;">
+                  🖨️ Print Registration Slip
+                </button>
+              `;
+            } else if (activeSt?.key === 'home_visit') {
+              stageTitle = 'Home Rehabilitation Setup Pending';
+              stageDesc = 'Home Visit care plan formulated. Assign domiciliary clinician and schedule visit window.';
+              nextStepText = 'Dispatch Home Visit';
+              stageActionsHtml = `
+                <button type="button" class="primary" data-action="journey-action" data-stage="home_visit" data-patient="${esc(p.id)}" style="font-size:13px;padding:9px 18px;font-weight:700;background:#0d9488;color:#FFFFFF;border:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(13,148,136,0.3);">
+                  🚗 Dispatch Home Visit →
+                </button>
+                <button type="button" class="btn-outline-primary" data-action="journey-action" data-stage="plan" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1.5px solid #0d9488;color:#0d9488;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
+                  📋 View Care Plan
+                </button>
+                <button type="button" class="light" data-action="open-patient-profile" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;">
+                  👤 View Patient Profile
+                </button>
+              `;
+            } else if (activeSt?.key === 'treatment') {
+              stageTitle = 'Active Rehabilitation & Therapy Sessions';
+              stageDesc = 'Treatment pathway active. Prescribed sessions allocated and scheduled. Ready for therapy delivery.';
+              nextStepText = "Conduct Therapy Session";
+              stageActionsHtml = `
+                <button type="button" class="primary" data-action="journey-action" data-stage="treatment" data-patient="${esc(p.id)}" style="font-size:13px;padding:9px 18px;font-weight:700;background:#0d9488;color:#FFFFFF;border:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(13,148,136,0.3);">
+                  ▶️ Start Today's Session →
+                </button>
+                <button type="button" class="btn-outline-primary" data-action="journey-action" data-stage="appointment" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1.5px solid #0d9488;color:#0d9488;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
+                  📅 View Treatment Schedule
+                </button>
+                <button type="button" class="light" data-action="journey-action" data-stage="plan" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;">
+                  📋 View Care Plan
+                </button>
+                <button type="button" class="light" data-action="open-patient-profile" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;">
+                  👤 View Patient Profile
+                </button>
+              `;
+            } else if (activeSt?.key === 'assessment') {
+              stageTitle = 'Clinical Assessment Required';
+              stageDesc = 'Doctor consultation completed. Initial clinical assessment and functional baseline evaluation required.';
+              nextStepText = 'Initial Clinical Assessment';
+              stageActionsHtml = `
+                <button type="button" class="primary" data-action="journey-action" data-stage="assessment" data-patient="${esc(p.id)}" style="font-size:13px;padding:9px 18px;font-weight:700;background:#0d9488;color:#FFFFFF;border:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(13,148,136,0.3);">
+                  🩺 Start Clinical Assessment →
+                </button>
+                <button type="button" class="btn-outline-primary" data-action="open-assign-doctor-modal" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1.5px solid #0d9488;color:#0d9488;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
+                  👨‍⚕️ Assign Clinician
+                </button>
+                <button type="button" class="light" data-action="open-patient-profile" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;">
+                  👤 View Patient Profile
+                </button>
+                <button type="button" class="light" data-action="open-reg-form-modal" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;">
+                  🖨️ Print Registration Slip
+                </button>
+              `;
+            } else {
+              // Default: Awaiting Doctor Consultation
+              stageTitle = 'Awaiting Doctor Consultation';
+              stageDesc = 'All newly registered patients begin as Outpatient (OP). Doctor consultation is required before care pathway determination.';
+              nextStepText = 'Doctor Consultation';
+              stageActionsHtml = `
+                <button type="button" class="primary" data-action="book-consultation" data-patient="${esc(p.id)}" style="font-size:13px;padding:9px 18px;font-weight:700;background:#0d9488;color:#FFFFFF;border:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(13,148,136,0.3);">
+                  📅 Book Initial Consultation
+                </button>
+                <button type="button" class="btn-outline-primary" data-action="open-assign-doctor-modal" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1.5px solid #0d9488;color:#0d9488;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
+                  👨‍⚕️ Assign Doctor
+                </button>
+                <button type="button" class="btn-outline-primary" data-action="send-to-doctor-queue" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1.5px solid #3b82f6;color:#2563eb;background:#eff6ff;border-radius:8px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
+                  📋 Send to Doctor Queue
+                </button>
+                <button type="button" class="light" data-action="open-patient-profile" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;">
+                  👤 View Patient Profile
+                </button>
+                <button type="button" class="light" data-action="open-reg-form-modal" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;">
+                  🖨️ Print Registration Slip
+                </button>
+              `;
+            }
 
-            <!-- MANDATORY SPECIFICATION ACTION BUTTONS -->
-            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-              <button type="button" class="primary" data-action="book-consultation" data-patient="${esc(p.id)}" style="font-size:13px;padding:9px 18px;font-weight:700;background:#0d9488;color:#FFFFFF;border:none;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 6px rgba(13,148,136,0.3);">
-                📅 Book Initial Consultation
-              </button>
-              <button type="button" class="btn-outline-primary" data-action="open-assign-doctor-modal" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1.5px solid #0d9488;color:#0d9488;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
-                👨‍⚕️ Assign Doctor
-              </button>
-              <button type="button" class="btn-outline-primary" data-action="send-to-doctor-queue" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1.5px solid #3b82f6;color:#2563eb;background:#eff6ff;border-radius:8px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
-                📋 Send to Doctor Queue
-              </button>
-              <button type="button" class="light" data-action="open-patient-profile" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;">
-                👤 View Patient Profile
-              </button>
-              <button type="button" class="light" data-action="open-reg-form-modal" data-patient="${esc(p.id)}" style="font-size:13px;padding:8px 16px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer;font-weight:600;">
-                🖨️ Print Registration Slip
-              </button>
-            </div>
-          </div>
+            return `
+              <div class="card" style="padding:22px;border-left:4px solid #0d9488;background:#ffffff;box-shadow:0 2px 10px rgba(13,148,136,0.08);">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+                  <div>
+                    <div style="font-size:11px;font-weight:700;color:#0d9488;text-transform:uppercase;letter-spacing:0.8px;">Clinical Workflow Status • ${esc(activeSt?.badge || 'Active Stage')}</div>
+                    <h3 style="margin:2px 0 4px;font-size:17px;color:#0f172a;">${esc(stageTitle)}</h3>
+                    <p style="margin:0;font-size:13px;color:#64748b;">${esc(stageDesc)}</p>
+                  </div>
+                  <div style="text-align:right;">
+                    <span class="badge" style="background:#ccfbf1;color:#0f766e;font-weight:700;padding:4px 10px;font-size:12px;">Care Setting: ${esc(curCareSetting)}</span>
+                    <div style="font-size:11px;color:#64748b;margin-top:4px;">Reg: ${esc(p.created ? p.created.slice(0,10) : C.today())}</div>
+                  </div>
+                </div>
+
+                <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin-bottom:18px;display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:12px;">
+                  <div>
+                    <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Patient Identifier</span>
+                    <div style="font-size:14px;font-weight:700;color:#0f172a;margin-top:2px;font-family:monospace;">${esc(patientCode)}</div>
+                  </div>
+                  <div>
+                    <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Assigned Clinician</span>
+                    <div style="font-size:13.5px;font-weight:600;color:#0f172a;margin-top:2px;">${esc(preferredTherapistName)}</div>
+                  </div>
+                  <div>
+                    <span style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:600;">Next Mandatory Step</span>
+                    <div style="font-size:13.5px;font-weight:700;color:#0d9488;margin-top:2px;">${esc(nextStepText)}</div>
+                  </div>
+                </div>
+
+                <!-- MANDATORY SPECIFICATION ACTION BUTTONS -->
+                <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+                  ${stageActionsHtml}
+                </div>
+              </div>
+            `;
+          })()}
 
           <!-- Keys Carried to Profile -->
           <div class="card" style="padding:20px;">
@@ -7220,8 +7329,8 @@ function getPatientJourney(p) {
 
   // Initial Assessment records
   const asts = (s?.assessments || []).filter(a => a.patient === pid);
-  const signedAst = asts.find(a => a.status === 'Signed' || (a.data || {}).status === 'Signed');
-  const draftAst = asts.find(a => a.status !== 'Signed' && (a.data || {}).status !== 'Signed');
+  const signedAst = asts.find(a => a.status === 'Signed' || a.status === 'Approved' || (a.data || {}).status === 'Signed' || (a.data || {}).status === 'Approved');
+  const draftAst = asts.find(a => a.status !== 'Signed' && a.status !== 'Approved' && (a.data || {}).status !== 'Signed' && (a.data || {}).status !== 'Approved');
   const astObj = signedAst || draftAst;
   const astIso = astObj ? (astObj.created_at || (astObj.data || {}).assessment_date) : null;
   const astDate = astIso ? astIso.split('T')[0] : regDate;
@@ -15666,7 +15775,7 @@ document.addEventListener('click', async e => {
         syncNavGroupForPage('Clinical Assessment');
       } else if (stage === 'plan') {
         const pt = patient(ptId);
-        const signedAst = (s?.assessments || []).find(x => x.patient === ptId && (x.status === 'Signed' || (x.data || {}).status === 'Signed'));
+        const signedAst = (s?.assessments || []).find(x => x.patient === ptId && (x.status === 'Signed' || x.status === 'Approved' || (x.data || {}).status === 'Signed' || (x.data || {}).status === 'Approved'));
         planDraft = {
           patientId: ptId,
           diagnosis: signedAst?.diagnosis || (signedAst?.data || {}).diagnosis || (pt?.data || {}).concern || 'Rehab protocol',
