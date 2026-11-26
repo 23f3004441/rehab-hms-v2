@@ -11956,6 +11956,7 @@ function viewNewCarePlan() {
   }
 
   const isAssessmentApproved = (activeAst.status === 'Signed' || activeAst.status === 'Approved' || astData.status === 'Signed' || astData.status === 'Approved');
+  const existingActivePlan = (s?.plans || []).find(pl => String(pl.patient) === String(p.id) && pl.status === 'Active');
 
   return `
     <div style="padding:4px 0 32px;max-width:1160px;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
@@ -12001,6 +12002,36 @@ function viewNewCarePlan() {
             `}
           </div>
         </div>
+
+        ${existingActivePlan ? `
+          <!-- CLINICAL RE-PLANNING PROTOCOL BANNER -->
+          <div style="background:#FFFBEB;border:1.5px solid #F59E0B;border-radius:10px;padding:16px 20px;margin-bottom:20px;display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:14px;box-shadow:0 1px 4px rgba(245,158,11,0.08);">
+            <div style="display:flex;align-items:flex-start;gap:12px;">
+              <span style="font-size:24px;line-height:1;">⚠️</span>
+              <div>
+                <div style="font-size:14px;font-weight:700;color:#92400E;">Active Care Plan Already In Progress (${esc(existingActivePlan.plan_code || 'CP')})</div>
+                <div style="font-size:12.5px;color:#B45309;margin-top:4px;line-height:1.45;">
+                  Patient currently has an active plan with <b>${existingActivePlan.sessions_done || 0} of ${existingActivePlan.total_sessions || 12} sessions completed</b>.
+                  Per clinical protocol, formulating a new Care Plan is only indicated when there is <b>inadequate progress / clinical plateau, adverse tolerance, or reassessed diagnosis</b> in ongoing therapy sessions.
+                </div>
+                <div style="margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                  <label style="font-size:12px;font-weight:700;color:#92400E;">Clinical Reason for Revision:</label>
+                  <select id="cp-revision-reason" style="font-size:12px;padding:5px 10px;border-radius:6px;border:1.5px solid #D97706;background:#FFF;color:#78350F;font-weight:600;outline:none;">
+                    <option value="Inadequate functional progress / plateau">Inadequate functional progress / clinical plateau</option>
+                    <option value="Completed prescribed therapy cycle - Phase 2 advancement">Completed prescribed therapy cycle — Phase 2 advancement</option>
+                    <option value="Re-assessed diagnosis / change in clinical pathology">Re-assessed diagnosis / change in clinical pathology</option>
+                    <option value="Patient intolerance / adverse response to previous protocol">Patient intolerance / adverse response to previous protocol</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div>
+              <button type="button" class="btn-outline-primary" data-action="open-plan-details" data-plan="${esc(existingActivePlan.id)}" style="font-size:12.5px;padding:6px 14px;border-radius:6px;background:#FFF;border:1.5px solid #D97706;color:#B45309;font-weight:600;cursor:pointer;">
+                View Current Active Plan →
+              </button>
+            </div>
+          </div>
+        ` : ''}
 
         <!-- SECTION 1: Clinical Assessment Summary -->
         <div style="border:1.5px solid #E2E8E7;border-radius:10px;padding:20px;margin-bottom:20px;">
@@ -12584,7 +12615,8 @@ window.viewNewCarePlan = viewNewCarePlan;
 window.viewCostEstimates = viewCostEstimates;
 
 function viewCostEstimates() {
-  const allPlans = s?.plans || [];
+  // Only include current valid plans; filter out Superseded plans so duplicate proposals do not appear
+  const allPlans = (s?.plans || []).filter(pl => pl.status !== 'Superseded');
   const allPatients = s?.patients || [];
 
   // Generate cost estimate records from plans
