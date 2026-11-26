@@ -11733,9 +11733,30 @@ function viewNewCarePlan() {
   const initials = (p.name || 'PT').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
   const currentCareSetting = p.current_care_setting || pData.current_care_setting || p.care_setting || pData.care_setting || 'OP';
   
-  const diagnosis = activeAst.diagnosis || astData.diagnosis || astData.provisional_diagnosis || pData.concern || 'Clinical Rehabilitation Protocol';
-  const clinicalFindings = astData.clinical_findings || activeAst.rom || activeAst.baseline || 'Baseline mobility and functional limitations recorded.';
-  const precautions = astData.precautions || activeAst.precautions || 'Standard precautions. Monitor vitals and tolerance.';
+  const diagnosis = planDraft?.diagnosis || activeAst.diagnosis || astData.diagnosis || astData.provisional_diagnosis || pData.concern || 'Clinical Rehabilitation Protocol';
+  
+  // Extract clinical findings from assessment data, notes, ROM, or baseline measurements
+  const clinicalFindings = planDraft?.clinical_findings ||
+                           astData.clinical_findings ||
+                           astData.findings ||
+                           activeAst.clinical_findings ||
+                           activeAst.rom ||
+                           astData.rom_notes ||
+                           astData.baseline_measurements ||
+                           activeAst.baseline ||
+                           'Baseline functional assessment completed; limited joint mobility and muscle endurance noted.';
+
+  // Extract precautions from assessment precautions, allergies, safety alerts, or red flags
+  const redFlagsList = Array.isArray(astData.red_flags) && astData.red_flags.length ? astData.red_flags.join(', ') : '';
+  const patientAllergies = pData.allergies ? `Allergies: ${pData.allergies}` : '';
+  const patientFallRisk = pData.safety_recent_fall ? 'Fall risk precaution' : '';
+  const fallbackPrecautions = [patientAllergies, patientFallRisk, redFlagsList].filter(Boolean).join('; ') || 'Standard precautions. Monitor vitals, exertion tolerance, and avoid aggravating movements.';
+  
+  const precautions = planDraft?.precautions ||
+                      astData.precautions ||
+                      astData.precautions_notes ||
+                      activeAst.precautions ||
+                      fallbackPrecautions;
 
   // Default goals
   const diagLower = diagnosis.toLowerCase();
@@ -11823,15 +11844,15 @@ function viewNewCarePlan() {
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;">
             <div>
               <label style="font-size:12px;font-weight:600;color:#758395;display:block;margin-bottom:6px;">Diagnosis</label>
-              <input type="text" id="cp-diagnosis" value="${esc(diagnosis)}" style="width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#F8FAFC;font-size:13px;color:#111B2E;font-weight:600;">
+              <input type="text" id="cp-diagnosis" data-action="cp-update-summary" data-field="diagnosis" value="${esc(diagnosis)}" style="width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#F8FAFC;font-size:13px;color:#111B2E;font-weight:600;">
             </div>
             <div>
               <label style="font-size:12px;font-weight:600;color:#758395;display:block;margin-bottom:6px;">Clinical Findings</label>
-              <input type="text" id="cp-findings" value="${esc(clinicalFindings)}" style="width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#F8FAFC;font-size:13px;color:#111B2E;">
+              <input type="text" id="cp-findings" data-action="cp-update-summary" data-field="clinical_findings" value="${esc(clinicalFindings)}" style="width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#F8FAFC;font-size:13px;color:#111B2E;">
             </div>
             <div>
               <label style="font-size:12px;font-weight:600;color:#758395;display:block;margin-bottom:6px;">Precautions</label>
-              <input type="text" id="cp-precautions" value="${esc(precautions)}" style="width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#F8FAFC;font-size:13px;color:#111B2E;">
+              <input type="text" id="cp-precautions" data-action="cp-update-summary" data-field="precautions" value="${esc(precautions)}" style="width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#F8FAFC;font-size:13px;color:#111B2E;">
             </div>
           </div>
         </div>
@@ -13598,8 +13619,13 @@ document.addEventListener('click', async e => {
     else if (a === 'plan-switch-patient') {
       const pid = b.value;
       selected = pid;
-      planDraft = { patientId: pid };
+      planDraft = null;
       render();
+    }
+    else if (a === 'cp-update-summary') {
+      if (!planDraft) planDraft = {};
+      const f = b.dataset.field;
+      if (f) planDraft[f] = b.value;
     }
     else if (a === 'plan-tab') {
       carePlanActiveTab = b.dataset.tab || 'summary';
