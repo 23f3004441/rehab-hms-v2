@@ -13320,3 +13320,55 @@ dialog.modal-book-card .modal-body-scroll::-webkit-scrollbar-thumb:hover {
 .btn-book-submit:hover {
   background: #0f766e;
 }
+/* ---- Unwanted cursor elimination and single-view modal styling ---- */
+dialog,
+dialog label,
+dialog div,
+dialog p,
+dialog span,
+dialog td,
+dialog th,
+dialog table,
+dialog thead,
+dialog tbody,
+dialog tr {
+  caret-color: transparent !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+dialog input[type="text"]:focus,
+dialog input[type="number"]:focus,
+dialog textarea:focus {
+  caret-color: #0F766E !important;
+  cursor: text !important;
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+dialog select,
+dialog button,
+dialog input[type="date"],
+dialog input[type="time"],
+dialog input[type="checkbox"] {
+  caret-color: transparent !important;
+  cursor: pointer !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+/* Ensure schedulePlanSessions modal is fixed in single view without outer modal scrollbars */
+#form[data-form="schedulePlanSessions"] .form-grid,
+dialog[open] #form[data-form="schedulePlanSessions"] .form-grid {
+  overflow: hidden !important;
+  max-height: none !important;
+  padding-right: 0 !important;
+  gap: 10px !important;
+}
+
+#manual-slots-wrap {
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  max-height: 250px !important;
+  width: 100% !important;
+}

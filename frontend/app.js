@@ -14148,23 +14148,23 @@ document.addEventListener('click', async e => {
 
       tbody.innerHTML = newRows.map((sl, idx) => `
         <tr class="manual-slot-row" style="border-bottom:1px solid #F1F5F9;">
-          <td style="padding:8px 10px;text-align:center;font-weight:700;color:#64748B;" class="manual-slot-num">${idx + 1}</td>
-          <td style="padding:8px 10px;">
-            <input type="date" class="manual-slot-date" value="${sl.date}" required style="width:100%;padding:6px 8px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+          <td style="padding:5px 6px;text-align:center;font-weight:700;color:#64748B;" class="manual-slot-num">${idx + 1}</td>
+          <td style="padding:5px 6px;">
+            <input type="date" class="manual-slot-date" value="${sl.date}" required style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;">
           </td>
-          <td style="padding:8px 10px;">
-            <input type="time" class="manual-slot-time" value="${sl.time}" required style="width:100%;padding:6px 8px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+          <td style="padding:5px 6px;">
+            <input type="time" class="manual-slot-time" value="${sl.time}" required style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;">
           </td>
-          <td style="padding:8px 10px;">
-            <select class="manual-slot-th" style="width:100%;padding:6px 8px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;background:#fff;">
+          <td style="padding:5px 6px;">
+            <select class="manual-slot-th" style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;background:#fff;">
               ${therapists.map(t => `<option value="${t.id}" ${t.id === sl.therapist ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
             </select>
           </td>
-          <td style="padding:8px 10px;">
-            <input type="text" class="manual-slot-rm" value="${esc(sl.room)}" style="width:100%;padding:6px 8px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+          <td style="padding:5px 6px;">
+            <input type="text" class="manual-slot-rm" value="${esc(sl.room)}" style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;">
           </td>
-          <td style="padding:8px 10px;text-align:center;">
-            <button type="button" class="btn-remove-slot" data-action="remove-manual-slot" style="background:#FEE2E2;border:none;color:#DC2626;width:28px;height:28px;border-radius:6px;font-weight:700;cursor:pointer;font-size:14px;display:inline-flex;align-items:center;justify-content:center;" title="Remove this session slot">×</button>
+          <td style="padding:5px 6px;text-align:center;">
+            <button type="button" class="btn-remove-slot" data-action="remove-manual-slot" style="background:#FEE2E2;border:none;color:#DC2626;width:24px;height:24px;border-radius:4px;font-weight:700;cursor:pointer;font-size:13px;display:inline-flex;align-items:center;justify-content:center;" title="Remove this session slot">×</button>
           </td>
         </tr>
       `).join('');
@@ -14186,23 +14186,23 @@ document.addEventListener('click', async e => {
       tr.className = 'manual-slot-row';
       tr.style.borderBottom = '1px solid #F1F5F9';
       tr.innerHTML = `
-        <td style="padding:8px 10px;text-align:center;font-weight:700;color:#64748B;" class="manual-slot-num">${curRows + 1}</td>
-        <td style="padding:8px 10px;">
-          <input type="date" class="manual-slot-date" value="${C.today()}" required style="width:100%;padding:6px 8px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+        <td style="padding:5px 6px;text-align:center;font-weight:700;color:#64748B;" class="manual-slot-num">${curRows + 1}</td>
+        <td style="padding:5px 6px;">
+          <input type="date" class="manual-slot-date" value="${C.today()}" required style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;">
         </td>
-        <td style="padding:8px 10px;">
-          <input type="time" class="manual-slot-time" value="${timeVal}" required style="width:100%;padding:6px 8px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+        <td style="padding:5px 6px;">
+          <input type="time" class="manual-slot-time" value="${timeVal}" required style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;">
         </td>
-        <td style="padding:8px 10px;">
-          <select class="manual-slot-th" style="width:100%;padding:6px 8px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;background:#fff;">
+        <td style="padding:5px 6px;">
+          <select class="manual-slot-th" style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;background:#fff;">
             ${therapists.map(t => `<option value="${t.id}" ${t.id === thVal ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
           </select>
         </td>
-        <td style="padding:8px 10px;">
-          <input type="text" class="manual-slot-rm" value="${esc(rmVal)}" style="width:100%;padding:6px 8px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+        <td style="padding:5px 6px;">
+          <input type="text" class="manual-slot-rm" value="${esc(rmVal)}" style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;">
         </td>
-        <td style="padding:8px 10px;text-align:center;">
-          <button type="button" class="btn-remove-slot" data-action="remove-manual-slot" style="background:#FEE2E2;border:none;color:#DC2626;width:28px;height:28px;border-radius:6px;font-weight:700;cursor:pointer;font-size:14px;display:inline-flex;align-items:center;justify-content:center;" title="Remove this session slot">×</button>
+        <td style="padding:5px 6px;text-align:center;">
+          <button type="button" class="btn-remove-slot" data-action="remove-manual-slot" style="background:#FEE2E2;border:none;color:#DC2626;width:24px;height:24px;border-radius:4px;font-weight:700;cursor:pointer;font-size:13px;display:inline-flex;align-items:center;justify-content:center;" title="Remove this session slot">×</button>
         </td>
       `;
       tbody.appendChild(tr);
@@ -14265,117 +14265,121 @@ document.addEventListener('click', async e => {
       }
 
       modal(`Manual Session Allocation: ${getPlanDisplayCode(pl)}`, `
-        <div style="grid-column: 1 / -1; width: 100%; display: flex; flex-direction: column; gap: 14px;">
-        <div style="font-size:13px;color:#475569;background:#F0FDFA;border:1px solid #CCFBF1;padding:12px 16px;border-radius:8px;width:100%;box-sizing:border-box;">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <b style="color:#0F766E;font-size:14px;">Manual Treatment Session Allocation</b>
-            <span class="badge teal" id="manual-slots-badge">${remaining} Session(s) to Allocate</span>
+        <div style="grid-column: 1 / -1; width: 100%; display: flex; flex-direction: column; gap: 8px;">
+        
+        <!-- COMPACT PATIENT INFO STRIP -->
+        <div style="font-size:12px;color:#475569;background:#F0FDFA;border:1px solid #CCFBF1;padding:7px 12px;border-radius:6px;width:100%;box-sizing:border-box;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+          <div>
+            Patient: <b style="color:#0F172A;">${esc(pt.name || 'Patient')}</b> (${getPatientDisplayCode(pt)}) &nbsp;•&nbsp; Protocol: <b style="color:#0F172A;">${esc(pl.diagnosis || 'Rehab Protocol')}</b> &nbsp;•&nbsp; Setting: <span class="badge teal" style="font-size:11px;padding:1px 6px;">${esc(cSetting)}</span>
           </div>
-          <div style="margin-top:6px;font-size:12.5px;">
-            Patient: <b>${esc(pt.name || 'Patient')}</b> (${getPatientDisplayCode(pt)}) · Care Protocol: <b>${esc(pl.diagnosis || 'Rehab Protocol')}</b> · Setting: <b>${esc(cSetting)}</b>
-          </div>
-          <div style="margin-top:4px;color:#0F766E;font-size:12px;">
-            Total Prescribed: <b>${tot}</b> | Done: <b>${done}</b> | Already Scheduled: <b>${existingBooked}</b> | Remaining: <b>${remaining}</b>
+          <div style="color:#0F766E;font-weight:600;font-size:12px;">
+            Total: <b>${tot}</b> &nbsp;|&nbsp; Done: <b>${done}</b> &nbsp;|&nbsp; Scheduled: <b>${existingBooked}</b> &nbsp;|&nbsp; <span style="background:#0F766E;color:#fff;padding:2px 8px;border-radius:10px;font-weight:700;" id="manual-slots-badge">${remaining} to Allocate</span>
           </div>
         </div>
 
-        <!-- SECTION 1: Decide Treatment Days & Defaults (Quick Helper) -->
-        <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:12px;margin-bottom:14px;">
-          <div style="font-weight:700;font-size:13px;color:#1E293B;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
-            <span>1. Decide Treatment Days &amp; Defaults</span>
-            <small style="color:#64748B;font-weight:normal;">Select days or adjust each slot individually below</small>
-          </div>
-          
-          <div style="margin-bottom:10px;">
-            <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:6px;">Decide Days of the Week:</label>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;" id="manual-sched-days-wrap">
-              ${[
-                { name: 'Mon', val: 1, checked: true },
-                { name: 'Tue', val: 2, checked: false },
-                { name: 'Wed', val: 3, checked: true },
-                { name: 'Thu', val: 4, checked: false },
-                { name: 'Fri', val: 5, checked: true },
-                { name: 'Sat', val: 6, checked: false }
-              ].map(d => `
-                <label style="display:inline-flex;align-items:center;gap:5px;background:#fff;border:1px solid #CBD5E1;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;user-select:none;">
-                  <input type="checkbox" class="manual-day-chk" value="${d.val}" ${d.checked ? 'checked' : ''} style="cursor:pointer;accent-color:#168F88;">
-                  <span>${d.name}</span>
-                </label>
-              `).join('')}
+        <!-- SECTION 1: Decide Treatment Days & Defaults (Compact single-view toolbar) -->
+        <div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:6px;padding:8px 12px;width:100%;box-sizing:border-box;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span style="font-weight:700;font-size:12px;color:#1E293B;">1. Treatment Days:</span>
+              <div style="display:flex;gap:4px;" id="manual-sched-days-wrap">
+                ${[
+                  { name: 'Mon', val: 1, checked: true },
+                  { name: 'Tue', val: 2, checked: false },
+                  { name: 'Wed', val: 3, checked: true },
+                  { name: 'Thu', val: 4, checked: false },
+                  { name: 'Fri', val: 5, checked: true },
+                  { name: 'Sat', val: 6, checked: false }
+                ].map(d => `
+                  <label style="display:inline-flex;align-items:center;gap:3px;background:#fff;border:1px solid #CBD5E1;border-radius:4px;padding:2px 7px;font-size:11.5px;font-weight:600;cursor:pointer;user-select:none;">
+                    <input type="checkbox" class="manual-day-chk" value="${d.val}" ${d.checked ? 'checked' : ''} style="cursor:pointer;accent-color:#168F88;margin:0;">
+                    <span>${d.name}</span>
+                  </label>
+                `).join('')}
+              </div>
             </div>
+            <small style="color:#64748B;font-size:11px;">Adjust days or edit each slot in table below</small>
           </div>
 
-          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:8px;align-items:flex-end;">
+          <div style="display:grid;grid-template-columns: 135px 105px 1fr 1fr 90px 125px;gap:8px;align-items:flex-end;">
             <div>
-              <label style="font-size:11.5px;color:#64748B;font-weight:600;display:block;margin-bottom:2px;">Start Date</label>
-              <input type="date" id="manual-sched-start" name="start_date" value="${C.today()}" style="width:100%;padding:5px 8px;font-size:12px;border:1px solid #CBD5E1;border-radius:6px;">
+              <label style="font-size:11px;color:#64748B;font-weight:600;display:block;margin-bottom:2px;">Start Date</label>
+              <input type="date" id="manual-sched-start" name="start_date" value="${C.today()}" style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;">
             </div>
             <div>
-              <label style="font-size:11.5px;color:#64748B;font-weight:600;display:block;margin-bottom:2px;">Default Time</label>
-              <input type="time" id="manual-sched-time" name="time" value="10:00" style="width:100%;padding:5px 8px;font-size:12px;border:1px solid #CBD5E1;border-radius:6px;">
+              <label style="font-size:11px;color:#64748B;font-weight:600;display:block;margin-bottom:2px;">Time</label>
+              <input type="time" id="manual-sched-time" name="time" value="10:00" style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;">
             </div>
             <div>
-              <label style="font-size:11.5px;color:#64748B;font-weight:600;display:block;margin-bottom:2px;">Default Clinician</label>
-              <select id="manual-sched-th" name="therapist" style="width:100%;padding:5px 8px;font-size:12px;border:1px solid #CBD5E1;border-radius:6px;">
+              <label style="font-size:11px;color:#64748B;font-weight:600;display:block;margin-bottom:2px;">Clinician</label>
+              <select id="manual-sched-th" name="therapist" style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;background:#fff;">
                 ${therapists.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}
               </select>
             </div>
             <div>
-              <label style="font-size:11.5px;color:#64748B;font-weight:600;display:block;margin-bottom:2px;">Default Room</label>
-              <input type="text" id="manual-sched-rm" name="room" value="${esc(defRoom)}" style="width:100%;padding:5px 8px;font-size:12px;border:1px solid #CBD5E1;border-radius:6px;">
+              <label style="font-size:11px;color:#64748B;font-weight:600;display:block;margin-bottom:2px;">Room</label>
+              <input type="text" id="manual-sched-rm" name="room" value="${esc(defRoom)}" style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;">
             </div>
             <div>
-              <label style="font-size:11.5px;color:#64748B;font-weight:600;display:block;margin-bottom:2px;">Duration (mins)</label>
-              <input type="number" id="manual-sched-dur" name="duration" value="${defDuration}" style="width:100%;padding:5px 8px;font-size:12px;border:1px solid #CBD5E1;border-radius:6px;">
+              <label style="font-size:11px;color:#64748B;font-weight:600;display:block;margin-bottom:2px;">Duration</label>
+              <input type="number" id="manual-sched-dur" name="duration" value="${defDuration}" style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;">
             </div>
             <div>
-              <button type="button" data-action="autofill-manual-slots" data-remaining="${remaining}" style="width:100%;background:#0D9488;color:#fff;border:none;padding:7px 10px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;">
+              <button type="button" data-action="autofill-manual-slots" data-remaining="${remaining}" style="width:100%;background:#0D9488;color:#fff;border:none;padding:5px 8px;border-radius:4px;font-size:11.5px;font-weight:700;cursor:pointer;">
                 🔄 Auto-Fill Dates
               </button>
             </div>
           </div>
         </div>
 
-        <!-- SECTION 2: Manual Session Slots Table -->
-        <div style="border:1px solid #CBD5E1;border-radius:8px;overflow:hidden;width:100%;box-sizing:border-box;">
-          <div style="background:#F1F5F9;padding:10px 16px;display:flex;justify-content:space-between;align-items:center;">
-            <strong style="font-size:13.5px;color:#1E293B;">2. Decide / Edit Individual Session Dates &amp; Times</strong>
-            <button type="button" data-action="add-manual-slot" style="background:#fff;border:1px solid #0D9488;color:#0F766E;padding:6px 14px;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;">
+        <!-- SECTION 2: Manual Session Slots Table (Fixed single view, zero horizontal scrollbar) -->
+        <div style="border:1px solid #CBD5E1;border-radius:6px;overflow:hidden;width:100%;box-sizing:border-box;">
+          <div style="background:#F1F5F9;padding:6px 12px;display:flex;justify-content:space-between;align-items:center;">
+            <strong style="font-size:12.5px;color:#1E293B;">2. Decide / Edit Individual Session Dates &amp; Times</strong>
+            <button type="button" data-action="add-manual-slot" style="background:#fff;border:1px solid #0D9488;color:#0F766E;padding:3px 10px;border-radius:4px;font-size:11.5px;font-weight:700;cursor:pointer;">
               + Add Session Slot
             </button>
           </div>
-          <div style="max-height:280px;overflow-y:auto;background:#fff;">
-            <table style="width:100%;border-collapse:collapse;font-size:12.5px;table-layout:fixed;">
+          <div id="manual-slots-wrap" style="max-height:240px;overflow-y:auto;overflow-x:hidden;background:#fff;width:100%;">
+            <table style="width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed;">
+              <colgroup>
+                <col style="width:38px;">
+                <col style="width:145px;">
+                <col style="width:105px;">
+                <col style="width:230px;">
+                <col style="width:auto;">
+                <col style="width:45px;">
+              </colgroup>
               <thead style="background:#F8FAFC;position:sticky;top:0;z-index:2;border-bottom:1px solid #E2E8F0;">
                 <tr>
-                  <th style="padding:8px 10px;text-align:center;width:45px;color:#64748B;">#</th>
-                  <th style="padding:8px 10px;text-align:left;width:160px;color:#64748B;">Date *</th>
-                  <th style="padding:8px 10px;text-align:left;width:120px;color:#64748B;">Time</th>
-                  <th style="padding:8px 10px;text-align:left;width:260px;color:#64748B;">Clinician</th>
-                  <th style="padding:8px 10px;text-align:left;color:#64748B;">Room / Location</th>
-                  <th style="padding:8px 10px;text-align:center;width:55px;color:#64748B;">Action</th>
+                  <th style="padding:6px 8px;text-align:center;color:#64748B;">#</th>
+                  <th style="padding:6px 8px;text-align:left;color:#64748B;">Date *</th>
+                  <th style="padding:6px 8px;text-align:left;color:#64748B;">Time</th>
+                  <th style="padding:6px 8px;text-align:left;color:#64748B;">Clinician</th>
+                  <th style="padding:6px 8px;text-align:left;color:#64748B;">Room / Location</th>
+                  <th style="padding:6px 8px;text-align:center;color:#64748B;">Action</th>
                 </tr>
               </thead>
               <tbody id="manual-slots-tbody">
                 ${draftSlots.map((sl, idx) => `
                   <tr class="manual-slot-row" style="border-bottom:1px solid #F1F5F9;">
-                    <td style="padding:8px 10px;text-align:center;font-weight:700;color:#64748B;" class="manual-slot-num">${idx + 1}</td>
-                    <td style="padding:8px 10px;">
-                      <input type="date" class="manual-slot-date" value="${sl.date}" required style="width:100%;padding:6px 8px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                    <td style="padding:5px 6px;text-align:center;font-weight:700;color:#64748B;" class="manual-slot-num">${idx + 1}</td>
+                    <td style="padding:5px 6px;">
+                      <input type="date" class="manual-slot-date" value="${sl.date}" required style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;">
                     </td>
-                    <td style="padding:8px 10px;">
-                      <input type="time" class="manual-slot-time" value="${sl.time}" required style="width:100%;padding:6px 8px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                    <td style="padding:5px 6px;">
+                      <input type="time" class="manual-slot-time" value="${sl.time}" required style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;">
                     </td>
-                    <td style="padding:8px 10px;">
-                      <select class="manual-slot-th" style="width:100%;padding:6px 8px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;background:#fff;">
+                    <td style="padding:5px 6px;">
+                      <select class="manual-slot-th" style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;background:#fff;">
                         ${therapists.map(t => `<option value="${t.id}" ${t.id === sl.therapist ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
                       </select>
                     </td>
-                    <td style="padding:8px 10px;">
-                      <input type="text" class="manual-slot-rm" value="${esc(sl.room)}" style="width:100%;padding:6px 8px;font-size:12.5px;border:1px solid #CBD5E1;border-radius:6px;box-sizing:border-box;">
+                    <td style="padding:5px 6px;">
+                      <input type="text" class="manual-slot-rm" value="${esc(sl.room)}" style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;">
                     </td>
-                    <td style="padding:8px 10px;text-align:center;">
-                      <button type="button" class="btn-remove-slot" data-action="remove-manual-slot" style="background:#FEE2E2;border:none;color:#DC2626;width:28px;height:28px;border-radius:6px;font-weight:700;cursor:pointer;font-size:14px;display:inline-flex;align-items:center;justify-content:center;" title="Remove this session slot">×</button>
+                    <td style="padding:5px 6px;text-align:center;">
+                      <button type="button" class="btn-remove-slot" data-action="remove-manual-slot" style="background:#FEE2E2;border:none;color:#DC2626;width:24px;height:24px;border-radius:4px;font-weight:700;cursor:pointer;font-size:13px;display:inline-flex;align-items:center;justify-content:center;" title="Remove this session slot">×</button>
                     </td>
                   </tr>
                 `).join('')}
