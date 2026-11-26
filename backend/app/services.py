@@ -1289,8 +1289,21 @@ def complete_therapy_session(db, appt: Appointment, data: dict, actor: User, fee
         charge(db, pid, charged_fee, f'Physiotherapy Session ({ses_code})', 'session:' + appt.id, actor)
 
     # Consumables / inventory deduction
+    confirmed_consumables = data.get('confirmed_consumables') or []
+    if isinstance(confirmed_consumables, list) and confirmed_consumables:
+        for c in confirmed_consumables:
+            if isinstance(c, dict):
+                c_name = c.get('item_name') or c.get('name')
+                c_qty = int(c.get('qty', 1) or 1)
+                if c_name:
+                    itm = db.scalar(select(InventoryItem).where(InventoryItem.name.ilike(f"%{c_name}%")).limit(1))
+                    if itm:
+                        itm.quantity = max(0, itm.quantity - c_qty)
+                        itm.status = 'In stock' if itm.quantity > itm.reorder_level else ('Low stock' if itm.quantity > 0 else 'Out of stock')
+                        db.add(UsageLog(item_id=itm.id, session_id=appt.id, patient_id=pid, quantity=c_qty, data={'used_by': actor.name, 'session': ses_code, 'item': itm.name}))
+
     eq_items = data.get('equipment_used') or data.get('consumable_used') or ''
-    if eq_items:
+    if eq_items and not confirmed_consumables:
         eq_names = [e.strip() for e in str(eq_items).split(',') if e.strip()]
         for eq_name in eq_names:
             itm = db.scalar(select(InventoryItem).where(InventoryItem.name.ilike(f"%{eq_name}%")).limit(1))

@@ -5628,19 +5628,6 @@ function viewRegistrationSuccess(p, title = 'Patient Journey') {
             <span style="font-size:13.5px;color:#047857;">Official Patient Identifier: <strong>${esc(patientCode)}</strong> • Record is now live in Patient Directory & Scheduling.</span>
           </div>
         </div>
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-          <button type="button" class="primary" data-action="set-profile-sub-tab" data-value="Overview" style="font-size:13px;padding:8px 18px;font-weight:700;background:#0d9488;color:#FFFFFF;border-radius:8px;border:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 8px rgba(13,148,136,0.3);">
-            📋 Clinical Overview →
-          </button>
-          <button type="button" class="light" data-action="success-start-assessment" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;">
-            🩺 Clinical Assessment
-          </button>
-          <button type="button" class="light" data-action="open-journey-pdf-menu" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1.5px solid #10b981;color:#065f46;border-radius:8px;cursor:pointer;font-weight:700;display:inline-flex;align-items:center;gap:6px;box-shadow:0 1px 3px rgba(16,185,129,0.15);" title="Generate dynamic clinical journey PDF with discharge summary & WhatsApp share">
-            📄 Journey &amp; Discharge PDF ▾
-          </button>
-          ${canSendWA() ? `<button type="button" class="light wa-action-btn" data-action="wa-open" data-value="${esc(p.id)}" style="font-size:12.5px;padding:7px 14px;">${WA_ICON} WhatsApp Card</button>` : ''}
-          <button type="button" class="light" data-action="success-reset-reg" style="font-size:12.5px;padding:7px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;">+ Register Another</button>
-        </div>
       </div>
 
       <!-- Real-Time Patient Journey Stepper Header -->
@@ -5755,7 +5742,6 @@ function viewRegistrationSuccess(p, title = 'Patient Journey') {
                 <button type="button" class="primary wa-quick-btn" data-action="wa-quick" data-value="${esc(p.id)}" data-recipient="patient" style="background:#16a34a;border-color:#16a34a;font-size:12.5px;padding:8px 14px;">${WA_ICON.replace('#16a34a', '#fff')} Open in WhatsApp</button>
                 <button type="button" class="light wa-action-btn" data-action="wa-open" data-value="${esc(p.id)}" style="font-size:12.5px;padding:8px 14px;">${s?.whatsapp?.configured ? 'Review &amp; send (Cloud API)' : 'Review message'}</button>
                 ${cgName ? `<button type="button" class="light wa-quick-btn" data-action="wa-quick" data-value="${esc(p.id)}" data-recipient="caregiver" style="font-size:12px;padding:7px 12px;background:#f0fdf4;color:#166534;border:1px solid #86efac;">${WA_ICON} Open for caregiver (${esc(cgName)})</button>` : ''}
-                <button type="button" class="light" data-action="wa-copy-msg" style="font-size:12px;padding:7px 12px;border-radius:8px;">📋 Copy text</button>
               ` : '<span class="wa-muted" style="font-size:12.5px;">Your role cannot send patient messages.</span>'}
             </div>
           </div>
@@ -6822,10 +6808,6 @@ function viewNewRegistration() {
                   <div>
                     <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Calculated BMI</label>
                     <input type="text" id="reg-bmi" name="bmi" value="${esc(d.bmi || '')}" readonly placeholder="—" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #e2e8f0;background:#f1f5f9;font-size:13px;font-weight:600;color:#334155;">
-                  </div>
-                  <div>
-                    <label style="font-size:12px;font-weight:600;color:#475569;display:block;margin-bottom:4px;">Pain Scale (VAS 0–10)</label>
-                    <input type="number" id="reg-pain" name="pain_score" value="${esc(d.pain_score || '')}" min="0" max="10" placeholder="0 - 10" style="width:100%;padding:8px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;">
                   </div>
                 </div>
               </div>
@@ -18340,10 +18322,66 @@ function painDeltaText(b, a) {
   return `Pain increased to ${after} / 10 (Review tolerance)`;
 }
 
+// Global safety modal closer
+function closeModal() {
+  const dlg = document.getElementById('dialog') || (typeof $ !== 'undefined' && $('#dialog'));
+  if (dlg) {
+    try { if (dlg.open) dlg.close(); } catch (_) {}
+    dlg.removeAttribute('open');
+    dlg.className = '';
+    dlg.innerHTML = '';
+  }
+}
+
+// Clinical Therapy Templates Provider
+function listTherapyTemplates() {
+  const tpls = s?.therapyTemplates || [];
+  if (Array.isArray(tpls) && tpls.length > 0) return tpls;
+  return [
+    {
+      id: 'TPL-0001',
+      name: 'Low Back Pain Protocol',
+      description: 'Lumbar stabilization, core activation, and therapeutic ultrasound',
+      treatments: [
+        { name: 'Manual Therapy & Joint Mobilization', duration: 15 },
+        { name: 'Therapeutic Ultrasound (1 MHz / 3 MHz)', duration: 10 }
+      ],
+      exercises: [
+        { name: 'Supine Bridging with Core Bracing', sets: 3, reps: '12 reps' },
+        { name: 'McKenzie Lumbar Extension in Prone', sets: 3, reps: '10 reps' }
+      ],
+      equipment: [
+        { name: 'Ultrasound Gel (5L Canister)', qty: 1, unit: 'canister', is_consumable: true },
+        { name: 'Exercise Mat', qty: 1, unit: 'unit', is_consumable: false }
+      ]
+    },
+    {
+      id: 'TPL-0002',
+      name: 'Cervical Spondylosis Protocol',
+      description: 'Cervical mobilization, traction, and scapular retractions',
+      treatments: [
+        { name: 'Interferential Therapy (IFT / TENS)', duration: 15 },
+        { name: 'Cervical / Lumbar Mechanical Traction', duration: 15 }
+      ],
+      exercises: [
+        { name: 'Chin Tucks & Scapular Retraction', sets: 3, reps: '10 reps' },
+        { name: 'Isometric Neck Strengthening', sets: 3, reps: '10 reps' }
+      ],
+      equipment: [
+        { name: 'TENS Electrode Pads (4-pack)', qty: 1, unit: 'pack', is_consumable: true },
+        { name: 'Cervical Traction Collar', qty: 1, unit: 'unit', is_consumable: false }
+      ]
+    }
+  ];
+}
+
 // Helper: Retrieve or initialize Smart Session Data for an appointment
 function getSmartSessionData(curAppt) {
   if (!curAppt) return null;
-  const apptId = curAppt.id;
+  const apptId = typeof curAppt === 'string' ? curAppt : curAppt.id;
+  const curApptObj = typeof curAppt === 'string'
+    ? ((s?.appointments || []).find(x => x.id === curAppt) || { id: curAppt })
+    : curAppt;
 
   if (smartSessionDrafts[apptId]) {
     return smartSessionDrafts[apptId];
@@ -18364,9 +18402,9 @@ function getSmartSessionData(curAppt) {
   // Initialize fresh session draft from patient and care plan
   const allPatients = s?.patients || [];
   const allPlans = s?.plans || [];
-  const p = patient(curAppt.patient) || allPatients.find(x => x.id === curAppt.patient);
+  const p = patient(curApptObj.patient) || allPatients.find(x => x.id === curApptObj.patient);
   const pData = p?.data || {};
-  const plan = allPlans.find(pl => pl.id === curAppt.plan || (pl.patient === p?.id && pl.status === 'Active')) || allPlans.find(pl => pl.patient === p?.id) || {};
+  const plan = allPlans.find(pl => pl.id === curApptObj.plan || (pl.patient === p?.id && pl.status === 'Active')) || allPlans.find(pl => pl.patient === p?.id) || {};
   const totalSessions = plan.total_sessions || plan.data?.total_sessions || 12;
   const sessionsDone = plan.sessions_done || plan.data?.sessions_done || 0;
   const sessionNum = Math.min(totalSessions, sessionsDone + 1);
@@ -18465,7 +18503,7 @@ function getSmartSessionData(curAppt) {
 
   const draft = {
     apptId: apptId,
-    patientId: p?.id || curAppt.patient,
+    patientId: p?.id || curApptObj.patient,
     planId: plan.id || '',
     sessionNumber: sessionNum,
     totalSessions: totalSessions,
@@ -19048,23 +19086,26 @@ function renderSmartTodaysRoster() {
 function renderSmartSessionWorkspace(curAppt) {
   const allPatients = s?.patients || [];
   const allPlans = s?.plans || [];
-  const allTemplates = s?.therapyTemplates || [];
-  const p = patient(curAppt.patient) || allPatients.find(x => x.id === curAppt.patient);
+  const allTemplates = listTherapyTemplates();
+  const curApptObj = typeof curAppt === 'string'
+    ? ((s?.appointments || []).find(x => x.id === curAppt) || { id: curAppt })
+    : curAppt;
+  const p = patient(curApptObj.patient) || allPatients.find(x => x.id === curApptObj.patient);
   if (!p) {
     return `<div class="card" style="padding:32px;text-align:center;">Patient not found. <button type="button" class="light" data-action="smart-back-to-roster">Back</button></div>`;
   }
 
-  const sessionData = getSmartSessionData(curAppt);
+  const sessionData = getSmartSessionData(curApptObj);
   const pData = p.data || {};
-  const plan = allPlans.find(pl => pl.id === curAppt.plan || (pl.patient === p.id && pl.status === 'Active')) || allPlans.find(pl => pl.patient === p.id) || {};
+  const plan = allPlans.find(pl => pl.id === curApptObj.plan || (pl.patient === p.id && pl.status === 'Active')) || allPlans.find(pl => pl.patient === p.id) || {};
   const summary = calculateSmartSummary(sessionData);
 
   // Compute Next Session date (search next scheduled appointment or estimate +2 days)
   const allAppts = s?.appointments || [];
-  const futureAppt = allAppts.find(a => a.patient === p.id && a.date > (curAppt.date || C.today()) && a.status !== 'Cancelled');
+  const futureAppt = allAppts.find(a => a.patient === p.id && a.date > (curApptObj.date || C.today()) && a.status !== 'Cancelled');
   let nextSessionDate = futureAppt ? futureAppt.date : '';
   if (!nextSessionDate) {
-    const d = new Date((curAppt.date || C.today()) + 'T00:00:00');
+    const d = new Date((curApptObj.date || C.today()) + 'T00:00:00');
     d.setDate(d.getDate() + 2);
     nextSessionDate = d.toISOString().slice(0, 10);
   }
@@ -19305,7 +19346,7 @@ function renderSmartSessionWorkspace(curAppt) {
                       <div class="smart-item-sub">${esc(item.desc || item.category)}</div>
                     </div>
                     <span class="smart-item-type-badge ${badgeClass}">${badgeLabel}</span>
-                    <button type="button" class="smart-btn-add ${isSelected ? 'added' : ''}" data-action="smart-add-library-item" data-id="${item.id}" data-type="${item.type}" data-name="${esc(item.name)}">
+                    <button type="button" class="smart-btn-add ${isSelected ? 'added' : ''}" data-action="smart-add-library-item" data-id="${item.id}" data-type="${item.type}" data-name="${esc(item.name)}" data-duration="${item.defDuration || 15}" data-sets="${item.defSets || 3}" data-reps="${item.defReps || '10 reps'}" data-consumable="${item.isConsumable || false}" data-unit="${esc(item.unit || 'unit')}">
                       ${isSelected ? '✓ Added' : '+ Add'}
                     </button>
                   </div>
@@ -19677,11 +19718,12 @@ document.addEventListener('click', async e => {
 
   // 5. Setup Options (Care Plan, Last Session, Template, Blank)
   if (a === 'smart-setup-option') {
-    const opt = b.dataset.value;
+    const opt = b.dataset.setup || b.dataset.value;
     if (smartSessionApptId) {
       const curAppt = (s?.appointments || []).find(x => x.id === smartSessionApptId);
       if (curAppt) {
-        const data = getSmartSessionData(curAppt.id);
+        const data = getSmartSessionData(curAppt);
+        data.setupSource = opt;
         data.setupOption = opt;
 
         if (opt === 'blank') {
@@ -19700,12 +19742,12 @@ document.addEventListener('click', async e => {
                   { name: 'Therapeutic Ultrasound (1 MHz / 3 MHz)', plannedDuration: 10, actualDuration: 10, status: 'Planned' }
                 ];
             data.exercises = (plan.prescriptions || []).length > 0
-              ? plan.prescriptions.map(pr => ({ name: pr.exercise_name || pr.name || 'McKenzie Lumbar Extension in Prone', plannedSets: pr.sets || 3, plannedReps: pr.reps || 10, actualSets: pr.sets || 3, actualReps: pr.reps || 10, status: 'Planned' }))
+              ? plan.prescriptions.map(pr => ({ name: pr.exercise_name || pr.name || 'McKenzie Lumbar Extension in Prone', plannedSets: pr.sets || 3, plannedReps: pr.reps || '10 reps', actualSets: pr.sets || 3, actualReps: pr.reps || '10 reps', status: 'Planned' }))
               : [
-                  { name: 'Supine Bridging with Core Bracing', plannedSets: 3, plannedReps: 12, actualSets: 3, actualReps: 12, status: 'Planned' },
-                  { name: 'McKenzie Lumbar Extension in Prone', plannedSets: 3, plannedReps: 10, actualSets: 3, actualReps: 10, status: 'Planned' }
+                  { name: 'Supine Bridging with Core Bracing', plannedSets: 3, plannedReps: '12 reps', actualSets: 3, actualReps: '12 reps', status: 'Planned' },
+                  { name: 'McKenzie Lumbar Extension in Prone', plannedSets: 3, plannedReps: '10 reps', actualSets: 3, actualReps: '10 reps', status: 'Planned' }
                 ];
-            data.equipment = getSuggestedEquipment(p?.condition || '', data.treatments, data.exercises);
+            data.equipment = getSuggestedEquipment(data.treatments, data.exercises);
             toast('Imported activities from Active Care Plan (marked as Planned).');
           } else {
             toast('No active care plan found for this patient.');
@@ -19761,7 +19803,7 @@ document.addEventListener('click', async e => {
       data.treatments.push({ name, plannedDuration: dur, actualDuration: dur, status: 'Planned' });
     } else if (type === 'exercise') {
       const sets = parseInt(b.dataset.sets || 3);
-      const reps = parseInt(b.dataset.reps || 10);
+      const reps = b.dataset.reps || '10 reps';
       data.exercises.push({ name, plannedSets: sets, plannedReps: reps, actualSets: sets, actualReps: reps, status: 'Planned' });
     } else if (type === 'equipment') {
       const isConsumable = b.dataset.consumable === 'true';
@@ -19776,8 +19818,13 @@ document.addEventListener('click', async e => {
   if (a === 'smart-add-favorite-item') {
     if (!smartSessionApptId) return;
     const data = getSmartSessionData(smartSessionApptId);
-    const name = b.dataset.name;
-    data.treatments.push({ name, plannedDuration: 15, actualDuration: 15, status: 'Planned' });
+    const name = b.dataset.title || b.dataset.name;
+    const type = b.dataset.type || 'treatment';
+    if (type === 'exercise') {
+      data.exercises.push({ name, plannedSets: 3, plannedReps: '12 reps', actualSets: 3, actualReps: '12 reps', status: 'Planned' });
+    } else {
+      data.treatments.push({ name, plannedDuration: 15, actualDuration: 15, status: 'Planned' });
+    }
     toast(`Added "${name}"`);
     render();
     return;
@@ -19805,10 +19852,11 @@ document.addEventListener('click', async e => {
     if (!smartSessionApptId) return;
     const data = getSmartSessionData(smartSessionApptId);
     const idx = parseInt(b.dataset.index);
-    const step = parseInt(b.dataset.step || 5);
+    const step = parseInt(b.dataset.delta || b.dataset.step || 5);
     if (data.treatments && data.treatments[idx]) {
       const cur = Number(data.treatments[idx].actualDuration || data.treatments[idx].plannedDuration || 15);
       data.treatments[idx].actualDuration = Math.max(5, cur + step);
+      data.treatments[idx].plannedDuration = data.treatments[idx].actualDuration;
       render();
     }
     return;
@@ -19964,10 +20012,11 @@ document.addEventListener('click', async e => {
   if (a === 'smart-apply-template') {
     if (!smartSessionApptId) return;
     const data = getSmartSessionData(smartSessionApptId);
-    const idx = parseInt(b.dataset.index);
+    const tplId = b.dataset.tpl;
     const templates = listTherapyTemplates();
-    const tpl = templates[idx];
+    const tpl = (tplId ? templates.find(t => t.id === tplId) : null) || templates[parseInt(b.dataset.index)];
     if (tpl) {
+      data.setupSource = 'template';
       data.setupOption = 'template';
       data.treatments = (tpl.treatments || []).map(t => ({
         name: t.name || t,
@@ -19978,9 +20027,9 @@ document.addEventListener('click', async e => {
       data.exercises = (tpl.exercises || []).map(e => ({
         name: e.name || e,
         plannedSets: e.sets || 3,
-        plannedReps: e.reps || 10,
+        plannedReps: e.reps || '10 reps',
         actualSets: e.sets || 3,
-        actualReps: e.reps || 10,
+        actualReps: e.reps || '10 reps',
         status: 'Planned'
       }));
       data.equipment = (tpl.equipment || []).map(eq => ({
@@ -19993,6 +20042,27 @@ document.addEventListener('click', async e => {
       toast(`Applied template: "${tpl.name}" (marked as Planned)`);
       render();
     }
+    return;
+  }
+
+  // 18b. Open Create Template
+  if (a === 'smart-open-create-template') {
+    if (!smartSessionApptId) {
+      toast('Please start or select a session first.');
+      return;
+    }
+    const data = getSmartSessionData(smartSessionApptId);
+    modal('Save as Clinical Template', `
+      <label class="wide">Template Protocol Name *
+        <input type="text" id="tpl-name-input" required placeholder="e.g. Rotator Cuff Rehabilitation" style="margin-top:4px;">
+      </label>
+      <label class="wide" style="margin-top:10px;">Clinical Indication / Description
+        <input type="text" id="tpl-desc-input" placeholder="e.g. Protocol for shoulder strengthening & mobilization" style="margin-top:4px;">
+      </label>
+      <div style="margin-top:14px;background:#f8fafc;padding:10px 12px;border-radius:6px;border:1px solid #e2e8f0;font-size:12.5px;color:#475569;">
+        <span>Includes <b>${(data.treatments || []).length} treatments</b>, <b>${(data.exercises || []).length} exercises</b>, and <b>${(data.equipment || []).length} equipment items</b>.</span>
+      </div>
+    `, 'smartSaveTemplateAction', {}, 'Save Template', 'primary');
     return;
   }
 
@@ -20170,7 +20240,7 @@ document.addEventListener('change', e => {
   if (a === 'smart-reps-change') {
     const idx = parseInt(target.dataset.index);
     if (data.exercises[idx]) {
-      data.exercises[idx].actualReps = parseInt(target.value) || 10;
+      data.exercises[idx].actualReps = target.value;
     }
     return;
   }
