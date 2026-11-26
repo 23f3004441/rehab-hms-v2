@@ -1181,9 +1181,88 @@ function syncRegDraftFromDOM() {
   if (dobUnknown) regDraft.dob_unknown = dobUnknown.checked;
 }
 
+function syncCarePlanDraftFromDOM() {
+  if (page !== 'New Care Plan') return;
+  if (!planDraft) planDraft = {};
+  
+  const diagEl = document.getElementById('cp-diagnosis');
+  if (diagEl) planDraft.diagnosis = diagEl.value;
+  
+  const findEl = document.getElementById('cp-findings');
+  if (findEl) planDraft.clinical_findings = findEl.value;
+  
+  const precEl = document.getElementById('cp-precautions');
+  if (precEl) planDraft.precautions = precEl.value;
+  
+  const goalsEl = document.getElementById('cp-goals');
+  if (goalsEl) planDraft.goals = goalsEl.value;
+  
+  const revDateEl = document.getElementById('cp-review-date');
+  if (revDateEl) planDraft.review_date = revDateEl.value;
+
+  const checkedPathway = document.querySelector('input[name="cp-pathway"]:checked');
+  if (checkedPathway) {
+    carePlanPathway = checkedPathway.value;
+    planDraft.treatment_pathway = checkedPathway.value;
+  }
+
+  // Sync prescriptions table
+  const rowDisciplines = Array.from(document.querySelectorAll('.cp-rx-discipline')).map(el => el.value);
+  const rowFrequencies = Array.from(document.querySelectorAll('.cp-rx-frequency')).map(el => el.value);
+  const rowDurations = Array.from(document.querySelectorAll('.cp-rx-duration')).map(el => el.value);
+  const rowSessions = Array.from(document.querySelectorAll('.cp-rx-sessions')).map(el => parseInt(el.value, 10) || 10);
+  const rowClinicians = Array.from(document.querySelectorAll('.cp-rx-clinician')).map(el => el.value);
+
+  if (rowDisciplines.length > 0) {
+    carePlanPrescriptions = rowDisciplines.map((d, i) => ({
+      discipline: d,
+      frequency: rowFrequencies[i] || '3x / week',
+      duration: rowDurations[i] || '45 mins',
+      total_sessions: rowSessions[i] || 10,
+      clinician: rowClinicians[i] || 'Dr. Clinical Lead'
+    }));
+    planDraft.prescriptions = carePlanPrescriptions;
+  }
+}
+
+function syncAssessmentDraftFromDOM() {
+  if (page !== 'New Assessment' && page !== 'Clinical Assessment' && page !== 'Initial Assessment') return;
+  if (!astDraft) astDraft = {};
+
+  const diagEl = document.getElementById('ast-diagnosis');
+  if (diagEl) astDraft.diagnosis = diagEl.value;
+
+  const findEl = document.getElementById('ast-clinical-findings');
+  if (findEl) astDraft.clinical_findings = findEl.value;
+
+  const sympEl = document.getElementById('ast-reported-symptoms');
+  if (sympEl) astDraft.reported_symptoms = sympEl.value;
+
+  const precEl = document.getElementById('ast-precautions');
+  if (precEl) astDraft.precautions = precEl.value;
+
+  const typeEl = document.getElementById('ast-type');
+  if (typeEl) astDraft.assessment_type = typeEl.value;
+
+  const vasEl = document.getElementById('ast-vas-score');
+  if (vasEl && vasEl.value !== '') astDraft.vas_score = Number(vasEl.value);
+
+  const romEl = document.getElementById('ast-rom-notes');
+  if (romEl) astDraft.rom_notes = romEl.value;
+
+  const mmtEl = document.getElementById('ast-mmt-notes');
+  if (mmtEl) astDraft.mmt_notes = mmtEl.value;
+
+  const pastEl = document.getElementById('ast-past-history-opt');
+  if (pastEl) astDraft.past_history = pastEl.value;
+}
+
 let lastRenderedPage = null;
 
 function render() {
+  syncRegDraftFromDOM();
+  syncCarePlanDraftFromDOM();
+  syncAssessmentDraftFromDOM();
   if (!user) {
     loginScreen();
     return;
@@ -11733,30 +11812,9 @@ function viewNewCarePlan() {
   const initials = (p.name || 'PT').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
   const currentCareSetting = p.current_care_setting || pData.current_care_setting || p.care_setting || pData.care_setting || 'OP';
   
-  const diagnosis = planDraft?.diagnosis || activeAst.diagnosis || astData.diagnosis || astData.provisional_diagnosis || pData.concern || 'Clinical Rehabilitation Protocol';
-  
-  // Extract clinical findings from assessment data, notes, ROM, or baseline measurements
-  const clinicalFindings = planDraft?.clinical_findings ||
-                           astData.clinical_findings ||
-                           astData.findings ||
-                           activeAst.clinical_findings ||
-                           activeAst.rom ||
-                           astData.rom_notes ||
-                           astData.baseline_measurements ||
-                           activeAst.baseline ||
-                           'Baseline functional assessment completed; limited joint mobility and muscle endurance noted.';
-
-  // Extract precautions from assessment precautions, allergies, safety alerts, or red flags
-  const redFlagsList = Array.isArray(astData.red_flags) && astData.red_flags.length ? astData.red_flags.join(', ') : '';
-  const patientAllergies = pData.allergies ? `Allergies: ${pData.allergies}` : '';
-  const patientFallRisk = pData.safety_recent_fall ? 'Fall risk precaution' : '';
-  const fallbackPrecautions = [patientAllergies, patientFallRisk, redFlagsList].filter(Boolean).join('; ') || 'Standard precautions. Monitor vitals, exertion tolerance, and avoid aggravating movements.';
-  
-  const precautions = planDraft?.precautions ||
-                      astData.precautions ||
-                      astData.precautions_notes ||
-                      activeAst.precautions ||
-                      fallbackPrecautions;
+  const diagnosis = activeAst.diagnosis || astData.diagnosis || astData.provisional_diagnosis || pData.concern || 'Clinical Rehabilitation Protocol';
+  const clinicalFindings = astData.clinical_findings || activeAst.rom || activeAst.baseline || 'Baseline mobility and functional limitations recorded.';
+  const precautions = astData.precautions || activeAst.precautions || 'Standard precautions. Monitor vitals and tolerance.';
 
   // Default goals
   const diagLower = diagnosis.toLowerCase();
@@ -11844,15 +11902,15 @@ function viewNewCarePlan() {
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;">
             <div>
               <label style="font-size:12px;font-weight:600;color:#758395;display:block;margin-bottom:6px;">Diagnosis</label>
-              <input type="text" id="cp-diagnosis" data-action="cp-update-summary" data-field="diagnosis" value="${esc(diagnosis)}" style="width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#F8FAFC;font-size:13px;color:#111B2E;font-weight:600;">
+              <input type="text" id="cp-diagnosis" value="${esc(diagnosis)}" style="width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#F8FAFC;font-size:13px;color:#111B2E;font-weight:600;">
             </div>
             <div>
               <label style="font-size:12px;font-weight:600;color:#758395;display:block;margin-bottom:6px;">Clinical Findings</label>
-              <input type="text" id="cp-findings" data-action="cp-update-summary" data-field="clinical_findings" value="${esc(clinicalFindings)}" style="width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#F8FAFC;font-size:13px;color:#111B2E;">
+              <input type="text" id="cp-findings" value="${esc(clinicalFindings)}" style="width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#F8FAFC;font-size:13px;color:#111B2E;">
             </div>
             <div>
               <label style="font-size:12px;font-weight:600;color:#758395;display:block;margin-bottom:6px;">Precautions</label>
-              <input type="text" id="cp-precautions" data-action="cp-update-summary" data-field="precautions" value="${esc(precautions)}" style="width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#F8FAFC;font-size:13px;color:#111B2E;">
+              <input type="text" id="cp-precautions" value="${esc(precautions)}" style="width:100%;height:40px;padding:0 12px;border-radius:8px;border:1px solid #E2E8E7;background:#F8FAFC;font-size:13px;color:#111B2E;">
             </div>
           </div>
         </div>
@@ -13619,13 +13677,8 @@ document.addEventListener('click', async e => {
     else if (a === 'plan-switch-patient') {
       const pid = b.value;
       selected = pid;
-      planDraft = null;
+      planDraft = { patientId: pid };
       render();
-    }
-    else if (a === 'cp-update-summary') {
-      if (!planDraft) planDraft = {};
-      const f = b.dataset.field;
-      if (f) planDraft[f] = b.value;
     }
     else if (a === 'plan-tab') {
       carePlanActiveTab = b.dataset.tab || 'summary';
@@ -18203,6 +18256,11 @@ document.addEventListener('change', e => {
 });
 
 document.addEventListener('input', e => {
+  if (page === 'New Care Plan') {
+    syncCarePlanDraftFromDOM();
+  } else if (page === 'New Assessment' || page === 'Clinical Assessment' || page === 'Initial Assessment') {
+    syncAssessmentDraftFromDOM();
+  }
   if (e.target.id === 'reg-referring-doctor') {
     if (typeof regDraft === 'object' && regDraft) regDraft.referring_doctor = e.target.value;
   }
