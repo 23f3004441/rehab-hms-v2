@@ -1819,13 +1819,31 @@ def apply(db, action: str, x, actor: User):
                 updated_data['setting_transitions'] = hist
             p.care_setting = new_cs
             updated_data['care_setting'] = new_cs
+        # Synchronize gender across column and data JSON
+        gender_val = data.get('gender') or data.get('sex')
+        if gender_val is not None:
+            p.gender = str(gender_val)
+            updated_data['gender'] = str(gender_val)
+            updated_data['sex'] = str(gender_val)
+
+        # Synchronize age and dob
+        if data.get('dob'):
+            try:
+                p.dob = datetime.strptime(str(data['dob']), '%Y-%m-%d').date()
+            except Exception:
+                pass
+            updated_data['dob'] = str(data['dob'])
+
         if data.get('age') is not None:
             try:
-                p.age = int(data['age'])
+                updated_data['age'] = int(data['age'])
             except (ValueError, TypeError):
                 pass
-        if data.get('sex') is not None:
-            p.sex = str(data['sex'])
+
+        if 'concern' in data or 'presenting_complaint' in data:
+            con_val = data.get('concern') or data.get('presenting_complaint') or ''
+            updated_data['concern'] = con_val
+            updated_data['presenting_complaint'] = con_val
         if 'referral_source' in data and data['referral_source'] == 'Self / Walk-in':
             if not data.get('referring_doctor'):
                 updated_data.pop('referring_doctor', None)

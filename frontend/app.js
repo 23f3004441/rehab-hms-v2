@@ -8131,12 +8131,12 @@ function renderProfileDemographicsTab(p, pData) {
           </div>
           <div class="input-field-group">
             <label>Gender <span class="req">*</span></label>
-            <select name="sex" required>
-              <option value="" ${!p.sex ? 'selected' : ''}>-- Select Gender --</option>
-              <option value="Female" ${p.sex === 'Female' ? 'selected' : ''}>Female</option>
-              <option value="Male" ${p.sex === 'Male' ? 'selected' : ''}>Male</option>
-              <option value="Other" ${p.sex === 'Other' ? 'selected' : ''}>Other</option>
-              <option value="Prefer not to say" ${p.sex === 'Prefer not to say' ? 'selected' : ''}>Prefer not to say</option>
+            <select name="gender" required>
+              <option value="" ${!(p.gender || pData.gender || p.sex || pData.sex) ? 'selected' : ''}>-- Select Gender --</option>
+              <option value="Male" ${['Male', 'male', 'M'].includes(p.gender || pData.gender || p.sex || pData.sex) ? 'selected' : ''}>Male</option>
+              <option value="Female" ${['Female', 'female', 'F'].includes(p.gender || pData.gender || p.sex || pData.sex) ? 'selected' : ''}>Female</option>
+              <option value="Other" ${['Other', 'other'].includes(p.gender || pData.gender || p.sex || pData.sex) ? 'selected' : ''}>Other</option>
+              <option value="Prefer not to say" ${['Prefer not to say'].includes(p.gender || pData.gender || p.sex || pData.sex) ? 'selected' : ''}>Prefer not to say</option>
             </select>
           </div>
         </div>
@@ -8144,7 +8144,7 @@ function renderProfileDemographicsTab(p, pData) {
         <div class="form-row-2" style="margin-top:14px;">
           <div class="input-field-group">
             <label>Age (Years) <span class="req">*</span></label>
-            <input type="number" name="age" value="${esc(p.age || '')}" min="0" max="120" required>
+            <input type="number" name="age" value="${esc(pData.age ?? p.age ?? '')}" min="0" max="120" required>
           </div>
           <div class="input-field-group">
             <label>Blood Group</label>
@@ -16102,38 +16102,47 @@ document.addEventListener('click', async e => {
       `, 'patientUpdate');
     }
     else if (a === 'open-edit-patient') {
-      const p = patient(v || selected);
+      const p = patient(v || selected || b.dataset.value);
       if (!p) { toast('Select a patient first.'); return; }
-      let gName = p.guardian_name || '';
-      let rel = p.relationship || '';
-      let cPhone = p.caregiver_phone || '';
-      const savedGuardian = realGuardian(p);
+      const pData = p.data || {};
+      let gName = p.guardian_name || pData.guardian_name || '';
+      let rel = p.relationship || pData.relationship || '';
+      let cPhone = p.caregiver_phone || pData.caregiver_phone || '';
+      const savedGuardian = realGuardian(p) || pData.guardian || '';
       if (!gName && savedGuardian) {
         gName = savedGuardian.split('(')[0].trim();
         if (savedGuardian.includes('(') && savedGuardian.includes(')')) rel = savedGuardian.substring(savedGuardian.indexOf('(') + 1, savedGuardian.indexOf(')'));
         if (savedGuardian.includes('·')) cPhone = savedGuardian.split('·')[1].trim();
       }
+      const curGender = p.gender || pData.gender || p.sex || pData.sex || 'Male';
+      const curAge = pData.age ?? p.age ?? (p.dob ? (new Date().getFullYear() - new Date(p.dob).getFullYear()) : '');
+      const curDob = p.dob || pData.dob || '';
+      const curCity = p.city || pData.city || '';
+      const curPincode = p.pincode || pData.pincode || '';
+      const curAddress = p.address || pData.address || '';
+      const curConcern = pData.concern || pData.presenting_complaint || p.concern || '';
+
       modal(`Edit Patient Details · ${esc(p.name)}`, `
         <input type="hidden" name="patient" value="${esc(p.id)}">
         <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:12px;">
           ${input('Full Name', 'name', 'text', p.name, true)}
-          ${input('Aadhaar Number', 'aadhaar_number', 'text', formatAadhaar(p.aadhaar_number || p.data?.aadhaar_number || p.data?.id_proof_number || ''), false, 'maxlength="14" placeholder=""')}
+          ${input('Aadhaar Number', 'aadhaar_number', 'text', formatAadhaar(p.aadhaar_number || pData.aadhaar_number || pData.id_proof_number || ''), false, 'maxlength="14" placeholder=""')}
         </div>
         <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
-          ${input('Date of Birth', 'dob', 'date', p.dob || '', false)}
-          ${input('Age', 'age', 'number', p.age ?? '', true)}
-          ${select('Sex', 'sex', [['', 'Select'], 'Female', 'Male', 'Other', 'Prefer not to say'], p.sex || '')}
+          ${input('Date of Birth', 'dob', 'date', curDob, false)}
+          ${input('Age', 'age', 'number', curAge, true)}
+          ${select('Gender', 'gender', [['', 'Select'], 'Male', 'Female', 'Other', 'Prefer not to say'], curGender)}
         </div>
         <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
           ${input('Primary Mobile (10 digits)', 'phone', 'tel', (p.phone || '').replace(/^(\+91|\s)+/, ''), true)}
-          ${input('Alternate Mobile', 'alternate_phone', 'tel', p.alternate_phone || '', false)}
-          ${input('Email Address', 'email', 'email', p.email || '', false)}
+          ${input('Alternate Mobile', 'alternate_phone', 'tel', p.alternate_phone || pData.alternate_phone || '', false)}
+          ${input('Email Address', 'email', 'email', p.email || pData.email || '', false)}
         </div>
         <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:12px;">
-          ${input('City', 'city', 'text', p.city || '', false)}
-          ${input('PIN Code', 'pincode', 'text', p.pincode || '', false)}
+          ${input('City', 'city', 'text', curCity, false)}
+          ${input('PIN Code', 'pincode', 'text', curPincode, false)}
         </div>
-        ${input('Residential Address', 'address', 'text', p.address || '', false)}
+        ${input('Residential Address', 'address', 'text', curAddress, false)}
         <hr style="border:0;border-top:1px solid var(--line);margin:14px 0;">
         <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
           ${input('Caregiver / Guardian Name', 'guardian_name', 'text', gName || '', false)}
@@ -16141,14 +16150,14 @@ document.addEventListener('click', async e => {
           ${input('Caregiver Phone', 'caregiver_phone', 'tel', cPhone || '', false)}
         </div>
         <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
-          ${select('Referral Source', 'referral_source', [['', 'Select source'], ...REFERRAL_SOURCES], p.referral_source || p.data?.referral_source || '')}
-          ${input('Referring Doctor', 'referring_doctor', 'text', p.referring_doctor || p.data?.referring_doctor || '', false)}
-          ${input('Referring Centre / Hospital', 'referral_center', 'text', p.referral_center || p.data?.referral_center || '', false)}
+          ${select('Referral Source', 'referral_source', [['', 'Select source'], ...REFERRAL_SOURCES], p.referral_source || pData.referral_source || '')}
+          ${input('Referring Doctor', 'referring_doctor', 'text', p.referring_doctor || pData.referring_doctor || '', false)}
+          ${input('Referring Centre / Hospital', 'referral_center', 'text', p.referral_center || pData.referral_center || '', false)}
         </div>
         <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
-          ${select('Care Setting', 'care_setting', ['Outpatient', 'Inpatient', 'Day Care'], p.care_setting || 'Outpatient')}
+          ${select('Care Setting', 'care_setting', ['Outpatient', 'Inpatient', 'Day Care'], p.care_setting || pData.care_setting || 'Outpatient')}
         </div>
-        ${area('Presenting Concern / Referral Indication', 'concern', p.concern || '')}
+        ${area('Presenting Concern / Referral Indication', 'concern', curConcern)}
       `, 'patientUpdate');
     }
     else if (a === 'set-reg-setting') {
@@ -17867,7 +17876,16 @@ document.addEventListener('submit', async e => {
     else if (form.dataset.form === 'enquiryStage') {
       toast(data.stage === 'Lost' ? 'Enquiry lead marked as Lost.' : `Enquiry moved to ${data.stage}.`);
     }
-    else toast('Saved to database');
+    else if (form.dataset.form === 'patientUpdate') {
+      toast('Patient details updated successfully.');
+      await refresh();
+      render();
+    }
+    else {
+      toast('Saved to database');
+      await refresh();
+      render();
+    }
   } catch (err) {
     const el = $('#error');
     if (el) {
@@ -19131,11 +19149,15 @@ function renderSmartSessionWorkspace(curAppt) {
         <button type="button" class="light small" data-action="smart-back-to-roster" style="font-size:12px;padding:5px 12px;display:flex;align-items:center;gap:5px;">
           ← Back to Today's Roster
         </button>
-        <select class="smart-patient-select" data-action="smart-switch-session-appt" style="padding:5px 8px;font-size:12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;">
-          ${allAppts.filter(a => a.date === (curAppt.date || C.today())).map(apt => {
-            const pt = patient(apt.patient) || {};
-            return `<option value="${apt.id}" ${apt.id === curAppt.id ? 'selected' : ''}>${esc(pt.name || 'Patient')} (${apt.time || '10:00'})</option>`;
-          }).join('')}
+        <select class="smart-patient-select" data-action="smart-switch-session-appt" style="padding:5px 8px;font-size:12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer;">
+          ${(() => {
+            const rosterAppts = allAppts.filter(a => a.date === (curApptObj.date || C.today()) && a.status !== 'Cancelled');
+            const displayAppts = rosterAppts.length > 0 ? rosterAppts : allAppts.filter(a => a.status !== 'Cancelled').slice(0, 25);
+            return displayAppts.map(apt => {
+              const pt = patient(apt.patient) || {};
+              return `<option value="${apt.id}" ${apt.id === curApptObj.id ? 'selected' : ''}>${esc(pt.name || 'Patient')} (${apt.time || '10:00'})</option>`;
+            }).join('');
+          })()}
         </select>
       </div>
     </div>
@@ -19150,13 +19172,16 @@ function renderSmartSessionWorkspace(curAppt) {
             <h2>
               ${esc(p.name)}
               <span style="font-size:13px;font-weight:700;color:#0d9488;background:#f0fdfa;padding:2px 8px;border-radius:4px;border:1px solid #ccfbf1;">
-                (${pData.patient_id || ('P-' + p.id.slice(0, 5).toUpperCase())})
+                (${pData.patient_id || p.patient_code || ('PT-' + (p.id ? p.id.slice(0, 4).toUpperCase() : '0001'))})
               </span>
+              <button type="button" class="light small" data-action="open-edit-patient" data-value="${esc(p.id)}" style="font-size:11.5px;padding:3px 8px;margin-left:8px;vertical-align:middle;border-radius:4px;cursor:pointer;" title="Edit patient demographics, age, gender, condition">
+                ✏️ Edit Details
+              </button>
             </h2>
             <div class="smart-patient-sub">
-              Age: <b>${p.age || pData.age || 42} Years</b> &nbsp;|&nbsp;
-              <b>${p.gender || pData.gender || 'Male'}</b> &nbsp;|&nbsp;
-              Condition: <b>${esc(plan.diagnosis || pData.concern || 'Low Back Pain')}</b>
+              Age: <b>${pData.age ?? p.age ?? (p.dob ? (new Date().getFullYear() - new Date(p.dob).getFullYear()) : 22)} Years</b> &nbsp;|&nbsp;
+              <b>${p.gender || pData.gender || p.sex || pData.sex || 'Male'}</b> &nbsp;|&nbsp;
+              Condition: <b>${esc(pData.concern || pData.presenting_complaint || plan.diagnosis || plan.condition || 'General Rehabilitation')}</b>
             </div>
           </div>
           ${plan.status === 'Active' ? `
@@ -19180,7 +19205,7 @@ function renderSmartSessionWorkspace(curAppt) {
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             <div>
               <span>Date</span>
-              <strong>${curAppt.date || C.today()}</strong>
+              <strong>${curApptObj.date || C.today()}</strong>
             </div>
           </div>
 
@@ -19643,7 +19668,7 @@ function renderSmartSessionWorkspace(curAppt) {
             💾 Save Draft
           </button>
 
-          <button type="button" class="smart-btn-save" data-action="smart-complete-session" data-appt="${curAppt.id}" data-patient="${p.id}">
+          <button type="button" class="smart-btn-save" data-action="smart-complete-session" data-appt="${curApptObj.id}" data-patient="${p.id}">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
             Save Session
           </button>
@@ -20212,8 +20237,21 @@ document.addEventListener('input', e => {
 // Change Listeners
 document.addEventListener('change', e => {
   const target = e.target;
-  if (!target || !target.dataset || !smartSessionApptId) return;
+  if (!target || !target.dataset) return;
   const a = target.dataset.action;
+
+  // Switch session appointment dropdown
+  if (a === 'smart-switch-session-appt') {
+    const apptId = target.value;
+    if (apptId) {
+      smartSessionApptId = apptId;
+      getSmartSessionData(apptId);
+      render();
+    }
+    return;
+  }
+
+  if (!smartSessionApptId) return;
   const data = getSmartSessionData(smartSessionApptId);
 
   // Status Change
@@ -20234,6 +20272,7 @@ document.addEventListener('change', e => {
     const idx = parseInt(target.dataset.index);
     if (data.exercises[idx]) {
       data.exercises[idx].actualSets = parseInt(target.value) || 3;
+      render();
     }
     return;
   }
@@ -20241,6 +20280,7 @@ document.addEventListener('change', e => {
     const idx = parseInt(target.dataset.index);
     if (data.exercises[idx]) {
       data.exercises[idx].actualReps = target.value;
+      render();
     }
     return;
   }
@@ -20250,6 +20290,7 @@ document.addEventListener('change', e => {
     const idx = parseInt(target.dataset.index);
     if (data.equipment[idx]) {
       data.equipment[idx].qty = Math.max(1, parseInt(target.value) || 1);
+      render();
     }
     return;
   }
