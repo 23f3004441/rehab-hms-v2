@@ -3299,7 +3299,25 @@ function renderDashboard() {
 
     <!-- 2. FOUR EQUAL-HEIGHT KPI METRIC CARDS (ALL CLICKABLE TO OPEN AS FORMS - NO REDIRECT) -->
     <div class="kpi-four-grid">
-      <!-- KPI 1: Today's Appointments -->
+      <!-- KPI 1: Today's Registrations (Placed First) -->
+      <div class="kpi-main-card clickable ${dashActiveCard === 'registrations' ? 'kpi-active' : ''}" data-action="dash-open-form" data-value="registrations" title="Click to open Registrations (view mode, no redirect)">
+        <div class="kpi-header">
+          <span class="kpi-title">${esc(card3Title)}</span>
+          <div class="kpi-icon-pill green" style="background:#ccfbf1;color:#0f766e;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+          </div>
+        </div>
+        <div class="kpi-big-num">${periodRegCount}</div>
+        <div class="kpi-split-bar">
+          <span style="color:#0284c7;font-weight:600;">${regOpdCount} OPD</span>
+          <span style="color:#b45309;font-weight:600;">· ${regIpdCount} IPD</span>
+          <span style="color:#047857;font-weight:600;">· ${regHomeCount} Home</span>
+          <span style="color:var(--text-secondary);">· ${allPatients.length} total</span>
+        </div>
+        ${dashActiveCard === 'registrations' ? '<div class="kpi-active-pill">Sub-Card Open ▼</div>' : ''}
+      </div>
+
+      <!-- KPI 2: Today's Appointments -->
       <div class="kpi-main-card clickable ${dashActiveCard === 'appointments' ? 'kpi-active' : ''}" data-action="dash-open-form" data-value="appointments" title="Click to open as form (view mode, no redirect)">
         <div class="kpi-header">
           <span class="kpi-title">${esc(card1Title)}</span>
@@ -3317,7 +3335,7 @@ function renderDashboard() {
         ${dashActiveCard === 'appointments' ? '<div class="kpi-active-pill">Sub-Card Open ▼</div>' : ''}
       </div>
 
-      <!-- KPI 2: Active Care Plans -->
+      <!-- KPI 3: Active Care Plans -->
       <div class="kpi-main-card clickable ${dashActiveCard === 'care_plans' ? 'kpi-active' : ''}" data-action="dash-open-form" data-value="care_plans" title="Click to open as form (view mode, no redirect)">
         <div class="kpi-header">
           <span class="kpi-title">Active Care Plans</span>
@@ -3331,24 +3349,6 @@ function renderDashboard() {
           <span>· ${reviewsDue} reviews due</span>
         </div>
         ${dashActiveCard === 'care_plans' ? '<div class="kpi-active-pill">Sub-Card Open ▼</div>' : ''}
-      </div>
-
-      <!-- KPI 3: Today's Registrations -->
-      <div class="kpi-main-card clickable ${dashActiveCard === 'registrations' ? 'kpi-active' : ''}" data-action="dash-open-form" data-value="registrations" title="Click to open Registrations (view mode, no redirect)">
-        <div class="kpi-header">
-          <span class="kpi-title">${esc(card3Title)}</span>
-          <div class="kpi-icon-pill green" style="background:#ccfbf1;color:#0f766e;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
-          </div>
-        </div>
-        <div class="kpi-big-num">${periodRegCount}</div>
-        <div class="kpi-split-bar">
-          <span style="color:#0284c7;font-weight:600;">${regOpdCount} OPD</span>
-          <span style="color:#b45309;font-weight:600;">· ${regIpdCount} IPD</span>
-          <span style="color:#047857;font-weight:600;">· ${regHomeCount} Home</span>
-          <span style="color:var(--text-secondary);">· ${allPatients.length} total</span>
-        </div>
-        ${dashActiveCard === 'registrations' ? '<div class="kpi-active-pill">Sub-Card Open ▼</div>' : ''}
       </div>
 
       <!-- KPI 4: Collections Today -->
