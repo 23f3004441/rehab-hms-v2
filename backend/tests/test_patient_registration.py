@@ -33,6 +33,19 @@ def test_valid_registration_is_saved_with_referral_details(env):
     assert p['reminders_opt_in'] is False  # opt-in, never assumed
 
 
+@pytest.mark.parametrize('idx,ref_source', list(enumerate([
+    'Self / Walk-in', 'Doctor referral', 'Hospital Discharge', 'Hospital transfer',
+    'Orthopaedic Surgeon', 'Neurologist', 'General Practitioner', 'Physiotherapist',
+    'Online / Website', 'Phone Enquiry', 'Other',
+])))
+def test_canonical_referral_sources_are_accepted(env, idx, ref_source):
+    app, _ = env
+    c, csrf = make_client(app, 'reception')
+    r = register(c, csrf, phone=f'98765400{idx:02d}', referral_source=ref_source)
+    assert r.status_code == 200, f'{ref_source}: {r.text}'
+    assert saved_patient(c, r.json()['id'])['referral_source'] == ref_source
+
+
 @pytest.mark.parametrize('field,value', [
     ('name', 'a'),
     ('name', 'Ravi123'),
@@ -43,7 +56,7 @@ def test_valid_registration_is_saved_with_referral_details(env):
     ('pincode', '50003a'),
     ('email', 'ravi@'),
     ('referral_source', ''),        # now mandatory
-    ('referral_source', 'Doctor referral'),  # not in the agreed list
+    ('referral_source', 'Not a real source'),
     ('dob', (date.today() + timedelta(days=2)).isoformat()),
     ('referral_date', (date.today() + timedelta(days=1)).isoformat()),
 ])
