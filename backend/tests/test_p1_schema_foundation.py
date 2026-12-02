@@ -98,8 +98,11 @@ def test_migration_copy_of_restore_db_preserves_every_row_count(tmp_path, monkey
 def test_sqlite_foreign_keys_setting_and_orphan_rejection(tmp_path, monkeypatch):
     monkeypatch.delenv('SQLITE_FOREIGN_KEYS', raising=False)
     assert settings.sqlite_foreign_keys_enabled('sqlite:///c:/some/dir/restore.db') is False
+    assert settings.sqlite_foreign_keys_enabled('sqlite:///c:/some/dir/hospai.db') is True
     assert settings.sqlite_foreign_keys_enabled('sqlite:///c:/some/dir/test_fresh.sqlite') is True
     assert settings.sqlite_foreign_keys_enabled('sqlite:///:memory:') is True
+    from app.core.config import _DEFAULT_SQLITE_URL
+    assert Path(_DEFAULT_SQLITE_URL.split(':///', 1)[1]).name == 'hospai.db'
 
     monkeypatch.setenv('SQLITE_FOREIGN_KEYS', '1')
     assert settings.sqlite_foreign_keys_enabled('sqlite:///c:/some/dir/restore.db') is True
@@ -130,22 +133,160 @@ def test_sqlite_foreign_keys_setting_and_orphan_rejection(tmp_path, monkeypatch)
         engine.dispose()
 
 
-def test_app_starts_cleanly_on_fresh_database(tmp_path, monkeypatch):
+def test_startup_refuses_database_not_at_head(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv('APP_ENV', 'test')
     monkeypatch.delenv('SQLITE_FOREIGN_KEYS', raising=False)
-    db_path = tmp_path / 'fresh_app.sqlite'
-    engine = make_engine('sqlite:///' + db_path.as_posix())
-    app = create_app(engine)
+
+    # 1. Fresh empty DB (not migrated) must be refused without creating tables or seeding rows.
+    empty_db = tmp_path / 'unmigrated.sqlite'
+    engine = make_engine('sqlite:///' + empty_db.as_posix())
     try:
-        with TestClient(app) as client:
-            r = client.get('/api/health')
-            assert r.status_code == 200
-        insp = inspect(engine)
-        tbls = set(insp.get_table_names())
-        assert {'patients', 'quotations', 'invoice_lines', 'payment_allocations'} <= tbls
-        assert len(tbls) == 58
+        with pytest.raises(RuntimeError) as exc_info:
+            with TestClient(create_app(engine)):
+                pass
+        msg = str(exc_info.value) + capsys.readouterr().err
+        assert 'Alembic head' in msg
+        assert 'migrate_db.py' in msg
+        assert _all_table_counts(empty_db) == {}
     finally:
         engine.dispose()
+
+    # 2. DB stamped behind head (0001) must also be refused.
+    behind_db = tmp_path / 'behind.sqlite'
+    db_url = f'sqlite:///{behind_db.as_posix()}'
+    monkeypatch.setenv('ALEMBIC_DATABASE_URL', db_url)
+    command.upgrade(_alembic_cfg(db_url), '0001_baseline_55_tables')
+    engine2 = make_engine(db_url)
+    try:
+        with pytest.raises(RuntimeError):
+            with TestClient(create_app(engine2)):
+                pass
+    finally:
+        engine2.dispose()
+
+
+def test_fresh_database_via_migrate_db_create_admin_and_startup(tmp_path, monkeypatch, capsys):
+    migrate_db = _load_script('migrate_db')
+    create_admin = _load_script('create_admin')
+
+    fresh_db = tmp_path / 'hospai.db'
+    backup_dir = tmp_path / 'backups'
+    assert not fresh_db.exists()
+
+    # migrate_db creates the absent file, skips backup for absent DB, and upgrades to head.
+    rc1 = migrate_db.main(['--db', str(fresh_db), '--backup-dir', str(backup_dir)])
+    out1 = capsys.readouterr().out
+    assert rc1 == 0
+    assert fresh_db.exists()
+    assert 'Backup skipped (fresh/empty database).' in out1
+    assert 'Final revision: 0003_p1b_deferred_constraints' in out1
+    assert not backup_dir.exists() or list(backup_dir.glob('*')) == []
+
+    # Second run sees populated schema file, takes backup, and is a no-op migration.
+    res2 = migrate_db.migrate_database(fresh_db, backup_dir)
+    assert res2['upgraded'] is False
+    assert res2['backup_path'] is not None and res2['backup_path'].exists()
+
+    # Startup succeeds after migration; zero demo/patient/appointment/invoice records exist.
+    monkeypatch.setenv('APP_ENV', 'test')
+    monkeypatch.delenv('SQLITE_FOREIGN_KEYS', raising=False)
+    engine = make_engine('sqlite:///' + fresh_db.as_posix())
+    try:
+        with TestClient(create_app(engine)) as client:
+            assert client.get('/api/health').status_code == 200
+        with engine.connect() as conn:
+            assert conn.exec_driver_sql('PRAGMA foreign_keys').fetchone()[0] == 1
+    finally:
+        engine.dispose()
+
+    counts = _all_table_counts(fresh_db)
+    assert counts['patients'] == 0
+    assert counts['appointments'] == 0
+    assert counts['invoices'] == 0
+    assert counts['users'] == 0
+    assert counts['beds'] == 0
+    assert counts['role_definitions'] == 0
+
+    # create_admin creates roles/permissions + ONE admin user using ADMIN_PASSWORD env var, and refuses second run.
+    monkeypatch.setenv('ADMIN_PASSWORD', 'Strong-Admin-Pass-123!')
+    rc_adm1 = create_admin.main(['--db', str(fresh_db)])
+    out_adm1 = capsys.readouterr().out
+    assert rc_adm1 == 0
+    assert "initial admin user 'admin'" in out_adm1
+
+    after_adm = _all_table_counts(fresh_db)
+    assert after_adm['users'] == 1
+    assert after_adm['role_definitions'] == 9
+    assert after_adm['patients'] == 0
+    assert after_adm['appointments'] == 0
+    assert after_adm['invoices'] == 0
+
+    rc_adm2 = create_admin.main(['--db', str(fresh_db)])
+    err_adm2 = capsys.readouterr().err
+    assert rc_adm2 != 0
+    assert 'already exists' in err_adm2
+
+
+def test_migrated_database_matches_models_schema(tmp_path, monkeypatch):
+    mig_db = tmp_path / 'from_migrations.sqlite'
+    orm_db = tmp_path / 'from_models.sqlite'
+
+    mig_url = f'sqlite:///{mig_db.as_posix()}'
+    monkeypatch.setenv('ALEMBIC_DATABASE_URL', mig_url)
+    command.upgrade(_alembic_cfg(mig_url), 'head')
+
+    eng_mig = make_engine(mig_url)
+    eng_orm = make_engine(f'sqlite:///{orm_db.as_posix()}')
+    Base.metadata.create_all(eng_orm)
+    try:
+        insp_mig = inspect(eng_mig)
+        insp_orm = inspect(eng_orm)
+
+        mig_tables = set(insp_mig.get_table_names()) - {'alembic_version'}
+        orm_tables = set(insp_orm.get_table_names())
+        assert mig_tables == orm_tables
+
+        for tbl in sorted(orm_tables):
+            mig_cols = {c['name']: c['nullable'] for c in insp_mig.get_columns(tbl)}
+            orm_cols = {c['name']: c['nullable'] for c in insp_orm.get_columns(tbl)}
+            assert mig_cols == orm_cols, f'Column diff on {tbl}'
+
+            mig_fks = {(tuple(f['constrained_columns']), f['referred_table'], tuple(f['referred_columns'])) for f in insp_mig.get_foreign_keys(tbl)}
+            orm_fks = {(tuple(f['constrained_columns']), f['referred_table'], tuple(f['referred_columns'])) for f in insp_orm.get_foreign_keys(tbl)}
+            assert mig_fks == orm_fks, f'FK diff on {tbl}'
+
+            mig_chks = {c.get('sqltext') for c in insp_mig.get_check_constraints(tbl)}
+            orm_chks = {c.get('sqltext') for c in insp_orm.get_check_constraints(tbl)}
+            assert mig_chks == orm_chks, f'CHECK diff on {tbl}'
+
+            mig_idxs = {(i['name'], tuple(i['column_names']), i['unique']) for i in insp_mig.get_indexes(tbl)}
+            orm_idxs = {(i['name'], tuple(i['column_names']), i['unique']) for i in insp_orm.get_indexes(tbl)}
+            assert mig_idxs == orm_idxs, f'Index diff on {tbl}'
+
+        assert _all_sqlite_indexes(mig_db) == _all_sqlite_indexes(orm_db)
+    finally:
+        eng_mig.dispose()
+        eng_orm.dispose()
+
+
+def test_dev_data_helper_rules(tmp_path, monkeypatch):
+    scripts_dev = str(REPO_ROOT / 'scripts')
+    if scripts_dev not in sys.path:
+        sys.path.insert(0, scripts_dev)
+    from dev_data import helper as dev_helper
+
+    assert dev_helper.dev_name('Sample Ward') == 'DEV Sample Ward'
+    assert dev_helper.dev_name('DEV Already') == 'DEV Already'
+
+    monkeypatch.setenv('APP_ENV', 'prod')
+    with pytest.raises(RuntimeError, match='APP_ENV=dev'):
+        dev_helper.require_dev_env()
+
+    monkeypatch.setenv('APP_ENV', 'dev')
+    dev_helper.require_dev_env()
+    runner = dev_helper.DevDataRunner('unit_test', manifest_path=tmp_path / 'm.json')
+    with pytest.raises(RuntimeError, match='restore.db'):
+        runner.run(db_url='sqlite:///c:/tmp/restore.db', loader=lambda _db: [])
 
 
 def _load_script(module_name: str):
@@ -260,11 +401,17 @@ def test_full_startup_cleanup_migrate_and_idempotency_on_restore_copy(tmp_path, 
     assert len(pre_counts) == 55
     assert 'alembic_version' not in pre_counts
 
-    # 1. Run app startup (create_all + ALTER TABLE ADD COLUMN) first on the copy.
+    # 1. Simulate pre-P1c DDL (create_all + missing P1 columns) before cleanup and migrate_db.py.
     engine = make_engine('sqlite:///' + copy_path.as_posix(), foreign_keys=False)
     try:
-        with TestClient(create_app(engine)) as client:
-            assert client.get('/api/health').status_code == 200
+        Base.metadata.create_all(engine)
+        with engine.connect() as conn:
+            for tbl in Base.metadata.sorted_tables:
+                existing_cols = {row[1] for row in conn.exec_driver_sql(f'PRAGMA table_info({tbl.name})').fetchall()}
+                for col in tbl.columns:
+                    if col.name not in existing_cols:
+                        conn.exec_driver_sql(f'ALTER TABLE {tbl.name} ADD COLUMN {col.name} {col.type.compile(engine.dialect)}')
+            conn.commit()
     finally:
         engine.dispose()
 
@@ -373,10 +520,11 @@ def test_migrate_db_empty_database_upgrades_to_head(tmp_path, capsys):
     rc = migrate_db.main(['--db', str(empty_db), '--backup-dir', str(backup_dir)])
     out = capsys.readouterr().out
     assert rc == 0
+    assert 'Backup skipped (fresh/empty database).' in out
     assert 'Baseline stamped: no' in out
     assert 'Preflight checks with violations: 0' in out
     assert 'Final revision: 0003_p1b_deferred_constraints' in out
-    assert len(list(backup_dir.glob('empty_new.*.sqlite'))) == 1
+    assert not backup_dir.exists() or list(backup_dir.glob('*')) == []
 
     counts = _all_table_counts(empty_db)
     assert len(counts) == 59

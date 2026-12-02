@@ -8,15 +8,31 @@ from app.database import make_engine, factory
 from app.models import Base, User, Settings, Bed, Patient, SessionNote, Charge, Command
 from app.security import hasher
 from app.main import create_app
-from app.services import today
+from pathlib import Path
+from alembic import command
+from alembic.config import Config
+from app.services import today, ensure_default_roles
 
 TEST_PASSWORD_HASH = '$argon2id$v=19$m=65536,t=3,p=4$nZrSC0RrvB8jRSm3rR42Kw$h1MR8sOOYIgFiuPS+yN+Ji+nXIIRDvYRJReFYjG2d0U'
 
+
+def _stamp_test_db_head(db_path):
+    repo_root = Path(__file__).resolve().parents[2]
+    db_url = f'sqlite:///{Path(db_path).resolve().as_posix()}'
+    cfg = Config(str(repo_root / 'alembic.ini'))
+    cfg.set_main_option('script_location', str(repo_root / 'alembic'))
+    cfg.set_main_option('sqlalchemy.url', db_url)
+    command.stamp(cfg, 'head')
+
+
 @pytest.fixture
 def env(tmp_path):
-    engine = make_engine('sqlite:///' + str(tmp_path / 'test.sqlite'))
+    db_path = tmp_path / 'test.sqlite'
+    engine = make_engine('sqlite:///' + str(db_path))
     Base.metadata.create_all(engine)
+    _stamp_test_db_head(db_path)
     with factory(engine)() as db, db.begin():
+        ensure_default_roles(db)
         db.add(Settings(id=1, data={'name': 'Test Centre', 'address': 'Test', 'phone': 'Test', 'bedPolicyConfirmed': True}))
         for i in range(1, 21):
             db.add(Bed(id=f'B-{i:02d}', room='Ward', status='Ready'))
