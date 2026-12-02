@@ -5,6 +5,8 @@ from typing import Literal, Annotated
 from pydantic import AfterValidator, ConfigDict, Field, field_validator, model_validator
 from pydantic.main import BaseModel
 
+from .core.timezones import now_tz
+
 Text = Annotated[str, Field(min_length=1, max_length=5000)]
 Short = Annotated[str, Field(min_length=1, max_length=200)]
 Money = Annotated[int, Field(strict=True, ge=0, le=1_000_000_000)]
@@ -404,7 +406,23 @@ class AdmitInput(PatientRef):
     deposit: int = 500000
     insurance_preauth: str = ''
 
-    _blank_start = field_validator('start', 'date', mode='before')(blank_to_none)
+    @field_validator('start', 'date', mode='before')
+    @classmethod
+    def _parse_admit_date(cls, v):
+        if v is None:
+            return None
+        if isinstance(v, str):
+            s = v.strip()
+            return DateType.fromisoformat(s) if s else None
+        return v
+
+    @model_validator(mode='after')
+    def _default_admit_start(self):
+        resolved = self.start or self.date or now_tz().date()
+        self.start = resolved
+        if self.date is None:
+            self.date = resolved
+        return self
 
 class BookInput(PatientRef):
     model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)

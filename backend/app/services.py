@@ -1622,12 +1622,14 @@ def apply(db, action: str, x, actor: User):
             entity.data = p_data
 
         if assigned_th:
+            reassign_upcoming = True
+            th_user = db.get(User, assigned_th)
             db.add(PatientAssignment(
                 patient=entity.id,
                 staff=assigned_th,
-                role='therapist',
+                role=(th_user.role if th_user else 'therapist'),
                 start_date=today(),
-                reassign_upcoming=True
+                assigned_by=actor.id,
             ))
 
         # Registration fee handling (Billing invoice & ledger charge)
@@ -2385,7 +2387,15 @@ def apply(db, action: str, x, actor: User):
     elif action == 'admit':
         settings = db.get(Settings, 1)
         require(settings and settings.data.get('bedPolicyConfirmed'), 'Administrator must confirm overnight-bed and tariff policy in Settings.')
-        admit_start = x.start or x.date or date.today()
+        raw_start = getattr(x, 'start', None) or getattr(x, 'date', None)
+        if raw_start is None or raw_start == '':
+            admit_start = now().date()
+        elif isinstance(raw_start, datetime):
+            admit_start = raw_start.date()
+        elif isinstance(raw_start, date):
+            admit_start = raw_start
+        else:
+            admit_start = date.fromisoformat(str(raw_start).strip())
         admit_start_str = admit_start.isoformat()
         require(admit_start_str <= today(), 'Admission date cannot be in the future.')
 
