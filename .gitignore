@@ -17,4 +17,5 @@ preview.py
 *.db.*
 scratch/
 *.bak*
+uploads/
 
