@@ -1337,15 +1337,29 @@ def execute_clinical_discharge(db, pid: str, data: dict, actor: User) -> Dischar
     pt = get_patient(db, pid)
     ep = get_or_create_active_episode(db, pid, actor_id=actor.id)
 
-    # 1. Close inpatient admission & release bed to Cleaning
-    adm = db.scalar(select(Admission).where(Admission.patient == pid, Admission.status == 'Active').limit(1))
-    if adm:
-        adm.status = 'Discharged'
-        bed = db.get(Bed, adm.bed)
+    discharge_date = str(data.get('date') or data.get('end') or today())
+
+    # 1. Close inpatient admission(s) & release bed(s) to Cleaning
+    active_adms = db.scalars(select(Admission).where(Admission.patient == pid, Admission.status == 'Active')).all()
+    adm = active_adms[0] if active_adms else None
+    for active_adm in active_adms:
+        active_adm.status = 'Discharged'
+        adm_data = dict(active_adm.data or {})
+        adm_data['discharge_date'] = discharge_date
+        active_adm.data = adm_data
+        bed = db.get(Bed, active_adm.bed)
         if bed:
             bed.status = 'Cleaning'  # Bed must not become available until cleaning is confirmed
+    if active_adms:
         pt.admission_status = 'Discharged'
         pt.current_care_setting = 'OP'
+        pt.care_setting = 'OPD'
+        ep.current_care_setting = 'OP'
+    elif pt.admission_status == 'Admitted':
+        pt.admission_status = 'Discharged'
+        pt.current_care_setting = 'OP'
+        pt.care_setting = 'OPD'
+        ep.current_care_setting = 'OP'
 
     # 2. Close active care plans
     for cp in db.scalars(select(Plan).where(Plan.patient == pid, Plan.status == 'Active')):
@@ -1373,9 +1387,8 @@ def execute_clinical_discharge(db, pid: str, data: dict, actor: User) -> Dischar
         ds_num += 1
         ds_code = f"DS-{ds_num:04d}"
 
-    discharge_date = str(data.get('date') or data.get('end') or today())
     followup_date = data.get('followup_date')
-    if not followup_date and data.get('followup'):
+    if not followup_date and (data.get('followup') or data.get('schedule_2wk_followup')):
         try:
             cur_d = date.fromisoformat(str(discharge_date)[:10])
         except Exception:
@@ -1394,10 +1407,29 @@ def execute_clinical_discharge(db, pid: str, data: dict, actor: User) -> Dischar
             duration=30,
             room='Therapy 1',
             status='Scheduled',
-            purpose='Follow-up consultation',
+            purpose='2-Week Post-Discharge Check',
             appointment_type='Followup',
             episode_id=ep.id
         ))
+        if data.get('schedule_6wk_followup'):
+            try:
+                cur_d = date.fromisoformat(str(discharge_date)[:10])
+            except Exception:
+                cur_d = date.today()
+            fu6_date = (cur_d + timedelta(days=42)).isoformat()
+            db.add(Appointment(
+                patient=pid,
+                plan=None,
+                therapist=f_therapist,
+                date=str(fu6_date)[:10],
+                time='11:30',
+                duration=30,
+                room='Therapy 1',
+                status='Scheduled',
+                purpose='6-Week Outcome Milestone',
+                appointment_type='Followup',
+                episode_id=ep.id
+            ))
         update_episode_stage(db, ep, WorkflowStage.FOLLOW_UP_PENDING.value, actor.name,
                              reason=f"Clinical discharge completed; follow-up scheduled for {followup_date}")
         pt.followup_status = f"Scheduled for {followup_date}"
@@ -1415,6 +1447,9 @@ def execute_clinical_discharge(db, pid: str, data: dict, actor: User) -> Dischar
     p_dict['status'] = 'Discharged'
     p_dict['discharged_date'] = discharge_date
     p_dict['workflow_stage'] = ep.workflow_stage
+    p_dict['current_care_setting'] = pt.current_care_setting or 'OP'
+    p_dict['care_setting'] = pt.care_setting or 'OPD'
+    p_dict['admission_status'] = pt.admission_status or 'Discharged'
     pt.data = p_dict
 
     dc_type = 'Inpatient' if adm else ('Home Visit' if ep.current_care_setting == 'Home Visit' else 'Outpatient')
@@ -1450,6 +1485,7 @@ def execute_clinical_discharge(db, pid: str, data: dict, actor: User) -> Dischar
 def apply(db, action: str, x, actor: User):
     data = x.model_dump(mode='json')
     pid = data.get('patient')
+    c_setting = 'OPD'
 
     if pid and action != 'admit':
         get_patient(db, pid)
@@ -1804,7 +1840,20 @@ def apply(db, action: str, x, actor: User):
             if field not in ('patient', 'name', 'phone') and val is not None:
                 updated_data[field] = val
         if 'care_setting' in data and data['care_setting']:
-            new_cs = str(data['care_setting'])
+            req_cs = str(data['care_setting']).strip()
+            has_active_adm = db.scalar(select(Admission.id).where(Admission.patient == pid, Admission.status == 'Active')) is not None
+            if 'ip' in req_cs.lower() or 'inpatient' in req_cs.lower():
+                require(has_active_adm, 'Inpatient (IPD) care setting requires an active bed admission.', 409)
+                new_cs = 'IPD'
+                new_cur = 'IP'
+            elif 'home' in req_cs.lower():
+                require(not has_active_adm, 'Discharge active inpatient admission before changing care setting to Home.', 409)
+                new_cs = 'Home'
+                new_cur = 'Home'
+            else:
+                require(not has_active_adm, 'Discharge active inpatient admission before changing care setting to OPD.', 409)
+                new_cs = 'OPD'
+                new_cur = 'OP'
             if p.care_setting and p.care_setting != new_cs:
                 hist = list(updated_data.get('setting_transitions') or [])
                 hist.append({
@@ -1818,7 +1867,9 @@ def apply(db, action: str, x, actor: User):
                 })
                 updated_data['setting_transitions'] = hist
             p.care_setting = new_cs
+            p.current_care_setting = new_cur
             updated_data['care_setting'] = new_cs
+            updated_data['current_care_setting'] = new_cur
         # Synchronize gender across column and data JSON
         gender_val = data.get('gender') or data.get('sex')
         if gender_val is not None:
@@ -1994,18 +2045,6 @@ def apply(db, action: str, x, actor: User):
             p_data['workflow_stage'] = ep.workflow_stage
             p_data['active_episode_id'] = ep.id
             p_data['active_episode_code'] = ep.episode_code
-            vas_to_save = entity.data.get('vas_score') or entity.data.get('pain_score')
-            if vas_to_save is not None and str(vas_to_save).strip() != '':
-                p_data['pain_score'] = str(vas_to_save)
-                vitals = dict(p_data.get('vitals') or {})
-                vitals['pain_score'] = str(vas_to_save)
-                p_data['vitals'] = vitals
-            p_rec.data = p_data
-            if entity.diagnosis:
-                p_data['diagnosis'] = entity.diagnosis
-            if entity.care_setting:
-                p_data['care_setting'] = entity.care_setting
-                p_rec.care_setting = entity.care_setting
             vas_to_save = entity.data.get('vas_score') or entity.data.get('pain_score')
             if vas_to_save is not None and str(vas_to_save).strip() != '':
                 p_data['pain_score'] = str(vas_to_save)
@@ -2210,7 +2249,9 @@ def apply(db, action: str, x, actor: User):
                 pt.data = p_dict
 
             # C. If Home Visit care setting, schedule initial home visit record
-            if c_setting == 'Home':
+            plan_cs = entity.care_setting or (entity.data or {}).get('care_setting') or care_pw or 'OPD'
+            if plan_cs in ('Home', 'Home Visit', CareSetting.HOME_VISIT.value):
+                therapist_id = data.get('therapist') or data.get('assigned_therapist') or (actor.id if actor.role == 'therapist' else (db.scalar(select(User.id).where(User.role == 'therapist', User.active == True).limit(1)) or actor.id))
                 hv_count = db.scalar(select(func.count(Command.id))) or 0
                 db.add(Command(
                     actor=actor.id,
@@ -2266,7 +2307,6 @@ def apply(db, action: str, x, actor: User):
         custom_slots = data.get('slots')
         if isinstance(custom_slots, str):
             try:
-                import json
                 custom_slots = json.loads(custom_slots)
             except Exception:
                 custom_slots = None
@@ -2345,7 +2385,16 @@ def apply(db, action: str, x, actor: User):
     elif action == 'admit':
         settings = db.get(Settings, 1)
         require(settings and settings.data.get('bedPolicyConfirmed'), 'Administrator must confirm overnight-bed and tariff policy in Settings.')
-        require(data['start'] <= today(), 'Admission date cannot be in the future.')
+        admit_start = x.start or x.date or date.today()
+        admit_start_str = admit_start.isoformat()
+        require(admit_start_str <= today(), 'Admission date cannot be in the future.')
+
+        # Guard against duplicate active admissions before checking plan/bed details
+        require(
+            not db.scalar(select(Admission.id).where(Admission.status == 'Active', Admission.patient == pid)),
+            'Patient already has an active admission. Discharge the current admission before creating another.',
+            409,
+        )
 
         # Mandatory Clinical Rule: Inpatient admission requires an approved Inpatient Care Plan on active episode
         ep = get_or_create_active_episode(db, pid, actor_id=actor.id)
@@ -2361,9 +2410,29 @@ def apply(db, action: str, x, actor: User):
         if actor.role == 'nurse':
             wards = get_nurse_wards(db, actor)
             require(bed.room in wards, 'You are not assigned to the ward for this bed.', 403)
-        require(not db.scalar(select(Admission.id).where(Admission.status == 'Active', Admission.bed == x.bed)), 'Bed is occupied.')
-        require(not db.scalar(select(Admission.id).where(Admission.status == 'Active', Admission.patient == pid)), 'Patient has an active admission.')
-        
+        require(not db.scalar(select(Admission.id).where(Admission.status == 'Active', Admission.bed == x.bed)), 'Bed is occupied.', 409)
+
+        req_doc = str(data.get('admitting_doctor') or '').strip()
+        doc_user = None
+        if req_doc:
+            doc_user = db.get(User, req_doc)
+            if not doc_user:
+                doc_user = db.scalar(select(User).where(User.name == req_doc).limit(1))
+            require(
+                doc_user is not None and bool(doc_user.active) and doc_user.role in ('clinical_lead', 'doctor'),
+                'Admitting doctor must be an active Doctor or Clinical Lead.',
+                422,
+            )
+        else:
+            if actor.role in ('clinical_lead', 'doctor'):
+                doc_user = actor
+            else:
+                doc_user = db.scalar(
+                    select(User).where(User.role.in_(['clinical_lead', 'doctor']), User.active == True).limit(1)
+                )
+        admitting_doc_id = doc_user.id if doc_user else ''
+        admitting_doc_name = doc_user.name if doc_user else actor.name
+
         adm_count = db.scalar(select(func.count(Admission.id))) or 0
         adm_code = f"ADM-{adm_count + 1:04d}"
         while db.scalar(select(Admission.id).where(Admission.admission_code == adm_code)):
@@ -2379,11 +2448,13 @@ def apply(db, action: str, x, actor: User):
             admission_code=adm_code,
             data={
                 **data,
+                'start': admit_start_str,
                 'admission_id': adm_code,
                 'admission_code': adm_code,
                 'care_plan_id': approved_ip_plan.id,
-                'admit_date': str(data['start']),
-                'admitting_doctor': data.get('admitting_doctor') or actor.name,
+                'admit_date': admit_start_str,
+                'admitting_doctor': admitting_doc_id or admitting_doc_name,
+                'admitting_doctor_name': admitting_doc_name,
                 'reason': data.get('reason', 'Inpatient rehabilitation'),
                 'expected_stay': data.get('expected_stay', 7),
                 'insurance_preauth': data.get('insurance_preauth', ''),
@@ -2400,7 +2471,7 @@ def apply(db, action: str, x, actor: User):
                     'from': prev_cs,
                     'to': 'IPD',
                     'at': now().strftime('%d %b %Y, %I:%M %p'),
-                    'date': str(data.get('start') or today()),
+                    'date': admit_start_str,
                     'time': now().strftime('%I:%M %p'),
                     'source': 'Inpatient Bed Admission',
                     'adm_code': adm_code,
@@ -2421,6 +2492,8 @@ def apply(db, action: str, x, actor: User):
             p_dict['current_care_setting'] = 'IP'
             p_dict['care_setting'] = 'IPD'
             p_dict['admission_status'] = 'Admitted'
+            p_dict['status'] = 'Active'
+            p_dict.pop('discharged_date', None)
             pt.data = p_dict
         charge(db, pid, x.rate, f'Inpatient admission deposit / day-1 ({bed.room} - {bed.id})', f'admission:{adm_id}', actor)
 
@@ -3565,8 +3638,11 @@ def state(db, actor: User, active_only: bool = False, recent_days: int | None = 
             output[key] = serialized_adms
             continue
 
-        # H. Patients
+        # H. Patients (derive canonical care setting from active admission)
         if key == 'patients':
+            active_adm_patients = {
+                a.patient for a in rows(db, Admission) if a.status == 'Active'
+            }
             all_patients = rows(db, Patient)
             if scoped_patient_ids is not None:
                 all_patients = [p for p in all_patients if p.id in scoped_patient_ids]
@@ -3578,11 +3654,46 @@ def state(db, actor: User, active_only: bool = False, recent_days: int | None = 
                 p.id
             ), reverse=True)
 
-            serialized_patients = [serialize(p) for p in all_patients]
+            serialized_patients = []
+            for p_obj in all_patients:
+                sp = serialize(p_obj)
+                has_active_adm = p_obj.id in active_adm_patients
+                if has_active_adm:
+                    canon_cs = 'IPD'
+                    canon_cur = 'IP'
+                    canon_adm_status = 'Admitted'
+                    canon_status = 'Active'
+                else:
+                    if sp.get('status') == 'Enquiry':
+                        canon_cs = 'Enquiry'
+                        canon_cur = 'Enquiry'
+                    else:
+                        raw_cs = str(sp.get('current_care_setting') or sp.get('care_setting') or '').lower()
+                        if 'home' in raw_cs:
+                            canon_cs = 'Home'
+                            canon_cur = 'Home'
+                        else:
+                            canon_cs = 'OPD'
+                            canon_cur = 'OP'
+                    canon_status = sp.get('status') or 'Active'
+                    canon_adm_status = 'Discharged' if canon_status == 'Discharged' or sp.get('admission_status') == 'Discharged' else 'Not Admitted'
+                sp['care_setting'] = canon_cs
+                sp['current_care_setting'] = canon_cur
+                sp['admission_status'] = canon_adm_status
+                sp['status'] = canon_status
+                if isinstance(sp.get('data'), dict):
+                    sp['data'] = {
+                        **sp['data'],
+                        'care_setting': canon_cs,
+                        'current_care_setting': canon_cur,
+                        'admission_status': canon_adm_status,
+                        'status': canon_status,
+                    }
+                serialized_patients.append(sp)
             # Redaction of clinical concern & consent audit from unauthorized roles
             if actor.role == 'accounts':
                 serialized_patients = [
-                    {k: v for k, v in p.items() if k in {'id', 'name', 'phone', 'age', 'sex', 'created'}}
+                    {k: v for k, v in p.items() if k in {'id', 'name', 'phone', 'age', 'sex', 'created', 'care_setting', 'status'}}
                     for p in serialized_patients
                 ]
             elif actor.role == 'admin':

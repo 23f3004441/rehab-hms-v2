@@ -189,8 +189,17 @@ nav button {
   user-select: none;
 }
 
+html {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  box-sizing: border-box;
+}
+
 body {
   margin: 0;
+  min-height: 100vh;
+  overflow-y: visible !important;
+  overflow-x: hidden !important;
   font: 14px/1.5 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   color: var(--text-primary);
   background: var(--page-bg);
@@ -11111,7 +11120,16 @@ button.close-btn:hover {
 }
 
 /* 9. Global Tables (Sharp Outer Border, 4px Corner Radius, Clean Structured Cells) */
-.card:has(table),
+.card-padded,
+.card--padded {
+  padding: 20px 22px !important;
+  border: 1px solid #CBD5E1 !important;
+  border-radius: 8px !important;
+  background: #FFFFFF !important;
+  overflow: visible !important;
+}
+
+.card:has(table):not(.card-padded):not(.card--padded),
 .table-modern-wrap,
 .table-wrap,
 .table-container {
@@ -11133,13 +11151,13 @@ button.close-btn:hover {
 }
 
 /* Ensure headers, section heads, titles, and toolbars inside a table-card have proper padding & separation */
-.card:has(table)>.section-head,
-.card:has(table)>.card-head,
-.card:has(table)>.card-header,
-.card:has(table)>.table-header,
-.card:has(table)>.dash-detail-header,
-.card:has(table)>header,
-.card:has(table)>div:first-child:not(.table-wrap):not(.table-container):not(.table-modern-wrap):not(table):not(.table-responsive) {
+.card:has(table):not(.card-padded):not(.card--padded)>.section-head,
+.card:has(table):not(.card-padded):not(.card--padded)>.card-head,
+.card:has(table):not(.card-padded):not(.card--padded)>.card-header,
+.card:has(table):not(.card-padded):not(.card--padded)>.table-header,
+.card:has(table):not(.card-padded):not(.card--padded)>.dash-detail-header,
+.card:has(table):not(.card-padded):not(.card--padded)>header,
+.card:has(table):not(.card-padded):not(.card--padded)>div:first-child:not(.table-wrap):not(.table-container):not(.table-modern-wrap):not(table):not(.table-responsive) {
   padding: 14px 18px 12px 18px !important;
   margin: 0 !important;
   border-bottom: 1px solid #E2E8F0 !important;
@@ -11151,9 +11169,9 @@ button.close-btn:hover {
   background: #FFFFFF !important;
 }
 
-.card:has(table)>h2:first-child,
-.card:has(table)>h3:first-child,
-.card:has(table)>h4:first-child {
+.card:has(table):not(.card-padded):not(.card--padded)>h2:first-child,
+.card:has(table):not(.card-padded):not(.card--padded)>h3:first-child,
+.card:has(table):not(.card-padded):not(.card--padded)>h4:first-child {
   padding: 14px 18px 12px 18px !important;
   margin: 0 !important;
   border-bottom: 1px solid #E2E8F0 !important;
@@ -11410,7 +11428,9 @@ dialog.modal-wide[open] {
 
 dialog.modal-wide .form-grid,
 dialog[data-form="schedulePlanSessions"] .form-grid,
-#form[data-form="schedulePlanSessions"] .form-grid {
+#form[data-form="schedulePlanSessions"] .form-grid,
+dialog[data-form="patientUpdate"] .form-grid,
+#form[data-form="patientUpdate"] .form-grid {
   display: flex !important;
   flex-direction: column !important;
   gap: 14px !important;
@@ -11530,10 +11550,13 @@ dialog[open] .wa-dialog-body {
   justify-content: flex-end !important;
   align-items: center !important;
   gap: 10px !important;
-  margin-top: 16px !important;
+  margin-top: 14px !important;
   border-top: 1px solid #E2E8F0 !important;
   padding-top: 12px !important;
   flex-shrink: 0 !important;
+  background: #FFFFFF !important;
+  position: relative !important;
+  z-index: 10 !important;
 }
 
 /* 13. Responsive Breakpoints & Collapsible Sidebar */
@@ -13357,18 +13380,48 @@ dialog input[type="checkbox"] {
   -webkit-user-select: none !important;
 }
 
-/* Ensure schedulePlanSessions modal is fixed in single view without outer modal scrollbars */
+/* Ensure schedulePlanSessions modal is fixed in single view without outer modal scrollbars or footer overlap */
+#form[data-form="schedulePlanSessions"] {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  max-height: calc(88vh - 70px) !important;
+  overflow: hidden !important;
+}
+
 #form[data-form="schedulePlanSessions"] .form-grid,
 dialog[open] #form[data-form="schedulePlanSessions"] .form-grid {
-  overflow: hidden !important;
-  max-height: none !important;
-  padding-right: 0 !important;
-  gap: 10px !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  max-height: calc(85vh - 140px) !important;
+  padding-right: 4px !important;
+  padding-bottom: 8px !important;
+  gap: 8px !important;
 }
 
 #manual-slots-wrap {
   overflow-x: hidden !important;
   overflow-y: auto !important;
-  max-height: 250px !important;
+  max-height: 215px !important;
   width: 100% !important;
+}
+
+/* Edit Patient Details modal layout stabilization */
+#form[data-form="patientUpdate"] .form-grid {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
+#form[data-form="patientUpdate"] .modal-body-scroll {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 14px !important;
+  width: 100% !important;
+  max-width: 100% !important;
 }

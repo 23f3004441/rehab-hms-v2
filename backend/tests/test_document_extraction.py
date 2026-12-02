@@ -203,6 +203,172 @@ def test_patient_registration_summary_extraction():
     assert f["privacy_consent"]["value"] is True
 
 
+def test_aadhaar_extraction_and_validation():
+    sample_text = """
+    Patient Details:
+    Full Name: Rajesh Goud
+    Aadhaar Number: 5678 1234 9876
+    Age: 45
+    Gender: Male
+    Mobile: 9876543210
+    """
+    res = extract_structured_document(sample_text)
+    assert res["fields"]["aadhaar_number"]["value"] == "5678 1234 9876"
+    assert res["fields"]["aadhaar_number"]["status"] == "supported"
+    assert res["patient"]["aadhaar_number"] == "5678 1234 9876"
+    assert res["flat_extracted"]["aadhaar_number"] == "5678 1234 9876"
+
+    # Test invalid / malformed Aadhaar
+    bad_text = """
+    Full Name: Ananya Sen
+    Aadhaar: 12345
+    Mobile: 9876543210
+    """
+    res2 = extract_structured_document(bad_text)
+    assert res2["fields"]["aadhaar_number"]["status"] == "invalid"
+    assert res2["flat_extracted"]["aadhaar_number"] == ""
+
+
+def test_baseline_vitals_extraction_and_bmi_derivation():
+    clinical_text = """
+    REHABILITATION INTAKE RECORD
+    Full Name: Devendra Verma
+    Mobile: 9910853064
+    Age: 52
+    Gender: Male
+
+    Baseline Intake Vitals (Clinical Triage):
+    Blood Pressure: 130/85 mmHg
+    Pulse Rate: 76 bpm
+    Oxygen Saturation: 99% on room air
+    Temperature: 37.0 °C
+    Respiratory Rate: 16 breaths/min
+    Height: 1.72 m
+    Weight: 75.0 kg
+    Vitals recorded on: 26-11-2026
+
+    Chief Complaint: Severe lower back pain radiating to left leg for 3 weeks
+    Consultation Fee: ₹500
+    Payment Mode: UPI
+    UTR: 432109876543
+    """
+    res = extract_structured_document(clinical_text)
+    f = res["fields"]
+    v = res["vitals"]
+
+    # Vitals values
+    assert f["bp"]["value"] == "130/85"
+    assert f["bp_systolic"]["value"] == 130
+    assert f["bp_diastolic"]["value"] == 85
+    assert f["pulse"]["value"] == 76
+    assert f["spo2"]["value"] == 99
+    # 37.0 C must be converted to 98.6 F
+    assert f["temperature"]["value"] == "98.6"
+    assert f["respiratory_rate"]["value"] == 16
+    # 1.72 m must be converted to 172 cm
+    assert f["height"]["value"] == 172
+    assert f["weight"]["value"] == 75.0
+    # BMI: 75 / (1.72 * 1.72) = 25.4 (Overweight)
+    assert "25.4" in f["bmi"]["value"]
+    assert "Overweight" in f["bmi"]["value"]
+    assert f["vitals_date"]["value"] == "2026-11-26"
+
+    # Structured sections
+    assert v["bp"] == "130/85"
+    assert v["temperature"] == "98.6"
+    assert v["height"] == 172
+    assert v["weight"] == 75.0
+    assert "25.4" in v["bmi"]
+
+    # Billing section
+    b = res["billing"]
+    assert b["registration_fee"] == 500
+    assert b["payment_mode"] == "UPI"
+    assert b["payment_reference"] == "432109876543"
+    assert b["payment_status"] == "Paid"
+
+
+def test_structured_response_sections_completeness():
+    text = """
+    Patient: Sangeetha Nair
+    Age: 38
+    Sex: Female
+    Phone: 9849012345
+    Caregiver / Guardian: Mohan Nair
+    Relationship: Spouse
+    Caregiver Phone: 9849054321
+    Referring Doctor: Dr. K. S. Murthy
+    Hospital: Apollo Health City
+    Chief Complaint: Cervical radiculopathy with neck stiffness
+    """
+    res = extract_structured_document(text)
+    assert "patient" in res
+    assert "caregiver" in res
+    assert "referral" in res
+    assert "clinical" in res
+    assert "vitals" in res
+    assert "billing" in res
+
+    assert res["patient"]["name"] == "Sangeetha Nair"
+    assert res["caregiver"]["guardian"] == "Mohan Nair"
+    assert res["caregiver"]["relationship"] == "Spouse"
+    assert res["referral"]["referring_doctor"] == "Dr. K. S. Murthy"
+    assert res["referral"]["referral_center"] == "Apollo Health City"
+    assert "Cervical radiculopathy" in res["clinical"]["chief_complaint"]
+
+
+def test_hospai_demo_patient_test_02_pdf_extraction():
+    # Tests the multi-line layout with parenthesized units and numbered section headers
+    demo_pdf_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "test_kavya.pdf")
+    if not os.path.exists(demo_pdf_path):
+        return
+    with open(demo_pdf_path, "rb") as f:
+        file_bytes = f.read()
+
+    text = extract_text_from_pdf(file_bytes)
+    assert len(text.strip()) > 0
+    res = extract_structured_document(text)
+
+    # Patient Details
+    assert res["patient"]["name"] == "Kavya Demo Reddy"
+    assert res["patient"]["aadhaar_number"] == "4827 1936 5208"
+    assert res["patient"]["age"] == 38
+    assert res["patient"]["gender"] == "Female"
+    assert res["patient"]["phone"] == "7864932051"
+    assert res["patient"]["blood_group"] == "O+"
+    assert res["patient"]["address"] == "24 Sample Lane, Demo Colony"
+    assert res["patient"]["city"] == "Hyderabad"
+
+    # Caregiver & Referral
+    assert res["caregiver"]["guardian"] == "Arun Demo Reddy"
+    assert res["caregiver"]["relationship"] == "Spouse"
+    assert res["caregiver"]["caregiver_phone"] == "8692751043"
+    assert res["referral"]["referring_doctor"] == "Dr. Nila Demo"
+    assert res["referral"]["referral_center"] == "Sample Orthopedic Clinic"
+
+    # Clinical
+    assert "Lower back pain for 4 weeks" in res["clinical"]["chief_complaint"]
+
+    # Baseline Vitals
+    v = res["vitals"]
+    assert v["bp"] == "118/76"
+    assert v["pulse"] == 74
+    assert v["spo2"] == 98
+    assert v["temperature"] == "98.4"
+    assert v["respiratory_rate"] == 16
+    assert v["height"] == 165
+    assert v["weight"] == 64.0
+    assert "23.5" in v["bmi"]
+
+    # Billing
+    b = res["billing"]
+    assert b["consultation_fee"] == 500
+    assert b["payment_mode"] == "Cash"
+    assert b["payment_status"] == "Paid"
+
+
+
+
 def test_sample_rehab_patient_registration_pdf():
     pdf_path = os.path.join(os.path.dirname(__file__), "fixtures", "Sample_Rehab_Patient_Registration.pdf")
     assert os.path.exists(pdf_path), f"File not found: {pdf_path}"
@@ -240,6 +406,172 @@ def test_sample_rehab_patient_registration_pdf():
     assert "Priya Menon" in f["preferred_therapist"]["value"]
     assert f["treatment_consent"]["value"] is True
     assert f["privacy_consent"]["value"] is True
+
+
+def test_aadhaar_extraction_and_validation():
+    sample_text = """
+    Patient Details:
+    Full Name: Rajesh Goud
+    Aadhaar Number: 5678 1234 9876
+    Age: 45
+    Gender: Male
+    Mobile: 9876543210
+    """
+    res = extract_structured_document(sample_text)
+    assert res["fields"]["aadhaar_number"]["value"] == "5678 1234 9876"
+    assert res["fields"]["aadhaar_number"]["status"] == "supported"
+    assert res["patient"]["aadhaar_number"] == "5678 1234 9876"
+    assert res["flat_extracted"]["aadhaar_number"] == "5678 1234 9876"
+
+    # Test invalid / malformed Aadhaar
+    bad_text = """
+    Full Name: Ananya Sen
+    Aadhaar: 12345
+    Mobile: 9876543210
+    """
+    res2 = extract_structured_document(bad_text)
+    assert res2["fields"]["aadhaar_number"]["status"] == "invalid"
+    assert res2["flat_extracted"]["aadhaar_number"] == ""
+
+
+def test_baseline_vitals_extraction_and_bmi_derivation():
+    clinical_text = """
+    REHABILITATION INTAKE RECORD
+    Full Name: Devendra Verma
+    Mobile: 9910853064
+    Age: 52
+    Gender: Male
+
+    Baseline Intake Vitals (Clinical Triage):
+    Blood Pressure: 130/85 mmHg
+    Pulse Rate: 76 bpm
+    Oxygen Saturation: 99% on room air
+    Temperature: 37.0 °C
+    Respiratory Rate: 16 breaths/min
+    Height: 1.72 m
+    Weight: 75.0 kg
+    Vitals recorded on: 26-11-2026
+
+    Chief Complaint: Severe lower back pain radiating to left leg for 3 weeks
+    Consultation Fee: ₹500
+    Payment Mode: UPI
+    UTR: 432109876543
+    """
+    res = extract_structured_document(clinical_text)
+    f = res["fields"]
+    v = res["vitals"]
+
+    # Vitals values
+    assert f["bp"]["value"] == "130/85"
+    assert f["bp_systolic"]["value"] == 130
+    assert f["bp_diastolic"]["value"] == 85
+    assert f["pulse"]["value"] == 76
+    assert f["spo2"]["value"] == 99
+    # 37.0 C must be converted to 98.6 F
+    assert f["temperature"]["value"] == "98.6"
+    assert f["respiratory_rate"]["value"] == 16
+    # 1.72 m must be converted to 172 cm
+    assert f["height"]["value"] == 172
+    assert f["weight"]["value"] == 75.0
+    # BMI: 75 / (1.72 * 1.72) = 25.4 (Overweight)
+    assert "25.4" in f["bmi"]["value"]
+    assert "Overweight" in f["bmi"]["value"]
+    assert f["vitals_date"]["value"] == "2026-11-26"
+
+    # Structured sections
+    assert v["bp"] == "130/85"
+    assert v["temperature"] == "98.6"
+    assert v["height"] == 172
+    assert v["weight"] == 75.0
+    assert "25.4" in v["bmi"]
+
+    # Billing section
+    b = res["billing"]
+    assert b["registration_fee"] == 500
+    assert b["payment_mode"] == "UPI"
+    assert b["payment_reference"] == "432109876543"
+    assert b["payment_status"] == "Paid"
+
+
+def test_structured_response_sections_completeness():
+    text = """
+    Patient: Sangeetha Nair
+    Age: 38
+    Sex: Female
+    Phone: 9849012345
+    Caregiver / Guardian: Mohan Nair
+    Relationship: Spouse
+    Caregiver Phone: 9849054321
+    Referring Doctor: Dr. K. S. Murthy
+    Hospital: Apollo Health City
+    Chief Complaint: Cervical radiculopathy with neck stiffness
+    """
+    res = extract_structured_document(text)
+    assert "patient" in res
+    assert "caregiver" in res
+    assert "referral" in res
+    assert "clinical" in res
+    assert "vitals" in res
+    assert "billing" in res
+
+    assert res["patient"]["name"] == "Sangeetha Nair"
+    assert res["caregiver"]["guardian"] == "Mohan Nair"
+    assert res["caregiver"]["relationship"] == "Spouse"
+    assert res["referral"]["referring_doctor"] == "Dr. K. S. Murthy"
+    assert res["referral"]["referral_center"] == "Apollo Health City"
+    assert "Cervical radiculopathy" in res["clinical"]["chief_complaint"]
+
+
+def test_hospai_demo_patient_test_02_pdf_extraction():
+    # Tests the multi-line layout with parenthesized units and numbered section headers
+    demo_pdf_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "test_kavya.pdf")
+    if not os.path.exists(demo_pdf_path):
+        return
+    with open(demo_pdf_path, "rb") as f:
+        file_bytes = f.read()
+
+    text = extract_text_from_pdf(file_bytes)
+    assert len(text.strip()) > 0
+    res = extract_structured_document(text)
+
+    # Patient Details
+    assert res["patient"]["name"] == "Kavya Demo Reddy"
+    assert res["patient"]["aadhaar_number"] == "4827 1936 5208"
+    assert res["patient"]["age"] == 38
+    assert res["patient"]["gender"] == "Female"
+    assert res["patient"]["phone"] == "7864932051"
+    assert res["patient"]["blood_group"] == "O+"
+    assert res["patient"]["address"] == "24 Sample Lane, Demo Colony"
+    assert res["patient"]["city"] == "Hyderabad"
+
+    # Caregiver & Referral
+    assert res["caregiver"]["guardian"] == "Arun Demo Reddy"
+    assert res["caregiver"]["relationship"] == "Spouse"
+    assert res["caregiver"]["caregiver_phone"] == "8692751043"
+    assert res["referral"]["referring_doctor"] == "Dr. Nila Demo"
+    assert res["referral"]["referral_center"] == "Sample Orthopedic Clinic"
+
+    # Clinical
+    assert "Lower back pain for 4 weeks" in res["clinical"]["chief_complaint"]
+
+    # Baseline Vitals
+    v = res["vitals"]
+    assert v["bp"] == "118/76"
+    assert v["pulse"] == 74
+    assert v["spo2"] == 98
+    assert v["temperature"] == "98.4"
+    assert v["respiratory_rate"] == 16
+    assert v["height"] == 165
+    assert v["weight"] == 64.0
+    assert "23.5" in v["bmi"]
+
+    # Billing
+    b = res["billing"]
+    assert b["consultation_fee"] == 500
+    assert b["payment_mode"] == "Cash"
+    assert b["payment_status"] == "Paid"
+
+
 
 
 

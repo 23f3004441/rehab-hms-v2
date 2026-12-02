@@ -11,6 +11,46 @@ const C = {
   }
 };
 
+function fmtLocalDate(d) {
+  if (!d) return C.today();
+  const dt = (d instanceof Date) ? d : new Date(d);
+  if (isNaN(dt.getTime())) return C.today();
+  return dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+function updateLiveClock() {
+  const el = document.getElementById('header-live-clock-text');
+  const now = new Date();
+  const dateStr = now.toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Kolkata'
+  });
+  const timeStr = now.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+    timeZone: 'Asia/Kolkata'
+  });
+  if (el) {
+    el.textContent = `${dateStr} • ${timeStr}`;
+  }
+  const currentToday = C.today();
+  if (window._lastSeenToday && window._lastSeenToday !== currentToday) {
+    window._lastSeenToday = currentToday;
+    if (typeof scheduleDate !== 'undefined') scheduleDate = currentToday;
+    if (typeof refresh === 'function') refresh();
+  } else {
+    window._lastSeenToday = currentToday;
+  }
+}
+if (!window._liveClockInterval) {
+  window._liveClockInterval = setInterval(updateLiveClock, 1000);
+}
+
 var dateFilter = 'Today'; window.dateFilter = 'Today';
 let s = null, user = null, csrf = '', page = 'Dashboard', selected = '', search = '', dashActiveCard = null, dashCardTab = 'All', dashFormActiveKey = null,
   scheduleFilter = 'All', scheduleDate = C.today(), from = C.today(), to = C.today(),
@@ -1150,20 +1190,27 @@ function btn(label, action, value = '', cls = '') {
     'unassign-patient': ['clinical_lead'],
     'assign-ward': ['admin'],
     'unassign-ward': ['admin'],
-    'nursing-obs': ['nurse', 'clinical_lead', 'admin'],
-    'nursing-task-create': ['nurse', 'admin'],
-    'nursing-task-complete': ['nurse', 'admin'],
-    'shift-handover-create': ['nurse', 'admin'],
-    'shift-handover-ack': ['nurse', 'admin'],
+    'nursing-obs': ['nurse', 'clinical_lead', 'admin', 'super_admin'],
+    'nursing-handover-patient': ['nurse', 'clinical_lead', 'admin', 'super_admin'],
+    'nursing-task-create': ['nurse', 'clinical_lead', 'admin', 'super_admin'],
+    'nursing-task-complete': ['nurse', 'clinical_lead', 'admin', 'super_admin'],
+    'shift-handover-create': ['nurse', 'clinical_lead', 'admin', 'super_admin'],
+    'shift-handover-ack': ['nurse', 'clinical_lead', 'admin', 'super_admin'],
     audit: ['admin'],
     settings: ['admin'],
     'change-password': ['admin', 'reception', 'clinical_lead', 'therapist', 'nurse', 'accounts']
   };
-  if (user?.role !== 'admin' && rights[action] && !rights[action].includes(user?.role)) return '';
+  if (!['admin', 'super_admin'].includes(user?.role) && rights[action] && !rights[action].includes(user?.role)) return '';
   return `<button type="button" class="${cls}" data-action="${action}" data-value="${esc(value)}">${label}</button>`;
 }
 
+let skipNextRegDomSync = false;
+
 function syncRegDraftFromDOM() {
+  if (skipNextRegDomSync) {
+    skipNextRegDomSync = false;
+    return;
+  }
   if (page !== 'New Registration' || regSuccessPatient) return;
   const form = document.getElementById('single-page-reg-form');
   if (!form) return;
@@ -1501,6 +1548,10 @@ function render() {
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           </button>
           <div class="header-centre-name">${esc(s?.settings?.name || 'Restore Physiotherapy & Rehab')}</div>
+          <div class="header-live-clock" id="header-live-clock" style="display:inline-flex;align-items:center;gap:6px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;font-size:12px;font-weight:600;padding:4px 10px;border-radius:16px;white-space:nowrap;letter-spacing:0.2px;user-select:none;margin-left:8px;">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color:#16a34a;"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span id="header-live-clock-text">--</span>
+          </div>
         </div>
         <div class="header-right">
           ${(page === 'Profile & Contacts' || page === 'New Registration') ? '' : `
@@ -1638,6 +1689,7 @@ function render() {
     }
   }
 
+  updateLiveClock();
 }
 window.render = render;
 
@@ -4065,19 +4117,20 @@ function viewUsersAndRoles() {
 // --- PATIENT MANAGEMENT MODULE (Directory, Multi-step Reg, Enquiries, Profile) ---
 // ============================================================================
 
-// Helper to resolve accurate care setting (Inpatient, Outpatient, Day Care, Home)
+// Helper to resolve accurate care setting from active admission (IPD only while active admission exists, otherwise OPD or Home)
 function getCareSettingInfo(p) {
-  if (!p) return { setting: 'Outpatient', setCls: 'outpatient', isIP: false, isOP: true, isHome: false, bed: null };
+  if (!p) return { setting: 'Outpatient', shortLabel: 'OPD', setCls: 'outpatient', isIP: false, isOP: true, isHome: false, bed: null };
   const inpat = (s?.admissions || []).find(a => a.patient === p.id && a.status === 'Active');
-  const raw = (p.care_setting || p.data?.care_setting || '').trim().toLowerCase();
-  const isIP = !!inpat || raw.includes('inpatient') || raw.includes('ipd');
+  const isIP = !!inpat;
+  const raw = (p.current_care_setting || p.care_setting || p.data?.care_setting || '').trim().toLowerCase();
   const isHome = !isIP && (raw.includes('home') || raw.includes('community'));
   const isOP = !isIP && !isHome;
 
-  const setting = inpat ? `Inpatient · ${inpat.bed}` : (isIP ? 'Inpatient' : (isHome ? 'Home Care' : 'Outpatient'));
+  const shortLabel = isIP ? 'IPD' : (isHome ? 'Home' : 'OPD');
+  const setting = inpat ? ('Inpatient - Bed ' + inpat.bed) : (isHome ? 'Home Care' : 'Outpatient');
   const setCls = isIP ? 'inpatient' : (isHome ? 'home' : 'outpatient');
 
-  return { setting, setCls, isIP, isOP, isHome, bed: inpat ? inpat.bed : null };
+  return { setting, shortLabel, setCls, isIP, isOP, isHome, bed: inpat ? inpat.bed : null };
 }
 
 // Helper to map DB patient objects to rich Directory Row objects
@@ -4096,8 +4149,8 @@ function mapPatientToDirRow(p, idx) {
   const displayId = pData.patient_id || p.patient_code || (p.id.length > 8 ? 'PT-' + p.id.slice(0, 4).toUpperCase() : p.id);
   
   // Age and sex
-  const ageStr = (p.age !== undefined && p.age !== null && p.age !== '') ? `${p.age}y` : '—';
-  const sexStr = p.sex || p.gender || '—';
+  const ageStr = (p.age !== undefined && p.age !== null && p.age !== '') ? `${p.age}y` : '-';
+  const sexStr = p.sex || p.gender || '-';
   const ageSex = `${ageStr} · ${sexStr}`;
 
   // Latest diagnosis from signed assessments, care plans or concern
@@ -4152,8 +4205,9 @@ function mapPatientToDirRow(p, idx) {
   const netBal = fin.balance;
   const isBalanceDue = netBal > 0;
 
-  // Status computation
-  let status = pData.status || p.status || 'Active';
+  // Status computation (active admission overrides any stale Discharged flag)
+  let status = p.status || pData.status || 'Active';
+  if (info.isIP) status = 'Active';
   const isDischarged = status === 'Discharged';
   const isEnquiry = status === 'Enquiry';
   const isFollowupDue = !isDischarged && hasAppt && upcoming[0].date <= C.today();
@@ -5747,7 +5801,7 @@ function viewRegistrationSuccess(p, title = 'Patient Journey') {
                 <div style="font-size:14px;font-weight:700;color:#fff;">Patient Health Card</div>
               </div>
               <div style="background:rgba(255,255,255,0.15);padding:3px 8px;border-radius:4px;font-size:11px;font-weight:600;">
-                ${esc(journey.hasOpdToIpd ? 'Inpatient (IPD)' : (pData.care_setting || p.care_setting || 'Outpatient'))}
+                ${esc(getCareSettingInfo(p).shortLabel)}
               </div>
             </div>
 
@@ -5833,7 +5887,7 @@ function viewRegistrationSuccess(p, title = 'Patient Journey') {
           <!-- 2.3 CLINICAL WORKFLOW MANDATORY STAGE CARD (Dynamic to Active Journey Stage) -->
           ${(() => {
             const activeSt = journey.activeStage || journey.stages[0];
-            const curCareSetting = journey.hasOpdToIpd ? 'Inpatient (IPD)' : (pData.care_setting || p.care_setting || 'Outpatient (OP)');
+            const curCareSetting = getCareSettingInfo(p).shortLabel;
             
             let stageTitle = activeSt?.title || 'Clinical Workflow Status';
             let stageDesc = activeSt?.summary || 'Standard clinical pathway progression.';
@@ -6231,12 +6285,19 @@ function openExtractionReviewModal() {
 
 
 function applyExtractedDocumentDirectly(res, isText) {
+  skipNextRegDomSync = true;
   if (!regDraft || Object.keys(regDraft).length === 0) {
     regDraft = getDefaultRegDraft();
   }
 
   const fields = res.fields || {};
   const flat = res.extracted || res.flat_extracted || {};
+  const pSec = res.patient || {};
+  const cSec = res.caregiver || {};
+  const rSec = res.referral || {};
+  const clSec = res.clinical || {};
+  const vSec = res.vitals || {};
+  const bSec = res.billing || {};
   let appliedCount = 0;
 
   const getVal = (key) => {
@@ -6246,6 +6307,24 @@ function applyExtractedDocumentDirectly(res, isText) {
     if (flat[key] !== undefined && flat[key] !== null && flat[key] !== '') {
       return flat[key];
     }
+    if (pSec[key] !== undefined && pSec[key] !== null && pSec[key] !== '') {
+      return pSec[key];
+    }
+    if (cSec[key] !== undefined && cSec[key] !== null && cSec[key] !== '') {
+      return cSec[key];
+    }
+    if (rSec[key] !== undefined && rSec[key] !== null && rSec[key] !== '') {
+      return rSec[key];
+    }
+    if (clSec[key] !== undefined && clSec[key] !== null && clSec[key] !== '') {
+      return clSec[key];
+    }
+    if (vSec[key] !== undefined && vSec[key] !== null && vSec[key] !== '') {
+      return vSec[key];
+    }
+    if (bSec[key] !== undefined && bSec[key] !== null && bSec[key] !== '') {
+      return bSec[key];
+    }
     return null;
   };
 
@@ -6254,6 +6333,15 @@ function applyExtractedDocumentDirectly(res, isText) {
   if (name) {
     regDraft.name = String(name).trim();
     appliedCount++;
+  }
+
+  const aadhaar = getVal('aadhaar_number') || getVal('aadhaar') || getVal('aadhar_number') || getVal('aadhar');
+  if (aadhaar) {
+    const rawA = String(aadhaar).replace(/\D/g, '');
+    if (rawA.length > 0) {
+      regDraft.aadhaar_number = rawA;
+      appliedCount++;
+    }
   }
 
   const age = getVal('age');
@@ -6400,10 +6488,104 @@ function applyExtractedDocumentDirectly(res, isText) {
   }
 
   // Chief complaints & initial assessment
-  const concern = getVal('concern') || getVal('chief_complaint');
+  const concern = getVal('concern') || getVal('chief_complaint') || getVal('presenting_problem');
   if (concern) {
     regDraft.concern = concern;
     regConcernLen = String(concern).length;
+    appliedCount++;
+  }
+
+  // Vitals (Baseline Intake Vitals - Clinical Triage)
+  const bp = getVal('bp');
+  if (bp) {
+    regDraft.bp = String(bp).replace(/[^\d/]/g, '').trim() || String(bp).trim();
+    appliedCount++;
+  }
+
+  const pulse = getVal('pulse');
+  if (pulse !== null && pulse !== undefined && pulse !== '') {
+    const pNum = parseInt(String(pulse).replace(/\D/g, ''), 10);
+    if (!isNaN(pNum)) {
+      regDraft.pulse = pNum;
+      appliedCount++;
+    }
+  }
+
+  const spo2 = getVal('spo2');
+  if (spo2 !== null && spo2 !== undefined && spo2 !== '') {
+    const spNum = parseInt(String(spo2).replace(/\D/g, ''), 10);
+    if (!isNaN(spNum)) {
+      regDraft.spo2 = spNum;
+      appliedCount++;
+    }
+  }
+
+  const temp = getVal('temperature') || getVal('temp');
+  if (temp) {
+    regDraft.temperature = String(temp).replace(/[^\d.]/g, '').trim() || String(temp).trim();
+    appliedCount++;
+  }
+
+  const resp = getVal('respiratory_rate') || getVal('resp');
+  if (resp !== null && resp !== undefined && resp !== '') {
+    const rrNum = parseInt(String(resp).replace(/\D/g, ''), 10);
+    if (!isNaN(rrNum)) {
+      regDraft.respiratory_rate = rrNum;
+      appliedCount++;
+    }
+  }
+
+  const height = getVal('height');
+  if (height !== null && height !== undefined && height !== '') {
+    const hNum = parseFloat(String(height).replace(/[^\d.]/g, ''));
+    if (!isNaN(hNum)) {
+      regDraft.height = hNum;
+      appliedCount++;
+    }
+  }
+
+  const weight = getVal('weight');
+  if (weight !== null && weight !== undefined && weight !== '') {
+    const wNum = parseFloat(String(weight).replace(/[^\d.]/g, ''));
+    if (!isNaN(wNum)) {
+      regDraft.weight = wNum;
+      appliedCount++;
+    }
+  }
+
+  const bmi = getVal('bmi');
+  if (bmi) {
+    regDraft.bmi = String(bmi).trim();
+    appliedCount++;
+  } else if (regDraft.height && regDraft.weight) {
+    const h = parseFloat(regDraft.height) / 100;
+    const w = parseFloat(regDraft.weight);
+    if (h > 0 && w > 0) {
+      const b = (w / (h * h)).toFixed(1);
+      let cat = b < 18.5 ? 'Underweight' : (b < 25 ? 'Normal' : (b < 30 ? 'Overweight' : 'Obese'));
+      regDraft.bmi = `${b} (${cat})`;
+    }
+  }
+
+  // Consultation Fee & Payment Mode
+  const fee = getVal('consultation_fee') || getVal('registration_fee') || getVal('fee');
+  if (fee !== null && fee !== undefined && fee !== '') {
+    const feeNum = parseFloat(String(fee).replace(/[^\d.]/g, ''));
+    if (!isNaN(feeNum) && feeNum >= 0) {
+      regDraft.fee = feeNum;
+      regDraft.consultation_fee = feeNum;
+      appliedCount++;
+    }
+  }
+
+  const payMode = getVal('payment_mode');
+  if (payMode) {
+    const pmLower = String(payMode).toLowerCase();
+    if (pmLower.includes('cash')) regDraft.payment_mode = 'Cash';
+    else if (pmLower.includes('upi') || pmLower.includes('qr') || pmLower.includes('gpay') || pmLower.includes('phonepe')) regDraft.payment_mode = 'UPI / QR';
+    else if (pmLower.includes('card') || pmLower.includes('pos') || pmLower.includes('debit') || pmLower.includes('credit')) regDraft.payment_mode = 'Card (POS)';
+    else if (pmLower.includes('later') || pmLower.includes('ledger')) regDraft.payment_mode = 'Pay Later';
+    else regDraft.payment_mode = payMode;
     appliedCount++;
   }
 
@@ -7318,10 +7500,11 @@ function renderEnquiryCard(e) {
 // Evaluates real database records to compute the 10-Stage Patient Lifecycle.
 // ============================================================================
 function getPatientJourney(p) {
-  if (!p) return { stages: [], overallPct: 0, completedCount: 0, totalCount: 10, activeStage: null, careSetting: 'Outpatient' };
+  if (!p) return { stages: [], overallPct: 0, completedCount: 0, totalCount: 10, activeStage: null, careSetting: 'OPD' };
   const pid = p.id;
   const pData = p.data || {};
-  const setting = (pData.care_setting || p.care_setting || 'Outpatient').trim();
+  const csInfo = getCareSettingInfo(p);
+  const setting = csInfo.shortLabel;
 
   // Registration date & exact time
   const regIso = pData.registered_at || p.created_at;
@@ -7355,32 +7538,23 @@ function getPatientJourney(p) {
   const plans = (s?.plans || []).filter(pl => pl.patient === pid);
   const activePlan = plans.find(pl => pl.status === 'Active');
   const draftPlan = plans.find(pl => pl.status !== 'Active');
-  const ipPlan = plans.find(pl => {
-    const cs = String(pl.care_setting || (pl.data || {}).care_setting || '').toUpperCase();
-    return cs.includes('IP') || cs.includes('INPATIENT');
-  });
-  const adm = (s?.admissions || []).find(a => a.patient === pid && a.status !== 'Discharged') || (s?.admissions || []).find(a => a.patient === pid);
+  const adm = (s?.admissions || []).find(a => a.patient === pid && a.status === 'Active') || null;
 
-  const isCurrentIP = ['Inpatient', 'IPD'].some(x => setting.toUpperCase().includes(x.toUpperCase())) || !!ipPlan || !!adm;
+  const isCurrentIP = !!adm;
   const wasOPD = !ipTrans || ['OPD', 'OUTPATIENT', 'DAY CARE'].some(x => String(ipTrans.from || '').toUpperCase().includes(x));
   const hasOpdToIpd = isCurrentIP && (wasOPD || !!astObj);
 
   let ipWhen = null;
-  let ipSource = 'Care Planning';
-  if (ipTrans) {
-    ipWhen = ipTrans.at || (ipTrans.date ? (ipTrans.time ? `${fmtDateShort(ipTrans.date)} at ${ipTrans.time}` : fmtDateShort(ipTrans.date)) : '');
-    ipSource = ipTrans.source || 'Care Planning Formulation';
-  } else if (ipPlan) {
-    const plIso = ipPlan.created_at;
-    ipWhen = plIso && plIso.includes('T') ? `${fmtDateShort(plIso.split('T')[0])} at ${fmtTime12(plIso.split('T')[1].slice(0, 5))}` : (plIso ? fmtDateShort(plIso.split('T')[0]) : `${fmtDateShort(C.today())} at 11:00 AM`);
-    ipSource = 'Care Planning Formulation';
-  } else if (adm) {
-    const admIso = adm.created_at;
-    ipWhen = admIso && admIso.includes('T') ? `${fmtDateShort(admIso.split('T')[0])} at ${fmtTime12(admIso.split('T')[1].slice(0, 5))}` : (admIso ? fmtDateShort(admIso.split('T')[0]) : `${fmtDateShort(C.today())} at 11:00 AM`);
-    ipSource = 'Inpatient Bed Admission';
-  } else if (isCurrentIP) {
-    ipWhen = `${fmtDateShort(C.today())} at 11:00 AM`;
-    ipSource = 'Care Planning Formulation';
+  let ipSource = 'Inpatient Bed Admission';
+  if (isCurrentIP) {
+    if (ipTrans) {
+      ipWhen = ipTrans.at || (ipTrans.date ? (ipTrans.time ? `${fmtDateShort(ipTrans.date)} at ${ipTrans.time}` : fmtDateShort(ipTrans.date)) : '');
+      ipSource = ipTrans.source || 'Inpatient Bed Admission';
+    } else {
+      const admDate = adm.admit_date || adm.start || adm.data?.admit_date || adm.data?.start || '';
+      ipWhen = admDate ? fmtDateShort(admDate) : `${fmtDateShort(C.today())} at 11:00 AM`;
+      ipSource = 'Inpatient Bed Admission';
+    }
   }
 
   // 1. REGISTRATION & INTAKE
@@ -7653,7 +7827,7 @@ function getPatientJourney(p) {
     totalCount: allStages.length,
     overallPct,
     activeStage,
-    careSetting: hasOpdToIpd ? 'IPD (from OPD)' : setting,
+    careSetting: setting,
     hasOpdToIpd,
     transitionInfo: hasOpdToIpd ? { regWhen, astWhen, ipWhen, ipSource } : null
   };
@@ -7679,7 +7853,7 @@ function renderPatientJourneyStepper(journey, p) {
           <span style="width:30px;height:30px;border-radius:8px;background:#f0fdfa;color:#168F88;display:inline-flex;align-items:center;justify-content:center;font-size:16px;">🗺️</span>
           <div>
             <h3 style="margin:0;font-size:15px;font-weight:700;color:#0f172a;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              Patient Care Journey${patientName ? ` — ${esc(patientName)}` : ''}
+              Patient Care Journey${patientName ? ` - ${esc(patientName)}` : ''}
               <span style="font-size:11px;font-weight:600;background:#f1f5f9;color:#475569;padding:2px 8px;border-radius:12px;">${esc(journey.careSetting)}</span>
               ${journey.hasOpdToIpd && journey.transitionInfo ? `
                 <span style="font-size:11px;font-weight:700;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;padding:2px 8px;border-radius:12px;" title="Registered OPD at ${esc(journey.transitionInfo.regWhen)} → Transitioned to IPD at ${esc(journey.transitionInfo.ipWhen)}">
@@ -8015,7 +8189,7 @@ function viewPatientProfile() {
           <button type="button" class="light" data-action="open-patient-idcard-modal" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:8px 14px;border-radius:6px;font-weight:600;display:inline-flex;align-items:center;gap:6px;" title="View & Print ID Card with Scannable QR Code">
             🪪 ID Card & QR
           </button>
-          ${(!['IPD', 'Inpatient'].includes(p.care_setting || pData.care_setting)) ? `
+          ${(!info.isIP) ? `
             <button type="button" class="primary" data-action="quick-admit-inpatient" data-patient="${esc(p.id)}" style="font-size:12.5px;padding:8px 14px;border-radius:6px;background:#2563eb;color:#fff;border:none;font-weight:600;display:inline-flex;align-items:center;gap:6px;" title="Convert this Outpatient to Inpatient Ward and allocate a bed">
               🛏️ Admit Inpatient (IPD)
             </button>
@@ -8351,12 +8525,17 @@ function renderProfileDemographicsTab(p, pData) {
         <div class="form-row-2" style="margin-top:14px;">
           <div class="input-field-group">
             <label>Care Setting <span class="req">*</span></label>
-            <select name="care_setting" required style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;width:100%;">
-              <option value="OPD" ${['OPD', 'Outpatient'].includes(p.care_setting || pData.care_setting) ? 'selected' : ''}>OPD (Outpatient Clinic)</option>
-              <option value="IPD" ${['IPD', 'Inpatient'].includes(p.care_setting || pData.care_setting) ? 'selected' : ''}>IPD (Inpatient Ward Rehabilitation)</option>
-              <option value="Home" ${['Home', 'Home Visit', 'Home Care'].includes(p.care_setting || pData.care_setting) ? 'selected' : ''}>Home Visit (Domiciliary / Community)</option>
-            </select>
-            <small style="color:#64748b;font-size:11.5px;margin-top:4px;display:block;">To assign an inpatient bed immediately, use the "+ Admit Inpatient" button.</small>
+            ${getCareSettingInfo(p).isIP ? `
+              <input type="text" value="IPD (Active Bed Admission - ${esc(getCareSettingInfo(p).bed || '')})" disabled style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;width:100%;background:#f8fafc;color:#475569;">
+              <input type="hidden" name="care_setting" value="IPD">
+              <small style="color:#64748b;font-size:11.5px;margin-top:4px;display:block;">Patient has an active admission. Discharge the patient to change care setting.</small>
+            ` : `
+              <select name="care_setting" required style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;width:100%;">
+                <option value="OPD" ${!getCareSettingInfo(p).isHome ? 'selected' : ''}>OPD (Outpatient Clinic)</option>
+                <option value="Home" ${getCareSettingInfo(p).isHome ? 'selected' : ''}>Home Visit (Domiciliary / Community)</option>
+              </select>
+              <small style="color:#64748b;font-size:11.5px;margin-top:4px;display:block;">Inpatient (IPD) is assigned only through bed admission.</small>
+            `}
           </div>
           <div class="input-field-group">
             <label>Primary Diagnosis / Concern</label>
@@ -8708,10 +8887,12 @@ function renderProfileEpisodesTab(p, plans) {
           </tr>
         </thead>
         <tbody>
-          ${plans.length > 0 ? plans.map(pl => `
+          ${plans.length > 0 ? plans.map(pl => {
+            const epCs = getCareSettingInfo(p);
+            return `
             <tr>
               <td><b>${pl.data?.plan_id || 'EP-' + pl.id.slice(0, 4)}</b></td>
-              <td><span class="badge-setting ${pl.care_setting === 'IPD' ? 'inpatient' : (pl.care_setting === 'Home' ? 'home' : 'outpatient')}">${pl.care_setting || 'OPD'}</span></td>
+              <td><span class="badge-setting ${epCs.setCls}">${esc(epCs.shortLabel)}</span></td>
               <td>${esc(pl.goal || 'General Rehabilitation')}</td>
               <td>${pl.sessions_done || 0} / ${pl.total_sessions || 10}</td>
               <td>${pl.target_date || C.today()}</td>
@@ -8720,7 +8901,8 @@ function renderProfileEpisodesTab(p, plans) {
                 <button type="button" class="light small" data-action="view-plan-summary" data-id="${pl.id}">View Plan</button>
               </td>
             </tr>
-          `).join('') : `
+          `;
+          }).join('') : `
             <tr><td colspan="7" style="text-align:center;padding:32px;color:#94a3b8;">No care episodes recorded yet.</td></tr>
           `}
         </tbody>
@@ -8941,13 +9123,61 @@ function getPatientBalance(patientId) {
 }
 window.getPatientBalance = getPatientBalance;
 
-function calcStayDays(admitDate) {
+function getAdmissionStartDate(adm) {
+  if (!adm) return '';
+  const raw = adm.admit_date || adm.start || adm.data?.admit_date || adm.data?.start || adm.date || adm.data?.date || '';
+  return String(raw).slice(0, 10);
+}
+window.getAdmissionStartDate = getAdmissionStartDate;
+
+function getAdmissionDischargeDate(adm) {
+  if (!adm) return '';
+  const raw = adm.discharge_date || adm.discharged_at || adm.data?.discharge_date || adm.data?.discharged_at || '';
+  if (raw) return String(raw).slice(0, 10);
+  const matching = (s?.discharges || []).find(d => d.patient === adm.patient && (!adm.episode_id || d.episode_id === adm.episode_id));
+  return matching?.date ? String(matching.date).slice(0, 10) : '';
+}
+
+function parseIsoUtcMs(isoStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(isoStr || '').trim());
+  if (!m) return NaN;
+  return Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+}
+
+function calcStayDays(admitDate, endDate = null) {
   if (!admitDate) return 1;
-  const start = new Date(admitDate);
-  const now = new Date(C.today());
-  const diffTime = Math.abs(now - start);
-  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+  const startMs = parseIsoUtcMs(admitDate);
+  const endMs = parseIsoUtcMs(endDate || C.today());
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) return 1;
+  const diffDays = Math.floor((endMs - startMs) / 86400000);
   return Math.max(1, diffDays);
+}
+
+function formatDoctorName(rawName) {
+  const cleaned = String(rawName || '').trim().replace(/^(Dr\.?\s+)+/i, 'Dr. ');
+  if (!cleaned) return 'Not assigned';
+  return /^Dr\.?\s/i.test(cleaned) ? cleaned : ('Dr. ' + cleaned);
+}
+
+function resolveAdmittingDoctorName(adm) {
+  if (!adm) return 'Not assigned';
+  const rawIdOrName = adm.data?.admitting_doctor || adm.doctor || '';
+  const allStaff = s?.staff || [];
+  const matched = allStaff.find(u => u.id === rawIdOrName || u.name === rawIdOrName);
+  if (matched) return formatDoctorName(matched.name);
+  const storedName = adm.data?.admitting_doctor_name || '';
+  if (storedName) return formatDoctorName(storedName);
+  if (rawIdOrName && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(rawIdOrName) && !rawIdOrName.startsWith('usr-')) {
+    return formatDoctorName(rawIdOrName);
+  }
+  return 'Not assigned';
+}
+
+function getBedRoomLabel(bedId, adm = null) {
+  const bedObj = (s?.beds || []).find(b => b.id === bedId);
+  if (bedObj && bedObj.room) return bedObj.room;
+  if (adm?.data?.ward) return adm.data.ward;
+  return 'Ward';
 }
 
 // --- 1. BED BOARD VIEW ---
@@ -8955,7 +9185,6 @@ function viewBedBoard() {
   const allBeds = s?.beds || [];
   const allAdmissions = s?.admissions || [];
   const allPatients = s?.patients || [];
-  const allStaff = s?.staff || [];
 
   const activeAdmissions = allAdmissions.filter(a => a.status === 'Active');
   const occupiedBedIds = new Set(activeAdmissions.map(a => a.bed));
@@ -8967,18 +9196,17 @@ function viewBedBoard() {
   // Discharges today
   const todayDischarges = (s?.discharges || []).filter(d => d.date === C.today() || (d.created_at && d.created_at.startsWith(C.today())));
 
-  // Ward filter
+  // Build room/ward list dynamically from actual configured beds
+  const preferredOrder = ['Rehab ward A', 'Rehab ward B'];
+  const presentRooms = Array.from(new Set(allBeds.map(b => b.room).filter(Boolean)));
+  const roomTabs = [
+    ...preferredOrder.filter(r => presentRooms.includes(r)),
+    ...presentRooms.filter(r => !preferredOrder.includes(r))
+  ];
+
   let displayedBeds = allBeds;
-  if (bedWardFilter === 'Rehab ward A') {
-    displayedBeds = allBeds.filter(b => {
-      const num = parseInt(b.id.replace(/\D/g, ''), 10) || 0;
-      return num >= 1 && num <= 10;
-    });
-  } else if (bedWardFilter === 'Rehab ward B') {
-    displayedBeds = allBeds.filter(b => {
-      const num = parseInt(b.id.replace(/\D/g, ''), 10) || 0;
-      return num >= 11 && num <= 20;
-    });
+  if (bedWardFilter !== 'All' && presentRooms.includes(bedWardFilter)) {
+    displayedBeds = allBeds.filter(b => b.room === bedWardFilter);
   }
 
   const occupancyPct = Math.round((occBeds.length / Math.max(1, allBeds.length)) * 100);
@@ -8992,7 +9220,7 @@ function viewBedBoard() {
     <div class="dash-banner" style="margin-bottom:18px;">
       <div class="dash-title-wrap">
         <h1>Bed Board & Occupancy</h1>
-        <p>Real-time inpatient capacity (20 beds). Track patient admissions, bed sanitisation turnover and ward allocation.</p>
+        <p>Real-time facility bed capacity (${allBeds.length} beds). Track patient admissions, bed sanitisation turnover and room allocation.</p>
       </div>
       <div style="display:flex;gap:10px;align-items:center;">
         <button type="button" class="btn light" data-action="open-manage-room-beds-modal" style="font-size:13px;padding:8px 14px;font-weight:600;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;background:#ffffff;border:1px solid #cbd5e1;color:#0f172a;" title="Edit room capacities and manage linked beds">
@@ -9056,17 +9284,19 @@ function viewBedBoard() {
     <!-- Ward Filter & Color Legend Bar -->
     <div class="card" style="padding:16px 20px;margin-bottom:18px;">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-        <!-- Ward Tabs -->
+        <!-- Ward & Room Tabs -->
         <div class="dash-filter-pill-group" style="margin:0;">
           <button type="button" class="dash-filter-btn ${bedWardFilter === 'All' ? 'active' : ''}" data-action="set-bed-ward-filter" data-value="All">
             All Wards (${allBeds.length} Beds)
           </button>
-          <button type="button" class="dash-filter-btn ${bedWardFilter === 'Rehab ward A' ? 'active' : ''}" data-action="set-bed-ward-filter" data-value="Rehab ward A">
-            Rehab Ward A (B01 - B10)
-          </button>
-          <button type="button" class="dash-filter-btn ${bedWardFilter === 'Rehab ward B' ? 'active' : ''}" data-action="set-bed-ward-filter" data-value="Rehab ward B">
-            Rehab Ward B (B11 - B20)
-          </button>
+          ${roomTabs.map(rm => {
+            const rmCount = allBeds.filter(b => b.room === rm).length;
+            return `
+              <button type="button" class="dash-filter-btn ${bedWardFilter === rm ? 'active' : ''}" data-action="set-bed-ward-filter" data-value="${esc(rm)}">
+                ${esc(rm)} (${rmCount})
+              </button>
+            `;
+          }).join('')}
         </div>
 
         <!-- Color Legend -->
@@ -9091,7 +9321,7 @@ function viewBedBoard() {
       </div>
     </div>
 
-    <!-- 20-BED MATRIX GRID -->
+    <!-- CONFIGURED BED MATRIX GRID -->
     <div class="card" style="padding:18px 20px;margin-bottom:14px;">
       <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(210px, 1fr));gap:14px;">
         ${displayedBeds.map(b => {
@@ -9117,10 +9347,10 @@ function viewBedBoard() {
           const pt = isOcc ? allPatients.find(p => p.id === activeAdm.patient) : null;
           const ptName = pt ? pt.name : 'Unknown';
           const ptCode = pt?.data?.patient_id || ('PT-' + (pt?.id || '').slice(0, 4).toUpperCase());
-          const stayDays = isOcc ? calcStayDays(activeAdm.date) : 0;
-          const doc = isOcc ? (allStaff.find(u => u.id === (activeAdm.data?.admitting_doctor || activeAdm.doctor))?.name || 'Dr. Clinical Lead') : null;
-          const bedNum = parseInt(b.id.replace(/\D/g, ''), 10) || 0;
-          const wardName = bedNum <= 10 ? 'Ward A' : 'Ward B';
+          const admStart = isOcc ? getAdmissionStartDate(activeAdm) : '';
+          const stayDays = isOcc ? calcStayDays(admStart) : 0;
+          const doc = isOcc ? resolveAdmittingDoctorName(activeAdm) : null;
+          const wardName = b.room || 'Ward';
 
           return `
             <div class="${statusClass}" data-action="open-bed-action-modal" data-bed="${esc(b.id)}" style="background:#fff;border-radius:10px;padding:14px;border:1.5px solid ${isOcc ? '#f59e0b' : (isCleaning ? '#38bdf8' : '#e2e8f0')};box-shadow:0 2px 6px rgba(0,0,0,0.03);text-align:left;position:relative;cursor:pointer;transition:transform 0.15s ease, box-shadow 0.15s ease;">
@@ -9148,9 +9378,15 @@ function viewBedBoard() {
                       <div style="font-size:11px;color:#d97706;font-weight:600;">${esc(ptCode)}</div>
                     </div>
                   </div>
-                  <div style="font-size:11.5px;color:#475569;margin-top:6px;display:flex;justify-content:space-between;">
-                    <span>Stay: <b>Day ${stayDays}</b></span>
-                    <span>Doc: <b>${esc(doc)}</b></span>
+                  <div style="font-size:11.5px;color:#475569;margin-top:6px;display:flex;flex-direction:column;gap:3px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                      <span style="color:#64748B;">Stay:</span>
+                      <b style="color:#0F172A;white-space:nowrap;">Day ${stayDays}</b>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;overflow:hidden;">
+                      <span style="color:#64748B;flex-shrink:0;margin-right:6px;">Doc:</span>
+                      <b style="color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(doc)}">${esc(doc)}</b>
+                    </div>
                   </div>
                 </div>
                 <div style="display:flex;gap:6px;margin-top:8px;">
@@ -9294,13 +9530,15 @@ window.openManageRoomBedsModal = openManageRoomBedsModal;
 // --- 2. NEW ADMISSION VIEW ---
 function viewNewAdmission() {
   const allPatients = s?.patients || [];
-  const allStaff = (s?.staff || []).filter(u => u.role === 'clinical_lead' || u.role === 'admin' || u.role === 'therapist');
+  const admittingDoctors = (s?.staff || []).filter(u => u.active !== false && (u.role === 'clinical_lead' || u.role === 'doctor'));
   const allBeds = s?.beds || [];
   const allAdmissions = s?.admissions || [];
   const activeAdmissions = allAdmissions.filter(a => a.status === 'Active');
   const occupiedBedIds = new Set(activeAdmissions.map(a => a.bed));
+  const activePatientAdmMap = new Map(activeAdmissions.map(a => [a.patient, a]));
 
   const availableBeds = allBeds.filter(b => b.status === 'Ready' && !occupiedBedIds.has(b.id));
+  const selectedActiveAdm = selected ? activePatientAdmMap.get(selected) : null;
 
   return `
     <div class="breadcrumb-nav">
@@ -9336,19 +9574,24 @@ function viewNewAdmission() {
             <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
               Patient to Admit <span style="color:#ef4444;">*</span>
               <select name="patient" required class="input" id="adm-patient-select" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
-                <option value="" ${!selected ? 'selected' : ''}>-- Select Registered Patient --</option>
+                <option value="" ${(!selected || selectedActiveAdm) ? 'selected' : ''}>-- Select Registered Patient --</option>
                 ${allPatients.map(p => {
-                  const pCode = p?.data?.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase());
+                  const pCode = p?.data?.patient_id || p.patient_code || ('PT-' + p.id.slice(0, 4).toUpperCase());
+                  const existingAdm = activePatientAdmMap.get(p.id);
+                  if (existingAdm) {
+                    return `<option value="${p.id}" disabled>${esc(p.name)} (${esc(pCode)}) - Already Admitted on ${esc(existingAdm.bed)}</option>`;
+                  }
                   return `<option value="${p.id}" ${p.id === selected ? 'selected' : ''}>${esc(p.name)} (${esc(pCode)}) - ${esc(p.phone)}</option>`;
                 }).join('')}
               </select>
+              ${selectedActiveAdm ? `<small style="color:#b45309;font-size:11.5px;">Selected patient already has active admission ${esc(getAdmDisplayCode(selectedActiveAdm))} on bed ${esc(selectedActiveAdm.bed)}. Discharge first before re-admitting.</small>` : ''}
             </label>
 
             <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#334155;">
               Admitting Doctor / Clinical Lead <span style="color:#ef4444;">*</span>
               <select name="admitting_doctor" required class="input" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
                 <option value="" selected>-- Select Admitting Doctor --</option>
-                ${allStaff.map(st => `<option value="${st.id}">Dr. ${esc(st.name)} (${esc(roleLabels[st.role] || st.role)})</option>`).join('')}
+                ${admittingDoctors.map(st => `<option value="${st.id}">${esc(formatDoctorName(st.name))} (${esc(roleLabels[st.role] || st.role)})</option>`).join('')}
               </select>
             </label>
 
@@ -9372,9 +9615,8 @@ function viewNewAdmission() {
               <select name="bed" required class="input" id="adm-bed-select" style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;">
                 <option value="" selected>-- Select Sanitised Bed --</option>
                 ${availableBeds.length > 0 ? availableBeds.map(b => {
-                  const bNum = parseInt(b.id.replace(/\D/g, ''), 10) || 0;
-                  const wName = bNum <= 10 ? 'Rehab Ward A' : 'Rehab Ward B';
-                  return `<option value="${b.id}">${b.id} - ${wName} (Ready & Sanitised)</option>`;
+                  const wName = b.room || 'Ward';
+                  return `<option value="${b.id}">${esc(b.id)} - ${esc(wName)} (Ready & Sanitised)</option>`;
                 }).join('') : '<option value="">No beds currently ready for admission</option>'}
               </select>
             </label>
@@ -9550,12 +9792,13 @@ function viewAdmissionRecords() {
           ${filtered.length > 0 ? filtered.map(a => {
             const p = allPatients.find(x => x.id === a.patient);
             const pName = p ? p.name : 'Unknown';
-            const pCode = p?.data?.patient_id || ('PT-' + (p?.id || '').slice(0, 4).toUpperCase());
+            const pCode = p?.data?.patient_id || p?.patient_code || ('PT-' + (p?.id || '').slice(0, 4).toUpperCase());
             const admCode = getAdmDisplayCode(a);
-            const doc = allStaff.find(u => u.id === (a.data?.admitting_doctor || a.doctor))?.name || 'Dr. Clinical Lead';
-            const stayDays = calcStayDays(a.date);
-            const bNum = parseInt((a.bed || '').replace(/\D/g, ''), 10) || 0;
-            const wName = bNum <= 10 ? 'Ward A' : 'Ward B';
+            const doc = resolveAdmittingDoctorName(a);
+            const admDate = getAdmissionStartDate(a);
+            const disDate = a.status === 'Discharged' ? getAdmissionDischargeDate(a) : null;
+            const stayDays = calcStayDays(admDate, disDate);
+            const wName = getBedRoomLabel(a.bed, a);
 
             return `
               <tr style="border-bottom:1px solid #f1f5f9;">
@@ -9565,15 +9808,15 @@ function viewAdmissionRecords() {
                   <div style="font-size:11.5px;color:#64748b;">${esc(pCode)} · ${esc(p?.phone || '')}</div>
                 </td>
                 <td style="padding:12px 16px;">
-                  <span style="font-weight:700;font-size:13px;color:#0f172a;">${esc(a.bed || '—')}</span>
-                  <small style="color:#64748b;display:block;font-size:11px;">${wName}</small>
+                  <span style="font-weight:700;font-size:13px;color:#0f172a;">${esc(a.bed || '-')}</span>
+                  <small style="color:#64748b;display:block;font-size:11px;">${esc(wName)}</small>
                 </td>
-                <td style="padding:12px 16px;font-size:13px;color:#334155;">${esc(a.date)}</td>
+                <td style="padding:12px 16px;font-size:13px;color:#334155;">${esc(admDate || '-')}</td>
                 <td style="padding:12px 16px;font-size:13px;color:#334155;">
-                  <b>${stayDays} days</b>
+                  <b>${stayDays} ${stayDays === 1 ? 'day' : 'days'}</b>
                   <small style="color:#64748b;display:block;font-size:11px;">Exp: ${esc(a.data?.expected_stay || 7)} days</small>
                 </td>
-                <td style="padding:12px 16px;font-size:13px;color:#334155;">Dr. ${esc(doc)}</td>
+                <td style="padding:12px 16px;font-size:13px;color:#334155;">${esc(doc)}</td>
                 <td style="padding:12px 16px;">
                   <span class="badge ${a.status === 'Active' ? 'amber' : 'role-admin'}" style="font-size:11px;padding:3px 8px;">
                     ${a.status === 'Active' ? 'Active Inpatient' : 'Discharged'}
@@ -9680,7 +9923,7 @@ function renderReadyForDischargeTab(allPatients, allAdmissions, allPlans, allSes
     const p = allPatients.find(x => x.id === adm.patient);
     if (!p) return;
     const balance = getPatientBalance(p.id);
-    const stay = calcStayDays(adm.date);
+    const stay = calcStayDays(getAdmissionStartDate(adm));
     const expStay = parseInt(adm.data?.expected_stay || 7, 10);
     const isDue = stay >= expStay;
 
@@ -9698,10 +9941,11 @@ function renderReadyForDischargeTab(allPatients, allAdmissions, allPlans, allSes
     });
   });
 
-  // 2. Outpatients with 100% sessions completed
+  // 2. Outpatients with 100% sessions completed (exclude already discharged patients)
   allPlans.filter(pl => pl.status === 'Active' || pl.status === 'Completed').forEach(pl => {
     const p = allPatients.find(x => x.id === pl.patient);
-    if (!p || candidates.some(c => c.patientId === p.id)) return;
+    if (!p || (p.status || p.data?.status) === 'Discharged' || candidates.some(c => c.patientId === p.id)) return;
+    const csInfo = getCareSettingInfo(p);
     const done = allSessions.filter(s => s.plan === pl.id && s.status === 'Completed').length;
     const total = pl.sessions || 10;
     if (done >= total || pl.status === 'Completed') {
@@ -9711,7 +9955,7 @@ function renderReadyForDischargeTab(allPatients, allAdmissions, allPlans, allSes
         patientName: p.name,
         patientCode: p?.data?.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase()),
         phone: p.phone,
-        setting: 'OPD',
+        setting: csInfo.shortLabel,
         reason: `Completed rehabilitation plan (${done} of ${total} sessions)`,
         balance: balance,
         hasBlocker: balance > 0,
@@ -9836,11 +10080,11 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
   const todayDate = new Date();
   const d2Date = new Date(todayDate);
   d2Date.setDate(d2Date.getDate() + 14);
-  const d2Str = d2Date.toISOString().split('T')[0];
+  const d2Str = fmtLocalDate(d2Date);
 
   const d6Date = new Date(todayDate);
   d6Date.setDate(d6Date.getDate() + 42);
-  const d6Str = d6Date.toISOString().split('T')[0];
+  const d6Str = fmtLocalDate(d6Date);
 
   return `
     <form id="discharge-summary-form" style="display:grid;grid-template-columns:2fr 1fr;gap:20px;margin-bottom:80px;">
@@ -9863,7 +10107,7 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
               </select>
             </label>
             <span class="badge ${activeAdm ? 'amber' : 'teal'}" style="font-size:11px;padding:3px 8px;">
-              ${activeAdm ? `Inpatient (Bed ${activeAdm.bed})` : 'Outpatient (OPD)'}
+              ${esc(getCareSettingInfo(selectedPt).setting)}
             </span>
           </div>
 
@@ -10164,7 +10408,7 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
                 <span style="font-weight:600;color:#0f172a;">2-Week Post-Discharge Check</span>
                 <input type="checkbox" name="schedule_2wk" checked>
               </label>
-              <div style="font-size:12px;color:#64748b;margin-top:4px;">Auto-scheduled: <b>${d2Str} at 10:00 AM</b></div>
+              <div style="font-size:12px;color:#64748b;margin-top:4px;">Auto-scheduled: <b id="ds-2wk-preview">${d2Str} at 10:00 AM</b></div>
             </div>
 
             <div style="background:#f8fafc;padding:10px 12px;border-radius:6px;border:1px solid #e2e8f0;">
@@ -10172,7 +10416,7 @@ function renderDischargeSummaryTab(allPatients, allAdmissions, allPlans, allSess
                 <span style="font-weight:600;color:#0f172a;">6-Week Outcome Milestone</span>
                 <input type="checkbox" name="schedule_6wk" checked>
               </label>
-              <div style="font-size:12px;color:#64748b;margin-top:4px;">Auto-scheduled: <b>${d6Str} at 11:30 AM</b></div>
+              <div style="font-size:12px;color:#64748b;margin-top:4px;">Auto-scheduled: <b id="ds-6wk-preview">${d6Str} at 11:30 AM</b></div>
             </div>
           </div>
 
@@ -10225,7 +10469,7 @@ function renderFollowupsTab(allPatients, allDischarges, allAppts) {
     const dDate = new Date(d.date || C.today());
     const d2 = new Date(dDate);
     d2.setDate(d2.getDate() + 14);
-    const d2Str = d2.toISOString().split('T')[0];
+    const d2Str = fmtLocalDate(d2);
     const isPast2 = d2Str < C.today();
 
     followupItems.push({
@@ -10243,7 +10487,7 @@ function renderFollowupsTab(allPatients, allDischarges, allAppts) {
     // 6-week check
     const d6 = new Date(dDate);
     d6.setDate(d6.getDate() + 42);
-    const d6Str = d6.toISOString().split('T')[0];
+    const d6Str = fmtLocalDate(d6);
     const isPast6 = d6Str < C.today();
 
     followupItems.push({
@@ -10422,10 +10666,10 @@ function viewTherapySchedule() {
         postDischargeReminders.push({
           patientId: pt.id,
           patientName: pt.name,
-          phone: pt.phone || '—',
+          phone: pt.phone || '-',
           type: m.label,
           dueDate: due,
-          setting: 'IPD',
+          setting: getCareSettingInfo(pt).shortLabel,
           status: due < todayStr ? 'Overdue' : (due === todayStr ? 'Due Today' : 'Upcoming'),
           therapist: (clinicians[0]?.name) || 'Clinical Lead'
         });
@@ -10443,11 +10687,11 @@ function viewTherapySchedule() {
       id: ap.id,
       patientId: pt.id,
       patientName: pt.name,
-      phone: pt.phone || '—',
+      phone: pt.phone || '-',
       sessionName: ap.purpose || ap.type || 'Therapy session',
       time: ap.time || ap.start || '10:00',
       date: ap.date,
-      setting: ap.care_setting || 'OPD',
+      setting: getCareSettingInfo(pt).shortLabel,
       status: ap.date === todayStr ? 'Today' : (ap.date === addDays(todayStr, 1) ? 'Tomorrow' : `In ${Math.ceil((new Date(`${ap.date}T00:00:00`) - new Date(`${todayStr}T00:00:00`)) / 86400000)} days`),
       therapist: staffName(ap.therapist),
       room: ap.room || 'Therapy 1'
@@ -10556,7 +10800,8 @@ function viewTherapySchedule() {
             const timeDisplay = a.time || a.start || '10:00';
             const roomDisplay = a.room || 'Therapy 1';
             const isInitialAst = a.type === 'Initial assessment' || a.purpose === 'Initial assessment';
-            const careSetting = a.care_setting || 'OPD';
+            const ptObj = patient(a.patient);
+            const careSetting = ptObj ? getCareSettingInfo(ptObj).shortLabel : (a.care_setting || 'OPD');
             const settingClass = careSetting === 'IPD' ? 'inpatient' : (careSetting === 'Home' ? 'daycare' : 'outpatient');
             const statusClass = a.status === 'Completed' ? 'completed' : (a.status === 'Arrived' ? 'session' : (a.status === 'Cancelled' ? 'cancelled' : 'scheduled'));
 
@@ -10621,7 +10866,7 @@ function viewTherapySchedule() {
       done: done,
       booked: booked,
       remaining: remaining,
-      careSetting: pl.care_setting || plData.care_setting || 'OPD',
+      careSetting: getCareSettingInfo(pt).shortLabel,
       therapist: plData.clinician || (clinicians.find(c => c.id === plData.therapist)?.name) || 'To be allocated'
     };
   }).filter(item => item.remaining > 0);
@@ -10898,8 +11143,8 @@ function viewAssessmentQueue() {
     const latestAst = ptAsts[ptAsts.length - 1];
 
     const ptAge = pt.age || ptData.age || (pt.dob ? (new Date().getFullYear() - new Date(pt.dob).getFullYear()) : 30);
-    const ptSex = pt.sex || ptData.sex || pt.gender || ptData.gender || '—';
-    const ptPhone = pt.phone || ptData.phone || '—';
+    const ptSex = pt.sex || ptData.sex || pt.gender || ptData.gender || '-';
+    const ptPhone = pt.phone || ptData.phone || '-';
 
     if (!latestAst) {
       // Waiting for initial assessment
@@ -10912,7 +11157,7 @@ function viewAssessmentQueue() {
         age: ptAge,
         sex: ptSex,
         phone: ptPhone,
-        careSetting: ptData.care_setting || pt.care_setting || 'OPD',
+        careSetting: getCareSettingInfo(pt).shortLabel,
         status: 'Waiting',
         assessmentCode: 'Awaiting Intake',
         chiefComplaint: ptData.concern || ptData.complaint || 'Rehab intake evaluation',
@@ -10923,7 +11168,7 @@ function viewAssessmentQueue() {
       });
     } else {
       const aData = latestAst.data || {};
-      const curCareSetting = latestAst.care_setting || aData.recommended_care_setting || ptData.care_setting || pt.care_setting || 'OPD';
+      const curCareSetting = getCareSettingInfo(pt).shortLabel;
       const astRawPain = aData.pain ?? aData.vas_score ?? latestAst.pain_score ?? aData.pain_score ?? aData.pain_now ?? (aData.data && (aData.data.vas_score ?? aData.data.pain_score)) ?? ptData.vitals?.pain_score ?? ptData.pain_score;
       const astPain = (astRawPain !== undefined && astRawPain !== null && astRawPain !== '' && String(astRawPain) !== 'null') ? astRawPain : null;
       queueItems.push({
@@ -11044,7 +11289,7 @@ function viewAssessmentQueue() {
             const hasValidPain = item.arrivalPain !== null && item.arrivalPain !== undefined && item.arrivalPain !== '' && String(item.arrivalPain) !== 'null';
             const painNum = hasValidPain ? parseInt(item.arrivalPain, 10) : null;
             const painColor = (painNum !== null && !isNaN(painNum)) ? (painNum >= 7 ? '#e11d48' : painNum >= 4 ? '#d97706' : '#059669') : '#94a3b8';
-            const painDisplay = (hasValidPain && painNum !== null && !isNaN(painNum)) ? `<span style="font-weight:700;color:${painColor};font-size:13px;">${painNum} / 10</span>` : `<span style="color:#94a3b8;font-weight:500;font-size:13px;">—</span>`;
+            const painDisplay = (hasValidPain && painNum !== null && !isNaN(painNum)) ? `<span style="font-weight:700;color:${painColor};font-size:13px;">${painNum} / 10</span>` : `<span style="color:#94a3b8;font-weight:500;font-size:13px;">-</span>`;
             const ptPlans = (s?.plans || []).filter(p => p.patient === item.patientId);
             const hasActivePlan = ptPlans.some(p => p.status === 'Active');
 
@@ -11921,9 +12166,11 @@ function viewCarePlans() {
                   ${esc(pl.diagnosis || plData.diagnosis || 'Rehab protocol')}
                 </td>
                 <td style="padding:12px 16px;">
-                  <span class="badge ${pl.care_setting === 'IPD' ? 'badge-amber' : pl.care_setting === 'Home' ? 'badge-purple' : 'badge-blue'}">
-                    ${pl.care_setting || plData.care_setting || 'OPD'}
-                  </span>
+                  ${(() => {
+                    const csLabel = getCareSettingInfo(pt).shortLabel;
+                    const badgeCls = csLabel === 'IPD' ? 'badge-amber' : (csLabel === 'Home' ? 'badge-purple' : 'badge-blue');
+                    return `<span class="badge ${badgeCls}">${esc(csLabel)}</span>`;
+                  })()}
                 </td>
                 <td style="padding:12px 16px;">
                   <div style="display:flex;align-items:center;gap:8px;">
@@ -12029,7 +12276,7 @@ function viewNewCarePlan() {
   const pData = p.data || {};
   const astData = activeAst.data || {};
   const initials = (p.name || 'PT').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
-  const currentCareSetting = p.current_care_setting || pData.current_care_setting || p.care_setting || pData.care_setting || 'OP';
+  const currentCareSetting = getCareSettingInfo(p).shortLabel;
   
   const diagnosis = activeAst.diagnosis || astData.diagnosis || astData.provisional_diagnosis || pData.concern || 'Clinical Rehabilitation Protocol';
   const clinicalFindings = astData.clinical_findings || activeAst.rom || activeAst.baseline || 'Baseline mobility and functional limitations recorded.';
@@ -12604,10 +12851,6 @@ function viewClinicalAssessment() {
               <div style="font-size:10.5px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.5px;">BMI</div>
               <div style="font-size:13.5px;font-weight:700;color:#111B2E;margin-top:3px;">${esc(vBmi || '—')}</div>
             </div>
-            <div style="background:#FFFFFF;border:1px solid #E2E8F0;border-radius:8px;padding:8px 10px;text-align:center;">
-              <div style="font-size:10.5px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.5px;">Intake Pain (VAS)</div>
-              <div style="font-size:13.5px;font-weight:700;color:#111B2E;margin-top:3px;">${esc(vPain !== '' ? `${vPain} / 10` : '—')}</div>
-            </div>
           </div>
         </div>
 
@@ -12929,16 +13172,39 @@ function viewClinicalWorkspace() {
 // 8. Nursing Workspace
 function viewWardInpatients() {
   const pts = s?.patients || [];
+  const allObs = [...(s?.nursingObservations || [])].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  const allTasks = [...(s?.nursingTasks || [])].sort((a, b) => String(a.due_date || '').localeCompare(String(b.due_date || '')));
+  const allHandovers = [...(s?.shiftHandovers || [])].sort((a, b) => String(b.date || b.created_at || '').localeCompare(String(a.date || a.created_at || '')));
+
   const inpatList = pts.filter(p => getCareSettingInfo(p).isIP).map(p => {
     const adm = (s?.admissions || []).find(a => a.patient === p.id && a.status === 'Active');
+    const latestObs = allObs.find(o => o.patient === p.id);
+    const admDate = getAdmissionStartDate(adm);
+    const ward = adm ? getBedRoomLabel(adm.bed, adm) : 'Rehab ward A';
     return {
       id: p.id,
+      code: p.patient_code || p.data?.patient_id || ('PT-' + p.id.slice(0, 4).toUpperCase()),
       name: p.name,
-      bed: adm ? adm.bed : 'Awaiting Bed',
-      admitted: adm ? adm.start : (p.created || C.today()),
-      hasBed: !!adm
+      bed: adm ? adm.bed : 'Unassigned',
+      ward,
+      admitted: admDate || (p.created || C.today()),
+      stayDays: admDate ? calcStayDays(admDate) : 1,
+      hasBed: !!adm,
+      latestObs
     };
   });
+
+  const formatVitalsLine = obs => {
+    if (!obs) return '<span style="color:#94a3b8;">No vitals recorded</span>';
+    const d = obs.data || obs;
+    const parts = [];
+    if (d.blood_pressure) parts.push(`BP ${esc(d.blood_pressure)}`);
+    if (d.pulse) parts.push(`HR ${esc(d.pulse)}`);
+    if (d.temperature) parts.push(`Temp ${esc(d.temperature)}°F`);
+    if (d.spo2) parts.push(`SpO2 ${esc(d.spo2)}%`);
+    if (d.pain_score !== undefined && d.pain_score !== null && d.pain_score !== '') parts.push(`Pain ${esc(d.pain_score)}/10`);
+    return parts.length ? parts.join(' | ') : esc(d.notes || 'Observation logged');
+  };
 
   return `
     <div class="dash-banner">
@@ -12946,25 +13212,37 @@ function viewWardInpatients() {
         <h1>Nursing & Ward Care</h1>
         <p>Inpatient vitals, clinical observations, shift tasks and handover register.</p>
       </div>
-      <div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
         ${btn('+ Record Vitals', 'nursing-obs', '', 'primary')}
+        ${btn('+ Shift Task', 'nursing-task-create', '', 'light')}
         ${btn('+ Shift Handover', 'shift-handover-create', '', 'light')}
       </div>
     </div>
-    <div class="card">
-      <h3>Current Ward Inpatients</h3>
+
+    <div class="card" style="margin-bottom:18px;">
+      <h3>Current Ward Inpatients (${inpatList.length})</h3>
       <table class="schedule-table">
-        <thead><tr><th>Bed</th><th>Patient</th><th>Admitted</th><th>Action</th></tr></thead>
+        <thead><tr><th>Bed & Ward</th><th>Patient</th><th>Admitted</th><th>Latest Vitals</th><th>Action</th></tr></thead>
         <tbody>
           ${inpatList.map(item => `
             <tr>
-              <td><b>${item.hasBed ? `<span class="badge-setting inpatient">${esc(item.bed)}</span>` : `<span class="badge amber">Awaiting Bed</span>`}</b></td>
-              <td><b>${esc(item.name)}</b></td>
-              <td>${esc(item.admitted)}</td>
               <td>
-                <div style="display:flex;gap:6px;">
-                  ${!item.hasBed ? btn('Allocate Bed', 'admit', item.id, 'small light') : ''}
-                  ${btn('+ Record vitals', 'nursing-obs', item.id, 'small primary')}
+                <span class="badge-setting inpatient">${esc(item.bed)}</span>
+                <div style="font-size:11.5px;color:#64748b;margin-top:2px;">${esc(item.ward)}</div>
+              </td>
+              <td>
+                <b>${esc(item.name)}</b>
+                <div style="font-size:11.5px;color:#64748b;">${esc(item.code)}</div>
+              </td>
+              <td>
+                <div>${esc(item.admitted)}</div>
+                <small style="color:#64748b;">Day ${item.stayDays}</small>
+              </td>
+              <td style="font-size:12.5px;color:#334155;">${formatVitalsLine(item.latestObs)}</td>
+              <td>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  ${btn('+ Record Vitals', 'nursing-obs', item.id, 'small primary')}
+                  <button type="button" class="small light" data-action="nursing-handover-patient" data-patient="${esc(item.id)}" data-ward="${esc(item.ward)}">+ Handover Note</button>
                 </div>
               </td>
             </tr>
@@ -12972,6 +13250,95 @@ function viewWardInpatients() {
         </tbody>
       </table>
       ${!inpatList.length ? empty('No active inpatients registered.') : ''}
+    </div>
+
+    <div class="card" style="margin-bottom:18px;">
+      <h3>Vitals & Clinical Observations (${allObs.length})</h3>
+      <table class="schedule-table">
+        <thead><tr><th>Patient</th><th>Vitals</th><th>Observations & Precautions</th><th>Recorded By</th></tr></thead>
+        <tbody>
+          ${allObs.slice(0, 20).map(obs => {
+            const d = obs.data || obs;
+            const pt = pts.find(p => p.id === obs.patient);
+            return `
+              <tr>
+                <td><b>${esc(pt ? pt.name : obs.patient)}</b></td>
+                <td style="font-size:12.5px;">${formatVitalsLine(obs)}</td>
+                <td style="font-size:12.5px;">
+                  <div>${esc(d.notes || '-')}</div>
+                  ${d.precautions ? `<small style="color:#b45309;">Precautions: ${esc(d.precautions)}</small>` : ''}
+                </td>
+                <td style="font-size:12px;color:#64748b;">
+                  <div>${esc(staffName(obs.author))}</div>
+                  <div>${esc(String(obs.created_at || '').slice(0, 16).replace('T', ' '))}</div>
+                </td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+      ${!allObs.length ? empty('No nursing vitals or observations recorded yet.') : ''}
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;">
+      <div class="card">
+        <h3>Shift Tasks (${allTasks.length})</h3>
+        <table class="schedule-table">
+          <thead><tr><th>Patient / Ward</th><th>Task</th><th>Shift & Due</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody>
+            ${allTasks.slice(0, 15).map(t => {
+              const pt = pts.find(p => p.id === t.patient);
+              const isDone = t.status === 'Completed' || t.status === 'Cancelled';
+              return `
+                <tr>
+                  <td>
+                    <b>${esc(pt ? pt.name : t.patient)}</b>
+                    <div style="font-size:11.5px;color:#64748b;">${esc(t.ward || '-')}</div>
+                  </td>
+                  <td style="font-size:12.5px;">${esc(t.description)}</td>
+                  <td style="font-size:12px;">${esc(t.shift)} (${esc(t.due_date)})</td>
+                  <td><span class="badge ${t.status === 'Completed' ? 'badge-green' : 'badge-amber'}">${esc(t.status || 'Pending')}</span></td>
+                  <td>
+                    ${!isDone ? `<button type="button" class="small light" data-action="nursing-task-complete" data-value="${esc(t.id)}">Mark Complete</button>` : '<span style="color:#64748b;font-size:12px;">Done</span>'}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+        ${!allTasks.length ? empty('No shift tasks scheduled.') : ''}
+      </div>
+
+      <div class="card">
+        <h3>Shift Handover Register (${allHandovers.length})</h3>
+        <table class="schedule-table">
+          <thead><tr><th>Date & Shift</th><th>Ward</th><th>Summary & Highlights</th><th>Status</th></tr></thead>
+          <tbody>
+            ${allHandovers.slice(0, 15).map(h => {
+              const hl = h.patient_highlights && Object.keys(h.patient_highlights).length
+                ? Object.entries(h.patient_highlights).map(([k, v]) => `${k}: ${v}`).join('; ')
+                : '';
+              return `
+                <tr>
+                  <td style="font-size:12px;"><b>${esc(h.date)}</b><div>${esc(h.shift)}</div></td>
+                  <td style="font-size:12px;">${esc(h.ward)}</td>
+                  <td style="font-size:12.5px;">
+                    <div>${esc(h.summary)}</div>
+                    ${hl ? `<small style="color:#0f766e;">Patient note: ${esc(hl)}</small>` : ''}
+                    <div style="font-size:11px;color:#64748b;">By ${esc(staffName(h.author))}</div>
+                  </td>
+                  <td>
+                    ${h.acknowledged_by
+                      ? `<span class="badge badge-green">Ack by ${esc(staffName(h.acknowledged_by))}</span>`
+                      : `<button type="button" class="small light" data-action="shift-handover-ack" data-value="${esc(h.id)}">Acknowledge</button>`}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+        ${!allHandovers.length ? empty('No shift handovers submitted yet.') : ''}
+      </div>
     </div>
   `;
 }
@@ -13268,13 +13635,13 @@ function patientHeader() {
 
 function formatLabelWithRedAsterisk(label, required = false) {
   if (!label) return '';
+  let content = label;
   if (label.includes('*')) {
-    return label.replace(/\s*\*\s*/g, ' <span class="req">*</span>');
+    content = label.replace(/\s*\*\s*/g, ' <span class="req">*</span>');
+  } else if (required) {
+    content = `${label} <span class="req">*</span>`;
   }
-  if (required) {
-    return `${label} <span class="req">*</span>`;
-  }
-  return label;
+  return `<span class="lbl-wrap" style="display:inline-flex;align-items:center;gap:3px;font-size:12px;font-weight:600;color:#334155;line-height:1.2;">${content}</span>`;
 }
 
 function input(label, key, type = 'text', value = '', required = true, extra = '') {
@@ -13333,7 +13700,7 @@ function pfield(ptId) {
 
 function modal(title, body, form = '', extra = {}, submitLabel = 'Save record', submitClass = 'primary') {
   const isNarrow = form === 'userDelete' || form === 'roleDelete';
-  const isWide = form === 'schedulePlanSessions' || form === 'roleCreateCustomWithPerms';
+  const isWide = form === 'schedulePlanSessions' || form === 'roleCreateCustomWithPerms' || form === 'patientUpdate';
   $('#dialog').className = isNarrow ? 'modal-narrow' : (isWide ? 'modal-wide' : '');
   $('#dialog').innerHTML = `
     <div class="modal-head">
@@ -14092,7 +14459,7 @@ document.addEventListener('click', async e => {
           <div style="font-size:13px;line-height:1.6;">
             <p><b>Patient:</b> ${esc(pt.name || 'Patient')} (${getPatientDisplayCode(pt)})</p>
             <p><b>Diagnosis:</b> ${esc(pl.diagnosis || plData.diagnosis || 'Rehab protocol')}</p>
-            <p><b>Care Setting:</b> <span class="badge badge-blue">${pl.care_setting || plData.care_setting || 'OPD'}</span></p>
+            <p><b>Care Setting:</b> <span class="badge badge-blue">${esc(getCareSettingInfo(pt).shortLabel)}</span></p>
             <p><b>Sessions:</b> ${pl.sessions_done || 0} done of ${pl.total_sessions || 10} total</p>
             <p><b>Version:</b> v${pl.version || 1}.0 (Active)</p>
             <p><b>Status:</b> <span class="badge ${pl.status === 'Active' ? 'badge-green' : 'badge-amber'}">${pl.status}</span></p>
@@ -14182,13 +14549,27 @@ document.addEventListener('click', async e => {
       const rmVal = $('#manual-sched-rm')?.value || 'Therapy 1';
       const timeVal = $('#manual-sched-time')?.value || '10:00';
 
+      let slotDate = C.today();
+      const lastRowDateInput = tbody.querySelector('.manual-slot-row:last-child .manual-slot-date');
+      if (lastRowDateInput && lastRowDateInput.value) {
+        const parts = lastRowDateInput.value.split('-').map(Number);
+        if (parts.length === 3 && !isNaN(parts[0])) {
+          const nextDt = new Date(parts[0], parts[1] - 1, parts[2]);
+          nextDt.setDate(nextDt.getDate() + 2);
+          slotDate = fmtLocalDate(nextDt);
+        }
+      } else {
+        const startVal = $('#manual-sched-start')?.value;
+        if (startVal) slotDate = startVal;
+      }
+
       const tr = document.createElement('tr');
       tr.className = 'manual-slot-row';
       tr.style.borderBottom = '1px solid #F1F5F9';
       tr.innerHTML = `
         <td style="padding:5px 6px;text-align:center;font-weight:700;color:#64748B;" class="manual-slot-num">${curRows + 1}</td>
         <td style="padding:5px 6px;">
-          <input type="date" class="manual-slot-date" value="${C.today()}" required style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;">
+          <input type="date" class="manual-slot-date" value="${slotDate}" required style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;">
         </td>
         <td style="padding:5px 6px;">
           <input type="time" class="manual-slot-time" value="${timeVal}" required style="width:100%;padding:4px 6px;font-size:11.5px;border:1px solid #CBD5E1;border-radius:4px;box-sizing:border-box;">
@@ -14348,7 +14729,7 @@ document.addEventListener('click', async e => {
                 <col style="width:105px;">
                 <col style="width:230px;">
                 <col style="width:auto;">
-                <col style="width:45px;">
+                <col style="width:65px;">
               </colgroup>
               <thead style="background:#F8FAFC;position:sticky;top:0;z-index:2;border-bottom:1px solid #E2E8F0;">
                 <tr>
@@ -14357,7 +14738,7 @@ document.addEventListener('click', async e => {
                   <th style="padding:6px 8px;text-align:left;color:#64748B;">Time</th>
                   <th style="padding:6px 8px;text-align:left;color:#64748B;">Clinician</th>
                   <th style="padding:6px 8px;text-align:left;color:#64748B;">Room / Location</th>
-                  <th style="padding:6px 8px;text-align:center;color:#64748B;">Action</th>
+                  <th style="padding:6px 4px;text-align:center;color:#64748B;">Action</th>
                 </tr>
               </thead>
               <tbody id="manual-slots-tbody">
@@ -15638,12 +16019,34 @@ document.addEventListener('click', async e => {
       render();
     }
     else if (a === 'clear-reg-draft') {
+      skipNextRegDomSync = true;
       regDraft = getDefaultRegDraft();
-      dupOverride = false;
+      regExtractedSummary = '';
       regDraftSavedTime = null;
+      dupOverride = false;
+      enquiryDraft = null;
+      regSuccessPatient = null;
       localStorage.removeItem('rehab_reg_draft');
-      toast('Registration form reset to defaults.');
+
+      // Directly reset DOM form elements to ensure instantaneous clean slate
+      const form = document.getElementById('single-page-reg-form');
+      if (form) {
+        try { form.reset(); } catch (_) {}
+        form.querySelectorAll('input, select, textarea').forEach(el => {
+          if (el.type === 'checkbox' || el.type === 'radio') {
+            el.checked = (el.id === 'reg-priv-consent' || el.id === 'reg-use-caregiver');
+          } else if (el.tagName === 'SELECT') {
+            el.selectedIndex = 0;
+          } else if (el.id === 'reg-fee') {
+            el.value = '500';
+          } else {
+            el.value = '';
+          }
+        });
+      }
+      toast('Registration form reset to clean blank state.');
       render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
     else if (a === 'reg-save-as-enquiry') {
       // Collect latest values
@@ -16831,40 +17234,42 @@ document.addEventListener('click', async e => {
 
       modal(`Edit Patient Details · ${esc(p.name)}`, `
         <input type="hidden" name="patient" value="${esc(p.id)}">
-        <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:12px;">
-          ${input('Full Name', 'name', 'text', p.name, true)}
-          ${input('Aadhaar Number', 'aadhaar_number', 'text', formatAadhaar(p.aadhaar_number || pData.aadhaar_number || pData.id_proof_number || ''), false, 'maxlength="14" placeholder=""')}
+        <div class="modal-body-scroll" style="display:flex;flex-direction:column;gap:14px;max-height:calc(85vh - 140px);overflow-y:auto;overflow-x:hidden;padding-right:6px;width:100%;box-sizing:border-box;">
+          <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:12px;width:100%;box-sizing:border-box;">
+            ${input('Full Name', 'name', 'text', p.name, true)}
+            ${input('Aadhaar Number', 'aadhaar_number', 'text', formatAadhaar(p.aadhaar_number || pData.aadhaar_number || pData.id_proof_number || ''), false, 'maxlength="14" placeholder=""')}
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;width:100%;box-sizing:border-box;">
+            ${input('Date of Birth', 'dob', 'date', curDob, false)}
+            ${input('Age', 'age', 'number', curAge, true)}
+            ${select('Gender', 'gender', [['', 'Select'], 'Male', 'Female', 'Other', 'Prefer not to say'], curGender)}
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;width:100%;box-sizing:border-box;">
+            ${input('Primary Mobile (10 digits)', 'phone', 'tel', (p.phone || '').replace(/^(\+91|\s)+/, ''), true)}
+            ${input('Alternate Mobile', 'alternate_phone', 'tel', p.alternate_phone || pData.alternate_phone || '', false)}
+            ${input('Email Address', 'email', 'email', p.email || pData.email || '', false)}
+          </div>
+          <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;width:100%;box-sizing:border-box;">
+            ${input('Residential Address', 'address', 'text', curAddress, false)}
+            ${input('City', 'city', 'text', curCity, false)}
+            ${input('PIN Code', 'pincode', 'text', curPincode, false)}
+          </div>
+          <hr style="border:0;border-top:1px solid var(--line);margin:6px 0;">
+          <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;width:100%;box-sizing:border-box;">
+            ${input('Caregiver / Guardian Name', 'guardian_name', 'text', gName || '', false)}
+            ${select('Relationship', 'relationship', [['', '—'], 'Spouse', 'Parent', 'Child', 'Sibling', 'Guardian', 'Other'], rel, false)}
+            ${input('Caregiver Phone', 'caregiver_phone', 'tel', cPhone || '', false)}
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;width:100%;box-sizing:border-box;">
+            ${select('Referral Source', 'referral_source', [['', 'Select source'], ...REFERRAL_SOURCES], p.referral_source || pData.referral_source || '')}
+            ${input('Referring Doctor', 'referring_doctor', 'text', p.referring_doctor || pData.referring_doctor || '', false)}
+            ${input('Referring Centre / Hospital', 'referral_center', 'text', p.referral_center || pData.referral_center || '', false)}
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;width:100%;box-sizing:border-box;">
+            ${select('Care Setting', 'care_setting', ['Outpatient', 'Inpatient', 'Day Care'], p.care_setting || pData.care_setting || 'Outpatient')}
+          </div>
+          ${area('Presenting Concern / Referral Indication', 'concern', curConcern)}
         </div>
-        <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
-          ${input('Date of Birth', 'dob', 'date', curDob, false)}
-          ${input('Age', 'age', 'number', curAge, true)}
-          ${select('Gender', 'gender', [['', 'Select'], 'Male', 'Female', 'Other', 'Prefer not to say'], curGender)}
-        </div>
-        <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
-          ${input('Primary Mobile (10 digits)', 'phone', 'tel', (p.phone || '').replace(/^(\+91|\s)+/, ''), true)}
-          ${input('Alternate Mobile', 'alternate_phone', 'tel', p.alternate_phone || pData.alternate_phone || '', false)}
-          ${input('Email Address', 'email', 'email', p.email || pData.email || '', false)}
-        </div>
-        <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:12px;">
-          ${input('City', 'city', 'text', curCity, false)}
-          ${input('PIN Code', 'pincode', 'text', curPincode, false)}
-        </div>
-        ${input('Residential Address', 'address', 'text', curAddress, false)}
-        <hr style="border:0;border-top:1px solid var(--line);margin:14px 0;">
-        <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
-          ${input('Caregiver / Guardian Name', 'guardian_name', 'text', gName || '', false)}
-          ${select('Relationship', 'relationship', [['', '—'], 'Spouse', 'Parent', 'Child', 'Sibling', 'Guardian', 'Other'], rel, false)}
-          ${input('Caregiver Phone', 'caregiver_phone', 'tel', cPhone || '', false)}
-        </div>
-        <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
-          ${select('Referral Source', 'referral_source', [['', 'Select source'], ...REFERRAL_SOURCES], p.referral_source || pData.referral_source || '')}
-          ${input('Referring Doctor', 'referring_doctor', 'text', p.referring_doctor || pData.referring_doctor || '', false)}
-          ${input('Referring Centre / Hospital', 'referral_center', 'text', p.referral_center || pData.referral_center || '', false)}
-        </div>
-        <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;">
-          ${select('Care Setting', 'care_setting', ['Outpatient', 'Inpatient', 'Day Care'], p.care_setting || pData.care_setting || 'Outpatient')}
-        </div>
-        ${area('Presenting Concern / Referral Indication', 'concern', curConcern)}
       `, 'patientUpdate');
     }
     else if (a === 'set-reg-setting') {
@@ -17107,9 +17512,16 @@ document.addEventListener('click', async e => {
     else if (a === 'admit') {
       const beds = (s?.beds || []).filter(b => b.status === 'Ready' && !(s?.admissions || []).some(x => x.bed === b.id && x.status === 'Active'));
       const ptId = v || selected || '';
+      const existingActiveAdm = ptId ? (s?.admissions || []).find(x => x.patient === ptId && x.status === 'Active') : null;
+      if (existingActiveAdm) {
+        toast(`Patient already has an active admission (${getAdmDisplayCode(existingActiveAdm)}) on bed ${existingActiveAdm.bed}.`, 'error');
+        return;
+      }
+      const admittingDoctors = (s?.staff || []).filter(u => u.active !== false && (u.role === 'clinical_lead' || u.role === 'doctor'));
       modal('Inpatient Admission & Bed Allocation', `
         ${pfield(ptId)}
-        ${beds.length > 0 ? select('Available bed *', 'bed', beds.map(b => [b.id, b.id + ' · ' + b.room]), '') : '<p style="color:#b91c1c;padding:6px 0;">No Ready beds currently available. Clean and release a bed first.</p>'}
+        ${admittingDoctors.length > 0 ? select('Admitting doctor *', 'admitting_doctor', admittingDoctors.map(d => [d.id, formatDoctorName(d.name)]), admittingDoctors[0].id) : ''}
+        ${beds.length > 0 ? select('Available bed *', 'bed', beds.map(b => [b.id, b.id + ' - ' + b.room]), '') : '<p style="color:#b91c1c;padding:6px 0;">No Ready beds currently available. Clean and release a bed first.</p>'}
         ${input('Admission date *', 'start', 'date', C.today())}
         ${input('Daily bed rate (₹) *', 'rate', 'number', '1200')}
       `, 'admit', {}, 'Admit Patient', 'primary');
@@ -17754,9 +18166,11 @@ document.addEventListener('click', async e => {
       if (submitBtn) submitBtn.focus();
     }
     else if (a === 'nursing-obs') {
-      const ptId = v || selected;
+      const activeInpts = (s?.patients || []).filter(p => getCareSettingInfo(p).isIP);
+      const obsPatients = activeInpts.length ? activeInpts : (s?.patients || []);
+      const ptId = v || (obsPatients.some(p => p.id === selected) ? selected : (obsPatients[0]?.id || ''));
       modal('Record Nursing Vitals & Observations', `
-        ${select('Patient', 'patient', (s?.patients || []).map(p => [p.id, p.name]), ptId)}
+        ${select('Patient', 'patient', obsPatients.map(p => [p.id, p.name]), ptId)}
         ${input('Blood pressure (120/80)', 'blood_pressure', 'text', '120/80', false)}
         ${input('Pulse (bpm)', 'pulse', 'number', '72', false)}
         ${input('Body temperature (°F)', 'temperature', 'number', '98.6', false)}
@@ -17767,9 +18181,44 @@ document.addEventListener('click', async e => {
         ${input('Precautions', 'precautions', 'text', 'Fall risk assistance required', false)}
       `, 'nursingObservation');
     }
+    else if (a === 'nursing-handover-patient') {
+      const ptId = b?.dataset?.patient || v || '';
+      const pt = patient(ptId);
+      const adm = (s?.admissions || []).find(x => x.patient === ptId && x.status === 'Active');
+      const wardVal = b?.dataset?.ward || (adm ? getBedRoomLabel(adm.bed, adm) : 'Rehab ward A');
+      const wards = Array.from(new Set(['Rehab ward A', 'Rehab ward B', wardVal].filter(Boolean)));
+      const ptLabel = pt ? `${pt.name}${adm ? ' (Bed ' + adm.bed + ')' : ''}` : 'Patient';
+      modal(`Shift Handover Note - ${ptLabel}`, `
+        ${select('Ward area', 'ward', wards, wardVal)}
+        ${select('Shift', 'shift', ['Morning', 'Afternoon', 'Evening', 'Night'])}
+        ${input('Date', 'date', 'date', C.today())}
+        ${area('Patient handover note & shift highlights', 'summary', '')}
+      `, 'shiftHandoverCreate', { patient_name: ptLabel });
+    }
+    else if (a === 'nursing-task-create') {
+      const activeInpts = (s?.patients || []).filter(p => getCareSettingInfo(p).isIP);
+      const taskPatients = activeInpts.length ? activeInpts : (s?.patients || []);
+      const rooms = Array.from(new Set(['Rehab ward A', 'Rehab ward B', ...(s?.beds || []).map(x => x.room).filter(r => String(r).toLowerCase().includes('ward'))]));
+      modal('Create Nursing Shift Task', `
+        ${select('Patient', 'patient', taskPatients.map(p => [p.id, p.name]), taskPatients[0]?.id || '')}
+        ${select('Ward', 'ward', rooms, rooms[0] || 'Rehab ward A')}
+        ${select('Shift', 'shift', ['Morning', 'Afternoon', 'Evening', 'Night'])}
+        ${input('Due date', 'due_date', 'date', C.today())}
+        ${area('Task description', 'description', '')}
+      `, 'nursingTaskCreate');
+    }
+    else if (a === 'nursing-task-complete') {
+      await transact('nursingTaskComplete', { task_id: v, status: 'Completed' });
+      toast('Nursing task marked completed.');
+    }
+    else if (a === 'shift-handover-ack') {
+      await transact('shiftHandoverAck', { handover_id: v });
+      toast('Shift handover acknowledged.');
+    }
     else if (a === 'shift-handover-create') {
+      const rooms = Array.from(new Set(['Rehab ward A', 'Rehab ward B', ...(s?.beds || []).map(x => x.room).filter(r => String(r).toLowerCase().includes('ward'))]));
       modal('Submit Shift Handover', `
-        ${select('Ward area', 'ward', ['Rehab ward A', 'Rehab ward B', 'General Ward'])}
+        ${select('Ward area', 'ward', rooms, rooms[0] || 'Rehab ward A')}
         ${select('Shift', 'shift', ['Morning', 'Afternoon', 'Evening', 'Night'])}
         ${input('Date', 'date', 'date', C.today())}
         ${area('Clinical summary & handover notes', 'summary')}
@@ -17843,16 +18292,17 @@ document.addEventListener('click', async e => {
       if (activeAdm) {
         const pt = (s?.patients || []).find(p => p.id === activeAdm.patient);
         const ptName = pt ? pt.name : 'Unknown';
-        const ptCode = pt?.data?.patient_id || ('PT-' + (pt?.id || '').slice(0, 4).toUpperCase());
-        const days = calcStayDays(activeAdm.date);
-        const doc = (s?.staff || []).find(u => u.id === (activeAdm.data?.admitting_doctor || activeAdm.doctor))?.name || 'Dr. Clinical Lead';
+        const ptCode = pt?.data?.patient_id || pt?.patient_code || ('PT-' + (pt?.id || '').slice(0, 4).toUpperCase());
+        const admStart = getAdmissionStartDate(activeAdm);
+        const days = calcStayDays(admStart);
+        const doc = resolveAdmittingDoctorName(activeAdm);
 
         modal(`Bed ${bedId} - Inpatient Details`, `
           <div style="padding:10px 0;">
             <div style="background:#f8fafc;padding:14px;border-radius:8px;border:1px solid #e2e8f0;margin-bottom:16px;">
               <div style="font-size:16px;font-weight:700;color:#0f172a;margin-bottom:4px;">${esc(ptName)} (${esc(ptCode)})</div>
-              <div style="font-size:13px;color:#64748b;margin-bottom:8px;">📞 ${esc(pt?.phone || '—')} · Admitted: <b>${esc(activeAdm.date)}</b> (Day ${days})</div>
-              <div style="font-size:13px;color:#334155;">Admitting Clinician: <b>Dr. ${esc(doc)}</b></div>
+              <div style="font-size:13px;color:#64748b;margin-bottom:8px;">📞 ${esc(pt?.phone || '-')} · Admitted: <b>${esc(admStart || '-')}</b> (Day ${days})</div>
+              <div style="font-size:13px;color:#334155;">Admitting Clinician: <b>${esc(doc)}</b></div>
               <div style="font-size:13px;color:#334155;margin-top:4px;">Diagnosis: <b>${esc(activeAdm.data?.reason || activeAdm.reason || 'Rehabilitation Stay')}</b></div>
             </div>
 
@@ -18116,11 +18566,22 @@ document.addEventListener('submit', async e => {
       toast('Please complete all required fields (patient, doctor, bed).', 'error');
       return;
     }
+    const dupPatientAdm = (s?.admissions || []).find(a => a.patient === patientId && a.status === 'Active');
+    if (dupPatientAdm) {
+      toast(`Patient already has active admission ${getAdmDisplayCode(dupPatientAdm)} on bed ${dupPatientAdm.bed}.`, 'error');
+      return;
+    }
+    const dupBedAdm = (s?.admissions || []).find(a => a.bed === bedId && a.status === 'Active');
+    if (dupBedAdm) {
+      toast(`Bed ${bedId} is already occupied.`, 'error');
+      return;
+    }
 
     try {
       await transact('admit', {
         patient: patientId,
         bed: bedId,
+        start: date,
         date: date,
         time: time,
         admitting_doctor: docId,
@@ -18455,6 +18916,22 @@ document.addEventListener('submit', async e => {
   }
 
   let formAction = form.dataset.form;
+  if (formAction === 'admit') {
+    const dupAdm = (s?.admissions || []).find(a => a.patient === data.patient && a.status === 'Active');
+    if (dupAdm) {
+      const el = $('#error');
+      const msg = `Patient already has active admission ${getAdmDisplayCode(dupAdm)} on bed ${dupAdm.bed}.`;
+      if (el) { el.textContent = msg; el.style.display = 'block'; }
+      toast(msg, 'error');
+      button.disabled = false;
+      if (button.dataset.origHtml) button.innerHTML = button.dataset.origHtml;
+      return;
+    }
+  }
+  if (formAction === 'shiftHandoverCreate' && data.patient_name) {
+    data.patient_highlights = { [data.patient_name]: data.summary || '' };
+    delete data.patient_name;
+  }
   if (formAction === 'invoicePay' && !data.invoice_id) {
     formAction = 'pay';
     delete data.invoice_id;
@@ -18710,6 +19187,29 @@ document.addEventListener('change', e => {
       return;
     }
   }
+  // Dynamic Discharge Date updates follow-up previews in real-time
+  if (e.target && e.target.name === 'date' && e.target.closest('#discharge-summary-form')) {
+    const dVal = e.target.value;
+    if (dVal) {
+      const parts = dVal.split('-').map(Number);
+      if (parts.length === 3 && !isNaN(parts[0])) {
+        const base = new Date(parts[0], parts[1] - 1, parts[2]);
+        const d2 = new Date(base); d2.setDate(d2.getDate() + 14);
+        const d6 = new Date(base); d6.setDate(d6.getDate() + 42);
+        const p2 = document.getElementById('ds-2wk-preview');
+        if (p2) p2.textContent = `${fmtLocalDate(d2)} at 10:00 AM`;
+        const p6 = document.getElementById('ds-6wk-preview');
+        if (p6) p6.textContent = `${fmtLocalDate(d6)} at 11:30 AM`;
+      }
+    }
+  }
+
+  // Dynamic Manual Session Allocation toolbar updates slots in real-time
+  if (e.target && (e.target.id === 'manual-sched-start' || e.target.id === 'manual-sched-time' || e.target.id === 'manual-sched-th' || e.target.id === 'manual-sched-rm' || e.target.classList.contains('manual-day-chk'))) {
+    const autofillBtn = document.querySelector('[data-action="autofill-manual-slots"]');
+    if (autofillBtn) autofillBtn.click();
+  }
+
   if (e.target.id === 'schedule-date') {
     scheduleDate = e.target.value;
     render();
@@ -18782,6 +19282,21 @@ document.addEventListener('input', e => {
     syncCarePlanDraftFromDOM();
   } else if (page === 'New Assessment' || page === 'Clinical Assessment' || page === 'Initial Assessment') {
     syncAssessmentDraftFromDOM();
+  }
+  if (e.target && e.target.name === 'date' && e.target.closest('#discharge-summary-form')) {
+    const dVal = e.target.value;
+    if (dVal) {
+      const parts = dVal.split('-').map(Number);
+      if (parts.length === 3 && !isNaN(parts[0])) {
+        const base = new Date(parts[0], parts[1] - 1, parts[2]);
+        const d2 = new Date(base); d2.setDate(d2.getDate() + 14);
+        const d6 = new Date(base); d6.setDate(d6.getDate() + 42);
+        const p2 = document.getElementById('ds-2wk-preview');
+        if (p2) p2.textContent = `${fmtLocalDate(d2)} at 10:00 AM`;
+        const p6 = document.getElementById('ds-6wk-preview');
+        if (p6) p6.textContent = `${fmtLocalDate(d6)} at 11:30 AM`;
+      }
+    }
   }
   if (e.target.id === 'reg-referring-doctor') {
     if (typeof regDraft === 'object' && regDraft) regDraft.referring_doctor = e.target.value;
@@ -25725,12 +26240,12 @@ document.addEventListener('change', e => {
 // GLOBAL INPUT AUTO-CAPITALIZATION & NUMBER SCROLL PREVENTION
 // ==========================================================================
 
-// Prevent mouse-wheel scrolling increment/decrement on all number inputs globally
-window.addEventListener('wheel', function(e) {
-  if (e.target && e.target.tagName === 'INPUT' && e.target.type === 'number') {
-    e.preventDefault();
+// Prevent mouse-wheel scrolling value increment/decrement on focused number inputs without blocking page scrolling
+document.addEventListener('wheel', function(e) {
+  if (document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement.type === 'number') {
+    document.activeElement.blur();
   }
-}, { passive: false });
+});
 
 // Global auto-capitalization: ensures the first letter (or words for names) is capitalized as user enters text
 document.addEventListener('input', function(e) {

@@ -62,7 +62,34 @@ def extract_text_from_pdf(file_bytes: bytes) -> str:
     except Exception as e:
         logger.warning(f"pypdf extraction failed: {e}")
 
+    # If text is still empty (scanned image PDF), iterate all pages and run OCR
+    if not text.strip():
+        text = extract_text_from_scanned_pdf(file_bytes)
+
     return text
+
+
+def extract_text_from_scanned_pdf(file_bytes: bytes) -> str:
+    """Extract text from a scanned multi-page PDF by rendering each page to image and running OCR."""
+    text_pages = []
+    try:
+        try:
+            import fitz
+        except ImportError:
+            import pymupdf as fitz
+        with fitz.open(stream=file_bytes, filetype="pdf") as doc:
+            for idx in range(len(doc)):
+                try:
+                    pix = doc[idx].get_pixmap(dpi=150)
+                    img_bytes = pix.tobytes("png")
+                    page_txt = extract_text_from_image_ocr(img_bytes, ".png")
+                    if page_txt.strip():
+                        text_pages.append(f"--- Page {idx + 1} ---\n{page_txt}")
+                except Exception as p_err:
+                    logger.warning(f"OCR failed on page {idx}: {p_err}")
+    except Exception as err:
+        logger.warning(f"PyMuPDF open for OCR failed: {err}")
+    return "\n\n".join(text_pages)
 
 
 def extract_text_from_image_ocr(file_bytes: bytes, ext: str = ".jpg") -> str:
@@ -289,21 +316,53 @@ def validate_phone(raw_phone: str) -> Tuple[str, str, Optional[str]]:
         digits = digits[1:]
         
     # Check if number is dummy or fails Indian mobile rules
-    if (
-        is_dummy_hint
-        or len(digits) != 10
-        or digits[0] not in '6789'
-        or len(set(digits)) <= 2
-        or digits in ('0000000000', '0000000001', '1234567890', '9876543210')
-    ):
+    if digits in ('0000000000', '0000000001') or is_dummy_hint or len(set(digits)) <= 2:
+        return (digits, "invalid", "Invalid / dummy test number (non-dialable). A valid 10-digit mobile starting with 6-9 must be entered manually.")
+
+    if len(digits) != 10 or digits[0] not in '6789' or digits.startswith('0'):
         reason = (
-            "Invalid / dummy test number (non-dialable). A valid 10-digit mobile starting with 6-9 must be entered manually."
-            if (is_dummy_hint or digits.startswith('0'))
-            else "Phone must be a valid 10-digit Indian mobile starting with 6-9."
+            "Invalid mobile number format. A valid 10-digit Indian mobile starting with 6-9 is required."
+            if not digits.startswith('0')
+            else "Phone number must be a 10-digit mobile starting with 6-9 (excluding leading 0)."
         )
         return (digits, "invalid", reason)
+
+    if digits in ('1234567890', '9876543210'):
+        return (digits, "needs_review", "Sample / test mobile number detected; please verify with patient.")
         
     return (digits, "supported", None)
+
+
+def validate_aadhaar(raw_aadhaar: str) -> Tuple[str, str, Optional[str]]:
+    """
+    Validates Indian 12-digit Aadhaar / UID number.
+    Returns (cleaned_formatted, status, review_reason)
+    Status: 'supported' | 'invalid' | 'not_found'
+    """
+    if not raw_aadhaar:
+        return ("", "not_found", "No Aadhaar number found")
+    digits = re.sub(r'\D', '', raw_aadhaar)
+    if len(digits) != 12:
+        return (raw_aadhaar.strip(), "invalid", f"Aadhaar must be exactly 12 digits (found {len(digits)} digits).")
+    # Disallow all repeated or obvious fake sequences
+    if len(set(digits)) <= 2 or digits in ("012345678901", "123456789012", "000000000000", "999999999999"):
+        return (digits, "invalid", "Invalid/dummy Aadhaar number. A valid 12-digit UID must be verified.")
+    formatted = f"{digits[:4]} {digits[4:8]} {digits[8:]}"
+    return (formatted, "supported", None)
+
+
+def normalize_payment_mode(raw: str) -> str:
+    """Normalize payment mode to destination options ('Cash', 'UPI', 'Card', 'Pay Later')."""
+    if not raw:
+        return "Cash"
+    s = raw.strip().lower()
+    if any(k in s for k in ("upi", "qr", "gpay", "phonepe", "paytm")):
+        return "UPI"
+    elif any(k in s for k in ("card", "pos", "credit", "debit")):
+        return "Card"
+    elif any(k in s for k in ("later", "due", "credit", "ledger", "bill to")):
+        return "Pay Later"
+    return "Cash"
 
 
 def classify_document_type(text: str) -> str:
@@ -479,36 +538,105 @@ def extract_structured_document(text: str) -> Dict[str, Any]:
         'consultation fee': 'consultation_fee',
         'fee category': 'fee_category',
         'payment mode / status': 'payment_mode',
-        'payment mode': 'payment_mode'
+        'payment mode': 'payment_mode',
+        'aadhaar number': 'aadhaar_number',
+        'aadhaar no': 'aadhaar_number',
+        'aadhaar': 'aadhaar_number',
+        'aadhar number': 'aadhaar_number',
+        'aadhar no': 'aadhaar_number',
+        'aadhar': 'aadhaar_number',
+        'uid number': 'aadhaar_number',
+        'uid': 'aadhaar_number',
+        'uidai': 'aadhaar_number',
+        'blood pressure': 'bp',
+        'bp': 'bp',
+        'b.p.': 'bp',
+        'pulse rate': 'pulse',
+        'pulse': 'pulse',
+        'heart rate': 'pulse',
+        'spo2': 'spo2',
+        'oxygen saturation': 'spo2',
+        'temperature': 'temperature',
+        'temp': 'temperature',
+        'respiratory rate': 'respiratory_rate',
+        'resp rate': 'respiratory_rate',
+        'height': 'height',
+        'weight': 'weight',
+        'bmi': 'bmi',
+        'vitals recorded on': 'vitals_date',
+        'vitals date': 'vitals_date',
+        'duration of symptoms': 'duration',
+        'duration': 'duration',
+        'medical history': 'medical_history',
+        'past medical history': 'medical_history',
+        'surgical history': 'surgical_history',
+        'past surgical history': 'surgical_history',
+        'precautions': 'precautions',
+        'payment reference': 'payment_reference',
+        'transaction id': 'payment_reference',
+        'utr': 'payment_reference',
+        'calculated bmi': 'bmi',
+        'primary emergency contact': 'use_caregiver_as_emergency',
+        'next action': 'skip_header'
     }
     
+    def _clean_lbl(s: str) -> str:
+        s_no_parens = re.sub(r'\(.*?\)', '', s)
+        return re.sub(r'[\s:/-]+$', '', s_no_parens.lower().strip())
+
     parsed_pairs: Dict[str, Dict[str, Any]] = {}
     i = 0
     while i < len(lines):
         line = lines[i]
-        l_clean = re.sub(r'[\s:/-]+$', '', line.lower().strip())
+        l_clean = _clean_lbl(line)
+        l_exact = re.sub(r'[\s:/-]+$', '', line.lower().strip())
         matched_key = None
+        label_len = 1
         for pat_str, norm_k in label_norm_map.items():
-            if l_clean == pat_str or re.sub(r'[\s:/-]+$', '', pat_str) == l_clean:
+            pat_clean = _clean_lbl(pat_str)
+            if l_clean == pat_clean or l_exact == pat_str:
                 matched_key = norm_k
+                label_len = 1
                 break
+
+        # Check two-line wrapped labels (e.g. "Chief Complaint / Presenting\nProblem", "Use caregiver as primary\nemergency contact")
+        if not matched_key and i + 1 < len(lines):
+            line_2 = f"{line} {lines[i+1]}"
+            l2_clean = _clean_lbl(line_2)
+            l2_exact = re.sub(r'[\s:/-]+$', '', line_2.lower().strip())
+            for pat_str, norm_k in label_norm_map.items():
+                pat_clean = _clean_lbl(pat_str)
+                if l2_clean == pat_clean or l2_exact == pat_str:
+                    matched_key = norm_k
+                    label_len = 2
+                    line = line_2
+                    break
                 
         if matched_key == 'skip_header':
-            i += 1
+            i += label_len
             continue
 
-        if matched_key and i + 1 < len(lines):
+        if matched_key and i + label_len < len(lines):
             val_lines = []
-            i += 1
+            i += label_len
             while i < len(lines):
                 next_l = lines[i]
-                next_clean = re.sub(r'[\s:/-]+$', '', next_l.lower().strip())
+                next_clean = _clean_lbl(next_l)
+                next_exact = re.sub(r'[\s:/-]+$', '', next_l.lower().strip())
+                next_double = f"{next_l} {lines[i+1]}" if i + 1 < len(lines) else ""
+                next_dclean = _clean_lbl(next_double) if next_double else ""
+                is_sect = bool(
+                    re.match(r'^(?:0[1-9]|\d{1,2}[\.\)])\s+[A-Za-z]', next_l)
+                    or re.match(r'^(?:Section|Part|Module)\s+\d+[:.]?\s+[A-Za-z]', next_l, re.I)
+                )
                 if (
-                    any(next_clean == k or re.sub(r'[\s:/-]+$', '', k) == next_clean for k in label_norm_map.keys())
-                    or re.match(r'^\d+\.\s+[A-Za-z\s]+', next_l)
+                    any(next_clean == _clean_lbl(k) or next_exact == k for k in label_norm_map.keys())
+                    or (next_double and any(next_dclean == _clean_lbl(k) or next_double.lower().strip() == k for k in label_norm_map.keys()))
+                    or is_sect
                     or next_l.startswith("Referring clinician:")
                     or next_l.startswith("All identities, clinical details")
                     or next_l.startswith("All names, contact numbers")
+                    or next_l.startswith("Random identifiers")
                 ):
                     break
                 val_lines.append(next_l)
@@ -521,7 +649,10 @@ def extract_structured_document(text: str) -> Dict[str, Any]:
                     'referring_doctor', 'referral_center', 'city', 'pincode',
                     'preferred_date', 'preferred_time', 'preferred_therapist',
                     'treatment_consent', 'privacy_consent', 'reminders_opt_in',
-                    'consultation_fee', 'fee_category', 'payment_mode'
+                    'consultation_fee', 'fee_category', 'payment_mode',
+                    'aadhaar_number', 'bp', 'pulse', 'spo2', 'temperature', 'respiratory_rate',
+                    'height', 'weight', 'bmi', 'vitals_date', 'duration', 'medical_history',
+                    'surgical_history', 'precautions', 'payment_reference'
                 ):
                     i += 1
                     break
@@ -1217,14 +1348,18 @@ def extract_structured_document(text: str) -> Dict[str, Any]:
             if im:
                 inst_from_doc = im.group(1).strip()
 
-    if doc_name_raw and not inst_from_doc:
+    if doc_name_raw:
         im = re.search(r'\(([^)\n\r]+)\)', doc_name_raw)
-        if im and any(w in im.group(1).lower() for w in ('hospital', 'clinic', 'institute', 'centre', 'center', 'med', 'health')):
-            inst_from_doc = im.group(1).strip()
+        if im:
+            inside = im.group(1).lower()
+            if any(w in inside for w in ('hospital', 'clinic', 'institute', 'centre', 'center', 'med', 'health', 'fictional', 'sample', 'test')):
+                if not inst_from_doc and any(w in inside for w in ('hospital', 'clinic', 'institute', 'centre', 'center', 'med', 'health')):
+                    inst_from_doc = im.group(1).strip()
+                doc_name_raw = re.sub(r'\s*\([^)]*\)', '', doc_name_raw).strip()
 
     if doc_name_raw:
-        clean_doc = clean_name(re.sub(r'\(.*?\)', '', doc_name_raw))
-        if not clean_doc.startswith('Dr.'):
+        clean_doc = doc_name_raw.strip(' .,')
+        if not re.match(r'^Dr\.?\s+', clean_doc, re.I):
             clean_doc = 'Dr. ' + clean_doc
         fields["referring_doctor"] = {
             "key": "referring_doctor",
@@ -1368,6 +1503,19 @@ def extract_structured_document(text: str) -> Dict[str, Any]:
         if cm:
             concern_text = cm.group(1).strip(' .')
 
+    if not concern_text:
+        # Check Section 3 format or multi-line chief complaints block without colon
+        sec_m = re.search(
+            r'(?:(?:3\.\s*)?CHIEF\s*COMPLAINTS?\s*(?:&|\+)?\s*(?:INITIAL\s*ASSESSMENT)?|CHIEF\s*COMPLAINT(?:S)?|PRESENTING\s*PROBLEM)\s*[\n\r]+'
+            r'(?:(?:Chief\s*Complaint\s*/\s*Presenting\s*Problem|Presenting\s*Problem|Chief\s*Complaint)\s*[\n\r]+)?'
+            r'([\s\S]+?)'
+            r'(?=\n\s*(?:Quick-Pick|\d+\.|\b(?:BASELINE|VITALS|PAIN|HISTORY|CONSULTATION|PAYMENT|PRIVACY|REF|DR)\b|$))',
+            clean_text,
+            re.I
+        )
+        if sec_m:
+            concern_text = re.sub(r'\s+', ' ', sec_m.group(1)).strip(' .')
+
     if 'reason_for_referral' in parsed_pairs:
         reason = parsed_pairs['reason_for_referral']['raw_val'].strip(' .')
         if concern_text and reason.lower() not in concern_text.lower():
@@ -1376,12 +1524,15 @@ def extract_structured_document(text: str) -> Dict[str, Any]:
             concern_text = reason
 
     if concern_text:
+        concern_text = re.sub(r'\s*Quick-Pick\s*(?:Tags)?.*$', '', concern_text, flags=re.I).strip(' .')
+
+    if concern_text:
         fields["concern"] = {
             "key": "concern",
             "label": "Chief Complaint / Presenting Problem",
             "raw_value": concern_text,
-            "value": concern_text[:350],
-            "normalized_value": concern_text[:350],
+            "value": concern_text[:1500],
+            "normalized_value": concern_text[:1500],
             "entity_role": "referral",
             "source_page": 1,
             "source_text": concern_text[:120],
@@ -1619,6 +1770,639 @@ def extract_structured_document(text: str) -> Dict[str, Any]:
         except ValueError:
             pass
 
+    # -------------------------------------------------------------------------
+    # 15. Aadhaar Number Extraction & Indian UID Validation
+    # -------------------------------------------------------------------------
+    aadhaar_raw = None
+    aadhaar_src = None
+    if 'aadhaar_number' in parsed_pairs:
+        aadhaar_raw = parsed_pairs['aadhaar_number']['raw_val']
+        aadhaar_src = f"{parsed_pairs['aadhaar_number']['raw_label']}\n{aadhaar_raw}"
+    else:
+        am = re.search(r'\b(?:Aadhaar(?:\s*No\.?|\s*Number)?|Aadhar(?:\s*No\.?|\s*Number)?|UID(?:\s*No\.?)?)\s*[:/-]?\s*([0-9\s\-]{12,16})\b', clean_text, re.I)
+        if am:
+            aadhaar_raw = am.group(1).strip()
+            aadhaar_src = am.group(0).strip()
+        else:
+            sm = re.search(r'\b([2-9]\d{3}\s\d{4}\s\d{4})\b', clean_text)
+            if sm:
+                aadhaar_raw = sm.group(1).strip()
+                aadhaar_src = sm.group(0).strip()
+
+    if aadhaar_raw:
+        clean_uid, a_stat, a_reason = validate_aadhaar(aadhaar_raw)
+        fields["aadhaar_number"] = {
+            "key": "aadhaar_number",
+            "label": "Aadhaar Number",
+            "raw_value": aadhaar_raw,
+            "value": clean_uid,
+            "normalized_value": clean_uid,
+            "entity_role": "patient",
+            "source_page": 1,
+            "source_text": aadhaar_src or aadhaar_raw,
+            "source_snippet": aadhaar_src or aadhaar_raw,
+            "extraction_method": "structured_layout" if 'aadhaar_number' in parsed_pairs else "regex_pattern",
+            "confidence": "high" if a_stat == "supported" else "low",
+            "status": a_stat,
+            "review_reason": a_reason,
+            "category": "Demographics"
+        }
+        if a_stat == "invalid":
+            warnings.append(f"Aadhaar Number: {a_reason}")
+
+    # -------------------------------------------------------------------------
+    # 16. Baseline Intake Vitals (Clinical Triage)
+    # -------------------------------------------------------------------------
+    # Blood Pressure (BP)
+    bp_raw = None
+    bp_src = None
+    if 'bp' in parsed_pairs:
+        bp_raw = parsed_pairs['bp']['raw_val']
+        bp_src = f"{parsed_pairs['bp']['raw_label']}\n{bp_raw}"
+    else:
+        bpm = re.search(r'\b(?:BP|B\.P\.|Blood\s*Pressure)\s*[:/-]?\s*(\d{2,3}\s*[/]\s*\d{2,3})\s*(?:mm\s*hg)?\b', clean_text, re.I)
+        if bpm:
+            bp_raw = bpm.group(1).strip()
+            bp_src = bpm.group(0).strip()
+        else:
+            bpm2 = re.search(r'\b(\d{2,3}\s*[/]\s*\d{2,3})\s*mm\s*hg\b', clean_text, re.I)
+            if bpm2:
+                bp_raw = bpm2.group(1).strip()
+                bp_src = bpm2.group(0).strip()
+
+    if bp_raw:
+        bp_clean = re.sub(r'\s+', '', bp_raw)
+        if '/' in bp_clean:
+            parts = bp_clean.split('/')
+            try:
+                sys_m = re.search(r'\d+', parts[0])
+                dia_m = re.search(r'\d+', parts[1])
+                if sys_m and dia_m:
+                    sys_val = int(sys_m.group(0))
+                    dia_val = int(dia_m.group(0))
+                    bp_stat = "supported" if (70 <= sys_val <= 240 and 40 <= dia_val <= 140) else "needs_review"
+                    bp_reason = None if bp_stat == "supported" else f"Unusual BP reading: {sys_val}/{dia_val} mmHg. Please verify."
+                    fields["bp"] = {
+                        "key": "bp",
+                        "label": "Blood Pressure",
+                        "raw_value": bp_raw,
+                        "value": f"{sys_val}/{dia_val}",
+                        "normalized_value": f"{sys_val}/{dia_val}",
+                        "entity_role": "patient",
+                        "source_page": 1,
+                        "source_text": bp_src or bp_raw,
+                        "source_snippet": bp_src or bp_raw,
+                        "extraction_method": "regex_pattern",
+                        "confidence": "high",
+                        "status": bp_stat,
+                        "review_reason": bp_reason,
+                        "category": "Vitals"
+                    }
+                    fields["bp_systolic"] = {
+                        "key": "bp_systolic",
+                        "label": "BP Systolic",
+                        "raw_value": str(sys_val),
+                        "value": sys_val,
+                        "normalized_value": sys_val,
+                        "entity_role": "patient",
+                        "source_page": 1,
+                        "source_text": bp_src or bp_raw,
+                        "source_snippet": bp_src or bp_raw,
+                        "extraction_method": "regex_pattern",
+                        "confidence": "high",
+                        "status": bp_stat,
+                        "review_reason": None,
+                        "category": "Vitals"
+                    }
+                    fields["bp_diastolic"] = {
+                        "key": "bp_diastolic",
+                        "label": "BP Diastolic",
+                        "raw_value": str(dia_val),
+                        "value": dia_val,
+                        "normalized_value": dia_val,
+                        "entity_role": "patient",
+                        "source_page": 1,
+                        "source_text": bp_src or bp_raw,
+                        "source_snippet": bp_src or bp_raw,
+                        "extraction_method": "regex_pattern",
+                        "confidence": "high",
+                        "status": bp_stat,
+                        "review_reason": None,
+                        "category": "Vitals"
+                    }
+                    if bp_stat == "needs_review":
+                        warnings.append(bp_reason)
+            except (ValueError, AttributeError):
+                pass
+
+    # Pulse / Heart Rate
+    pulse_raw = None
+    pulse_src = None
+    if 'pulse' in parsed_pairs:
+        pulse_raw = parsed_pairs['pulse']['raw_val']
+        pulse_src = f"{parsed_pairs['pulse']['raw_label']}\n{pulse_raw}"
+    else:
+        pum = re.search(r'\b(?:Pulse(?:\s*Rate)?|PR|Heart\s*Rate|HR)\s*[:/-]?\s*(\d{2,3})\s*(?:bpm|beats/min)?\b', clean_text, re.I)
+        if pum:
+            pulse_raw = pum.group(1).strip()
+            pulse_src = pum.group(0).strip()
+        else:
+            pum2 = re.search(r'\b(\d{2,3})\s*(?:bpm|beats/min)\b', clean_text, re.I)
+            if pum2:
+                pulse_raw = pum2.group(1).strip()
+                pulse_src = pum2.group(0).strip()
+
+    if pulse_raw:
+        try:
+            pulse_val = int(re.sub(r'\D', '', pulse_raw))
+            p_stat = "supported" if (35 <= pulse_val <= 220) else "needs_review"
+            p_reason = None if p_stat == "supported" else f"Unusual pulse reading: {pulse_val} bpm."
+            fields["pulse"] = {
+                "key": "pulse",
+                "label": "Pulse Rate (bpm)",
+                "raw_value": pulse_raw,
+                "value": pulse_val,
+                "normalized_value": pulse_val,
+                "entity_role": "patient",
+                "source_page": 1,
+                "source_text": pulse_src or pulse_raw,
+                "source_snippet": pulse_src or pulse_raw,
+                "extraction_method": "regex_pattern",
+                "confidence": "high",
+                "status": p_stat,
+                "review_reason": p_reason,
+                "category": "Vitals"
+            }
+            if p_stat == "needs_review":
+                warnings.append(p_reason)
+        except ValueError:
+            pass
+
+    # SpO2
+    spo2_raw = None
+    spo2_src = None
+    if 'spo2' in parsed_pairs:
+        spo2_raw = parsed_pairs['spo2']['raw_val']
+        spo2_src = f"{parsed_pairs['spo2']['raw_label']}\n{spo2_raw}"
+    else:
+        spm = re.search(r'\b(?:SpO2|SPO2|Oxygen\s*Saturation|SaO2)\s*[:/-]?\s*(\d{2,3})\s*%?\b', clean_text, re.I)
+        if spm:
+            spo2_raw = spm.group(1).strip()
+            spo2_src = spm.group(0).strip()
+        else:
+            spm2 = re.search(r'\b(\d{2,3})\s*%\s*(?:on\s*room\s*air|at\s*room\s*air|on\s*ra|ra|spo2)\b', clean_text, re.I)
+            if spm2:
+                spo2_raw = spm2.group(1).strip()
+                spo2_src = spm2.group(0).strip()
+
+    if spo2_raw:
+        try:
+            spo2_val = int(re.sub(r'\D', '', spo2_raw))
+            sp_stat = "supported" if (50 <= spo2_val <= 100) else "needs_review"
+            sp_reason = None if sp_stat == "supported" else f"Unusual SpO2 reading: {spo2_val}%."
+            fields["spo2"] = {
+                "key": "spo2",
+                "label": "Oxygen Saturation - SpO2 (%)",
+                "raw_value": spo2_raw,
+                "value": spo2_val,
+                "normalized_value": spo2_val,
+                "entity_role": "patient",
+                "source_page": 1,
+                "source_text": spo2_src or spo2_raw,
+                "source_snippet": spo2_src or spo2_raw,
+                "extraction_method": "regex_pattern",
+                "confidence": "high",
+                "status": sp_stat,
+                "review_reason": sp_reason,
+                "category": "Vitals"
+            }
+            if sp_stat == "needs_review":
+                warnings.append(sp_reason)
+        except ValueError:
+            pass
+
+    # Temperature (°F with Celsius conversion)
+    temp_raw = None
+    temp_src = None
+    if 'temperature' in parsed_pairs:
+        temp_raw = parsed_pairs['temperature']['raw_val']
+        temp_src = f"{parsed_pairs['temperature']['raw_label']}\n{temp_raw}"
+    else:
+        tem = re.search(r'\b(?:Temp(?:erature)?)\s*[:/-]?\s*(\d{2,3}(?:\.\d+)?)\s*(?:°?\s*([FfCc])|deg\s*([FfCc]))?\b', clean_text, re.I)
+        if tem:
+            temp_raw = tem.group(0).strip()
+            temp_src = tem.group(0).strip()
+
+    if temp_raw:
+        tm_match = re.search(r'(\d{2,3}(?:\.\d+)?)\s*(?:°?\s*([FfCc])|deg\s*([FfCc]))?', temp_raw)
+        if tm_match:
+            try:
+                num_v = float(tm_match.group(1))
+                unit = (tm_match.group(2) or tm_match.group(3) or "").lower()
+                # If explicit Celsius or numeric value in 34.0 - 41.5 (clearly Celsius)
+                if unit == 'c' or (not unit and 34.0 <= num_v <= 41.5):
+                    f_val = round((num_v * 9.0 / 5.0) + 32.0, 1)
+                else:
+                    f_val = round(num_v, 1)
+                t_stat = "supported" if (94.0 <= f_val <= 106.0) else "needs_review"
+                t_reason = None if t_stat == "supported" else f"Unusual body temperature reading: {f_val}°F."
+                fields["temperature"] = {
+                    "key": "temperature",
+                    "label": "Body Temperature (°F)",
+                    "raw_value": temp_raw,
+                    "value": str(f_val),
+                    "normalized_value": str(f_val),
+                    "entity_role": "patient",
+                    "source_page": 1,
+                    "source_text": temp_src or temp_raw,
+                    "source_snippet": temp_src or temp_raw,
+                    "extraction_method": "regex_pattern",
+                    "confidence": "high",
+                    "status": t_stat,
+                    "review_reason": t_reason,
+                    "category": "Vitals"
+                }
+                if t_stat == "needs_review":
+                    warnings.append(t_reason)
+            except ValueError:
+                pass
+
+    # Respiratory Rate
+    rr_raw = None
+    rr_src = None
+    if 'respiratory_rate' in parsed_pairs:
+        rr_raw = parsed_pairs['respiratory_rate']['raw_val']
+        rr_src = f"{parsed_pairs['respiratory_rate']['raw_label']}\n{rr_raw}"
+    else:
+        rrm = re.search(r'\b(?:Resp(?:iratory)?\s*Rate|RR)\s*[:/-]?\s*(\d{1,2})\s*(?:breaths/min|cpm|bpm)?\b', clean_text, re.I)
+        if rrm:
+            rr_raw = rrm.group(1).strip()
+            rr_src = rrm.group(0).strip()
+
+    if rr_raw:
+        try:
+            rr_val = int(re.sub(r'\D', '', rr_raw))
+            rr_stat = "supported" if (8 <= rr_val <= 45) else "needs_review"
+            rr_reason = None if rr_stat == "supported" else f"Unusual respiratory rate: {rr_val} breaths/min."
+            fields["respiratory_rate"] = {
+                "key": "respiratory_rate",
+                "label": "Respiratory Rate (/min)",
+                "raw_value": rr_raw,
+                "value": rr_val,
+                "normalized_value": rr_val,
+                "entity_role": "patient",
+                "source_page": 1,
+                "source_text": rr_src or rr_raw,
+                "source_snippet": rr_src or rr_raw,
+                "extraction_method": "regex_pattern",
+                "confidence": "high",
+                "status": rr_stat,
+                "review_reason": rr_reason,
+                "category": "Vitals"
+            }
+            if rr_stat == "needs_review":
+                warnings.append(rr_reason)
+        except ValueError:
+            pass
+
+    # Height (Normalized to cm)
+    ht_raw = None
+    ht_src = None
+    if 'height' in parsed_pairs:
+        ht_raw = parsed_pairs['height']['raw_val']
+        ht_src = f"{parsed_pairs['height']['raw_label']}\n{ht_raw}"
+    else:
+        htm = re.search(r'\b(?:Height|Ht)\s*[:/-]?\s*(\d{2,3}(?:\.\d+)?)\s*(?:cm|cms|centimeters)\b', clean_text, re.I)
+        if htm:
+            ht_raw = htm.group(1).strip()
+            ht_src = htm.group(0).strip()
+        else:
+            htm2 = re.search(r'\b(?:Height|Ht)\s*[:/-]?\s*([0-2](?:\.\d{1,2})?)\s*(?:m|meters)\b', clean_text, re.I)
+            if htm2:
+                try:
+                    ht_raw = str(round(float(htm2.group(1)) * 100))
+                    ht_src = htm2.group(0).strip()
+                except ValueError:
+                    pass
+
+    parsed_ht_cm = None
+    if ht_raw:
+        try:
+            val_float = float(re.search(r'\d+(?:\.\d+)?', ht_raw).group(0))
+            if val_float < 3.0:  # in meters
+                val_float = val_float * 100.0
+            parsed_ht_cm = round(val_float)
+            ht_stat = "supported" if (40 <= parsed_ht_cm <= 230) else "needs_review"
+            fields["height"] = {
+                "key": "height",
+                "label": "Height (cm)",
+                "raw_value": ht_raw,
+                "value": parsed_ht_cm,
+                "normalized_value": parsed_ht_cm,
+                "entity_role": "patient",
+                "source_page": 1,
+                "source_text": ht_src or ht_raw,
+                "source_snippet": ht_src or ht_raw,
+                "extraction_method": "regex_pattern",
+                "confidence": "high",
+                "status": ht_stat,
+                "review_reason": None,
+                "category": "Vitals"
+            }
+        except Exception:
+            pass
+
+    # Weight (Normalized to kg)
+    wt_raw = None
+    wt_src = None
+    if 'weight' in parsed_pairs:
+        wt_raw = parsed_pairs['weight']['raw_val']
+        wt_src = f"{parsed_pairs['weight']['raw_label']}\n{wt_raw}"
+    else:
+        wtm = re.search(r'\b(?:Weight|Wt)\s*[:/-]?\s*(\d{2,3}(?:\.\d+)?)\s*(?:kg|kgs|kilograms)\b', clean_text, re.I)
+        if wtm:
+            wt_raw = wtm.group(1).strip()
+            wt_src = wtm.group(0).strip()
+
+    parsed_wt_kg = None
+    if wt_raw:
+        try:
+            parsed_wt_kg = round(float(re.search(r'\d+(?:\.\d+)?', wt_raw).group(0)), 1)
+            wt_stat = "supported" if (2.0 <= parsed_wt_kg <= 250.0) else "needs_review"
+            fields["weight"] = {
+                "key": "weight",
+                "label": "Weight (kg)",
+                "raw_value": wt_raw,
+                "value": parsed_wt_kg,
+                "normalized_value": parsed_wt_kg,
+                "entity_role": "patient",
+                "source_page": 1,
+                "source_text": wt_src or wt_raw,
+                "source_snippet": wt_src or wt_raw,
+                "extraction_method": "regex_pattern",
+                "confidence": "high",
+                "status": wt_stat,
+                "review_reason": None,
+                "category": "Vitals"
+            }
+        except Exception:
+            pass
+
+    # Derived BMI Calculation
+    if parsed_ht_cm and parsed_wt_kg and parsed_ht_cm > 0:
+        h_m = parsed_ht_cm / 100.0
+        bmi_num = round(parsed_wt_kg / (h_m * h_m), 1)
+        if bmi_num < 18.5:
+            bmi_cat = "Underweight"
+        elif bmi_num < 25.0:
+            bmi_cat = "Normal"
+        elif bmi_num < 30.0:
+            bmi_cat = "Overweight"
+        else:
+            bmi_cat = "Obese"
+        bmi_str = f"{bmi_num} ({bmi_cat})"
+        fields["bmi"] = {
+            "key": "bmi",
+            "label": "Body Mass Index (BMI)",
+            "raw_value": bmi_str,
+            "value": bmi_str,
+            "normalized_value": bmi_str,
+            "entity_role": "patient",
+            "source_page": 1,
+            "source_text": f"Calculated from Height {parsed_ht_cm} cm and Weight {parsed_wt_kg} kg",
+            "source_snippet": f"Calculated from Height {parsed_ht_cm} cm and Weight {parsed_wt_kg} kg",
+            "extraction_method": "derived_calculation",
+            "confidence": "high",
+            "status": "supported",
+            "review_reason": None,
+            "category": "Vitals"
+        }
+
+    # Measurement Date for vitals
+    vitals_date_val = None
+    if 'vitals_date' in parsed_pairs:
+        vitals_date_val = parse_iso_date(parsed_pairs['vitals_date']['raw_val'])
+    if not vitals_date_val:
+        vdm = re.search(r'\b(?:Vitals\s*recorded\s*(?:on|at)|Measurement\s*Date|Vitals\s*Date)\s*[:/-]?\s*([0-9A-Za-z\s,\.\-]+)\b', clean_text, re.I)
+        if vdm:
+            vitals_date_val = parse_iso_date(vdm.group(1))
+
+    if vitals_date_val:
+        fields["vitals_date"] = {
+            "key": "vitals_date",
+            "label": "Vitals Measurement Date",
+            "raw_value": vitals_date_val,
+            "value": vitals_date_val,
+            "normalized_value": vitals_date_val,
+            "entity_role": "patient",
+            "source_page": 1,
+            "source_text": vitals_date_val,
+            "source_snippet": vitals_date_val,
+            "extraction_method": "regex_pattern",
+            "confidence": "high",
+            "status": "supported",
+            "review_reason": None,
+            "category": "Vitals"
+        }
+
+    # -------------------------------------------------------------------------
+    # 17. Clinical Details (Duration, Medical / Surgical History, Precautions)
+    # -------------------------------------------------------------------------
+    dur_raw = None
+    if 'duration' in parsed_pairs:
+        dur_raw = parsed_pairs['duration']['raw_val'].strip()
+    else:
+        dur_m = re.search(r'\b(?:Duration(?:\s*of\s*(?:symptoms|complaints?))?|Symptom\s*Duration)\s*[:/-]?\s*([^\n\r,•|]+)', clean_text, re.I)
+        if dur_m:
+            dur_raw = dur_m.group(1).strip()
+
+    if dur_raw:
+        fields["duration"] = {
+            "key": "duration",
+            "label": "Duration of Symptoms",
+            "raw_value": dur_raw,
+            "value": dur_raw,
+            "normalized_value": dur_raw,
+            "entity_role": "referral",
+            "source_page": 1,
+            "source_text": dur_raw,
+            "source_snippet": dur_raw,
+            "extraction_method": "regex_pattern",
+            "confidence": "high",
+            "status": "supported",
+            "review_reason": None,
+            "category": "Clinical"
+        }
+
+    med_hist_raw = None
+    if 'medical_history' in parsed_pairs:
+        med_hist_raw = parsed_pairs['medical_history']['raw_val'].strip()
+    else:
+        mhm = re.search(r'\b(?:Past\s*Medical\s*History|Medical\s*History|PMH|Co-morbidities|Comorbidities)\s*[:/-]?\s*([^\n\r]+)', clean_text, re.I)
+        if mhm:
+            med_hist_raw = mhm.group(1).strip()
+
+    if med_hist_raw:
+        fields["medical_history"] = {
+            "key": "medical_history",
+            "label": "Medical History",
+            "raw_value": med_hist_raw,
+            "value": med_hist_raw,
+            "normalized_value": med_hist_raw,
+            "entity_role": "patient",
+            "source_page": 1,
+            "source_text": med_hist_raw,
+            "source_snippet": med_hist_raw,
+            "extraction_method": "regex_pattern",
+            "confidence": "high",
+            "status": "supported",
+            "review_reason": None,
+            "category": "Clinical"
+        }
+
+    surg_hist_raw = None
+    if 'surgical_history' in parsed_pairs:
+        surg_hist_raw = parsed_pairs['surgical_history']['raw_val'].strip()
+    else:
+        shm = re.search(r'\b(?:Past\s*Surgical\s*History|Surgical\s*History|PSH)\s*[:/-]?\s*([^\n\r]+)', clean_text, re.I)
+        if shm:
+            surg_hist_raw = shm.group(1).strip()
+
+    if surg_hist_raw:
+        fields["surgical_history"] = {
+            "key": "surgical_history",
+            "label": "Surgical History",
+            "raw_value": surg_hist_raw,
+            "value": surg_hist_raw,
+            "normalized_value": surg_hist_raw,
+            "entity_role": "patient",
+            "source_page": 1,
+            "source_text": surg_hist_raw,
+            "source_snippet": surg_hist_raw,
+            "extraction_method": "regex_pattern",
+            "confidence": "high",
+            "status": "supported",
+            "review_reason": None,
+            "category": "Clinical"
+        }
+
+    prec_raw = None
+    if 'precautions' in parsed_pairs:
+        prec_raw = parsed_pairs['precautions']['raw_val'].strip()
+    else:
+        pcm = re.search(r'\b(?:Precautions|Contraindications|Clinical\s*Precautions|Red\s*Flags)\s*[:/-]?\s*([^\n\r]+)', clean_text, re.I)
+        if pcm:
+            prec_raw = pcm.group(1).strip()
+
+    if prec_raw:
+        fields["precautions"] = {
+            "key": "precautions",
+            "label": "Clinical Precautions / Red Flags",
+            "raw_value": prec_raw,
+            "value": prec_raw,
+            "normalized_value": prec_raw,
+            "entity_role": "referral",
+            "source_page": 1,
+            "source_text": prec_raw,
+            "source_snippet": prec_raw,
+            "extraction_method": "regex_pattern",
+            "confidence": "high",
+            "status": "supported",
+            "review_reason": None,
+            "category": "Clinical"
+        }
+
+    # -------------------------------------------------------------------------
+    # 18. Consultation Fee & Payment Mode / Reference
+    # -------------------------------------------------------------------------
+    fee_raw = None
+    fee_src = None
+    if 'consultation_fee' in parsed_pairs:
+        fee_raw = parsed_pairs['consultation_fee']['raw_val']
+        fee_src = f"{parsed_pairs['consultation_fee']['raw_label']}\n{fee_raw}"
+    else:
+        fm = re.search(r'\b(?:Consultation\s*(?:/\s*Registration)?\s*Fee|Registration\s*Fee|Consultation\s*Charges|Fee)\s*[:/-]?\s*(?:₹|Rs\.?|INR)?\s*(\d{1,5})\b', clean_text, re.I)
+        if fm:
+            fee_raw = fm.group(1).strip()
+            fee_src = fm.group(0).strip()
+
+    if fee_raw:
+        m_dig = re.search(r'\d+', fee_raw)
+        if m_dig:
+            fee_num = int(m_dig.group(0))
+            fields["registration_fee"] = {
+                "key": "registration_fee",
+                "label": "Consultation / Registration Fee (₹)",
+                "raw_value": fee_raw,
+                "value": fee_num,
+                "normalized_value": fee_num,
+                "entity_role": "referral",
+                "source_page": 1,
+                "source_text": fee_src or fee_raw,
+                "source_snippet": fee_src or fee_raw,
+                "extraction_method": "regex_pattern",
+                "confidence": "high",
+                "status": "supported",
+                "review_reason": None,
+                "category": "Billing"
+            }
+
+    pay_mode_raw = None
+    pay_mode_src = None
+    if 'payment_mode' in parsed_pairs:
+        pay_mode_raw = parsed_pairs['payment_mode']['raw_val']
+        pay_mode_src = f"{parsed_pairs['payment_mode']['raw_label']}\n{pay_mode_raw}"
+    else:
+        pmm = re.search(r'\b(?:Payment\s*Mode(?:\s*/\s*Status)?|Payment\s*Method|Mode\s*of\s*Payment)\s*[:/-]?\s*(Cash|UPI(?:/QR)?|Card|POS|Pay\s*Later|Credit|Online)\b', clean_text, re.I)
+        if pmm:
+            pay_mode_raw = pmm.group(1).strip()
+            pay_mode_src = pmm.group(0).strip()
+
+    if pay_mode_raw:
+        norm_pm = normalize_payment_mode(pay_mode_raw)
+        fields["payment_mode"] = {
+            "key": "payment_mode",
+            "label": "Payment Mode",
+            "raw_value": pay_mode_raw,
+            "value": norm_pm,
+            "normalized_value": norm_pm,
+            "entity_role": "referral",
+            "source_page": 1,
+            "source_text": pay_mode_src or pay_mode_raw,
+            "source_snippet": pay_mode_src or pay_mode_raw,
+            "extraction_method": "rule_based",
+            "confidence": "high",
+            "status": "supported",
+            "review_reason": None,
+            "category": "Billing"
+        }
+
+    pay_ref_raw = None
+    if 'payment_reference' in parsed_pairs:
+        pay_ref_raw = parsed_pairs['payment_reference']['raw_val'].strip()
+    else:
+        prm = re.search(r'\b(?:UPI\s*Ref\b|Transaction\s*(?:UTR|Ref|ID)\b|UTR\s*No\b\.?|Receipt\s*(?:No\b\.?|Ref\b|Number\b|ID\b))\s*[:/-]?\s*([A-Za-z0-9_\-]+)\b', clean_text, re.I)
+        if prm:
+            pay_ref_raw = prm.group(1).strip()
+
+    if pay_ref_raw:
+        fields["payment_reference"] = {
+            "key": "payment_reference",
+            "label": "Transaction / Receipt Reference",
+            "raw_value": pay_ref_raw,
+            "value": pay_ref_raw,
+            "normalized_value": pay_ref_raw,
+            "entity_role": "referral",
+            "source_page": 1,
+            "source_text": pay_ref_raw,
+            "source_snippet": pay_ref_raw,
+            "extraction_method": "regex_pattern",
+            "confidence": "high",
+            "status": "supported",
+            "review_reason": None,
+            "category": "Billing"
+        }
+
     # Build Structured Roles (Entity Separation)
     roles: Dict[str, Dict[str, Any]] = {
         "patient": {},
@@ -1655,9 +2439,83 @@ def extract_structured_document(text: str) -> Dict[str, Any]:
     
     summary = f"Extracted {len(fields)} fields ({supported_cnt} supported, {review_cnt} needing review) for {pat_name_disp} from {doc_type}."
 
+    # Build Top-Level Structured JSON Sections matching registration form
+    patient_section = {
+        "name": fields.get("name", {}).get("value"),
+        "aadhaar_number": fields.get("aadhaar_number", {}).get("value"),
+        "age": fields.get("age", {}).get("value"),
+        "dob": fields.get("dob", {}).get("value"),
+        "gender": fields.get("sex", {}).get("value"),
+        "phone": fields.get("phone", {}).get("value"),
+        "blood_group": fields.get("blood_group", {}).get("value"),
+        "address": fields.get("address", {}).get("value"),
+        "city": fields.get("city", {}).get("value"),
+        "pincode": fields.get("pincode", {}).get("value"),
+        "email": fields.get("email", {}).get("value"),
+        "marital_status": fields.get("marital_status", {}).get("value"),
+    }
+
+    caregiver_section = {
+        "guardian": fields.get("guardian", {}).get("value"),
+        "relationship": fields.get("relationship", {}).get("value"),
+        "caregiver_phone": fields.get("caregiver_phone", {}).get("value"),
+        "emergency_contact": fields.get("guardian", {}).get("value"),
+        "emergency_phone": fields.get("caregiver_phone", {}).get("value"),
+        "use_caregiver_as_emergency": fields.get("use_caregiver_as_emergency", {}).get("value"),
+    }
+
+    referral_section = {
+        "referral_source": fields.get("referral_source", {}).get("value"),
+        "referring_doctor": fields.get("referring_doctor", {}).get("value"),
+        "referral_center": fields.get("referral_center", {}).get("value"),
+        "care_setting": fields.get("care_setting", {}).get("value"),
+        "priority": fields.get("priority", {}).get("value"),
+        "preferred_therapist": fields.get("preferred_therapist", {}).get("value"),
+        "preferred_date": fields.get("preferred_date", {}).get("value"),
+        "preferred_time": fields.get("preferred_time", {}).get("value"),
+    }
+
+    clinical_section = {
+        "chief_complaint": fields.get("concern", {}).get("value"),
+        "presenting_problem": fields.get("concern", {}).get("value"),
+        "duration": fields.get("duration", {}).get("value"),
+        "medical_history": fields.get("medical_history", {}).get("value"),
+        "surgical_history": fields.get("surgical_history", {}).get("value"),
+        "precautions": fields.get("precautions", {}).get("value"),
+        "pain_score": fields.get("pain_score", {}).get("value"),
+    }
+
+    vitals_section = {
+        "bp": fields.get("bp", {}).get("value"),
+        "bp_systolic": fields.get("bp_systolic", {}).get("value"),
+        "bp_diastolic": fields.get("bp_diastolic", {}).get("value"),
+        "pulse": fields.get("pulse", {}).get("value"),
+        "spo2": fields.get("spo2", {}).get("value"),
+        "temperature": fields.get("temperature", {}).get("value"),
+        "respiratory_rate": fields.get("respiratory_rate", {}).get("value"),
+        "height": fields.get("height", {}).get("value"),
+        "weight": fields.get("weight", {}).get("value"),
+        "bmi": fields.get("bmi", {}).get("value"),
+        "measurement_date": fields.get("vitals_date", {}).get("value"),
+    }
+
+    billing_section = {
+        "registration_fee": fields.get("registration_fee", {}).get("value") or fields.get("consultation_fee", {}).get("value"),
+        "consultation_fee": fields.get("consultation_fee", {}).get("value") or fields.get("registration_fee", {}).get("value"),
+        "payment_mode": fields.get("payment_mode", {}).get("value"),
+        "payment_status": "Paid" if fields.get("payment_mode", {}).get("value") in ("Cash", "UPI", "Card") else "Pending",
+        "payment_reference": fields.get("payment_reference", {}).get("value"),
+    }
+
     return {
         "document_type": doc_type,
         "is_synthetic_test_data": is_synthetic,
+        "patient": patient_section,
+        "caregiver": caregiver_section,
+        "referral": referral_section,
+        "clinical": clinical_section,
+        "vitals": vitals_section,
+        "billing": billing_section,
         "roles": roles,
         "fields": fields,
         "flat_extracted": flat_extracted,

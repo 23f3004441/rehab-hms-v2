@@ -54,17 +54,6 @@ async def extract_document(
 
         if filename.lower().endswith(".pdf") or "pdf" in content_type:
             text = extract_text_from_pdf(file_bytes)
-            # If text is empty (scanned image PDF), attempt OCR on rendered page
-            if not text.strip():
-                try:
-                    import fitz
-                    with fitz.open(stream=file_bytes, filetype="pdf") as doc:
-                        if len(doc) > 0:
-                            pix = doc[0].get_pixmap(dpi=150)
-                            img_bytes = pix.tobytes("png")
-                            text = extract_text_from_image_ocr(img_bytes, ".png")
-                except Exception:
-                    pass
         elif any(ext in filename.lower() for ext in [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"]) or "image" in content_type:
             ext = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ".png"
             text = extract_text_from_image_ocr(file_bytes, ext)
@@ -100,6 +89,19 @@ async def extract_document(
             "extracted": {},
         }
 
+    # Determine page count
+    page_count = 1
+    if file_bytes and (filename.lower().endswith(".pdf") or "pdf" in content_type):
+        try:
+            try:
+                import fitz
+            except ImportError:
+                import pymupdf as fitz
+            with fitz.open(stream=file_bytes, filetype="pdf") as doc:
+                page_count = len(doc)
+        except Exception:
+            pass
+
     structured_result = extract_structured_document(text)
 
     # Encode file for automatic document attachment if file_bytes were provided
@@ -117,8 +119,15 @@ async def extract_document(
     return {
         "success": True,
         "filename": filename,
+        "page_count": page_count,
         "document_type": structured_result.get("document_type", "Clinical Document"),
         "is_synthetic_test_data": structured_result.get("is_synthetic_test_data", False),
+        "patient": structured_result.get("patient", {}),
+        "caregiver": structured_result.get("caregiver", {}),
+        "referral": structured_result.get("referral", {}),
+        "clinical": structured_result.get("clinical", {}),
+        "vitals": structured_result.get("vitals", {}),
+        "billing": structured_result.get("billing", {}),
         "roles": structured_result.get("roles", {}),
         "fields": structured_result.get("fields", {}),
         "extracted": structured_result.get("flat_extracted", {}),

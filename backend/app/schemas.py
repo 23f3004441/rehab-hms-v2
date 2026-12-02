@@ -393,7 +393,8 @@ class SchedulePlanSessionsInput(BaseModel):
 class AdmitInput(PatientRef):
     model_config = ConfigDict(extra='ignore')
     bed: Short
-    start: date = Field(default_factory=date.today)
+    start: DateType | None = None
+    date: DateType | None = None
     rate: Money = 250000
     admitting_doctor: Short | None = None
     reason: str = ''
@@ -403,7 +404,7 @@ class AdmitInput(PatientRef):
     deposit: int = 500000
     insurance_preauth: str = ''
 
-    _blank_start = field_validator('start', mode='before')(lambda v: date.today() if not v else v)
+    _blank_start = field_validator('start', 'date', mode='before')(blank_to_none)
 
 class BookInput(PatientRef):
     model_config = ConfigDict(extra='ignore', str_strip_whitespace=True)
