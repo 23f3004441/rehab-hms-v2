@@ -1,4 +1,4 @@
-"""Safe SQLite database migration helper with mandatory timestamped backup."""
+"""Safe SQLite database migration helper with mandatory backup and preflight constraint gate."""
 from __future__ import annotations
 
 import argparse
@@ -15,6 +15,12 @@ from alembic.script import ScriptDirectory
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from preflight_constraints import run_preflight
+
 ALEMBIC_INI = REPO_ROOT / "alembic.ini"
 BASELINE_REVISION = "0001_baseline_55_tables"
 
@@ -79,7 +85,7 @@ def _alembic_config(db_path: Path) -> Config:
 
 
 def migrate_database(db_path: Path, backup_dir: Path) -> dict:
-    """Back up db_path into backup_dir, stamp baseline if needed, and upgrade to head."""
+    """Back up db_path, stamp baseline if untracked, run preflight gate, and upgrade to head."""
     if not db_path.exists():
         raise FileNotFoundError(f"Database file not found: {db_path}")
 
@@ -95,12 +101,20 @@ def migrate_database(db_path: Path, backup_dir: Path) -> dict:
     os.environ["ALEMBIC_DATABASE_URL"] = f"sqlite:///{db_path.resolve().as_posix()}"
     stamped_baseline = False
     upgraded = False
+    preflight_results: list[dict] = []
+    violating: list[dict] = []
     try:
-        # Stamp 0001_baseline_55_tables when an existing database has no alembic_version table.
-        # A completely empty 0-table database upgrades from base through 0001 -> head instead.
-        if not has_alembic_table and len(before_counts) > 0:
+        is_empty_db = len(before_counts) == 0
+        if not is_empty_db and not has_alembic_table:
             command.stamp(cfg, BASELINE_REVISION)
             stamped_baseline = True
+
+        if not is_empty_db:
+            preflight_results = run_preflight(db_path)
+            violating = [r for r in preflight_results if r["violations"] > 0]
+            if violating:
+                details = "; ".join(f"{r['check']}={r['violations']}" for r in violating)
+                raise ValueError(f"Preflight found constraint violations ({details}); refusing to apply migrations.")
 
         if before_rev != head_rev:
             command.upgrade(cfg, "head")
@@ -121,6 +135,7 @@ def migrate_database(db_path: Path, backup_dir: Path) -> dict:
         "upgraded": upgraded,
         "before_revision": before_rev,
         "final_revision": final_rev,
+        "preflight_violations": len(violating),
         "before_counts": before_counts,
         "after_counts": after_counts,
     }
@@ -130,6 +145,7 @@ def _print_report(res: dict) -> None:
     print(f"Database: {res['db_path']}")
     print(f"Backup created: {res['backup_path']}")
     print(f"Baseline stamped: {'yes (' + BASELINE_REVISION + ')' if res['stamped_baseline'] else 'no'}")
+    print(f"Preflight checks with violations: {res['preflight_violations']}")
     print(f"Final revision: {res['final_revision']}")
     print("Per-table row counts (before -> after):")
     all_tables = sorted(set(res["before_counts"]) | set(res["after_counts"]))
@@ -141,7 +157,7 @@ def _print_report(res: dict) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Safely back up a SQLite database, stamp baseline if untracked, and upgrade to Alembic head."
+        description="Safely back up a SQLite database, run preflight checks, and upgrade to Alembic head."
     )
     parser.add_argument("--db", required=True, help="Path to SQLite database file to migrate")
     parser.add_argument("--backup-dir", default=None, help="Directory where a timestamped backup must be saved first")
@@ -157,7 +173,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: database not found: {db_path}", file=sys.stderr)
         return 2
 
-    res = migrate_database(db_path, backup_dir)
+    try:
+        res = migrate_database(db_path, backup_dir)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
     _print_report(res)
     return 0
 
