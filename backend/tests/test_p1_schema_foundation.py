@@ -77,7 +77,7 @@ def test_migration_copy_of_restore_db_preserves_every_row_count(tmp_path, monkey
 
     cfg = _alembic_cfg(db_url)
     command.stamp(cfg, '0001_baseline_55_tables')
-    command.upgrade(cfg, 'head')
+    command.upgrade(cfg, '0002_p1_additive_schema')
 
     con_after = sqlite3.connect(copy_path)
     try:
@@ -148,12 +148,11 @@ def test_app_starts_cleanly_on_fresh_database(tmp_path, monkeypatch):
         engine.dispose()
 
 
-def _load_migrate_db():
+def _load_script(module_name: str):
     scripts_dir = str(REPO_ROOT / 'scripts')
     if scripts_dir not in sys.path:
         sys.path.insert(0, scripts_dir)
-    import migrate_db
-    return migrate_db
+    return __import__(module_name)
 
 
 EXPECTED_ZERO_VIOLATION_INDEXES = {
@@ -172,6 +171,11 @@ EXPECTED_ZERO_VIOLATION_INDEXES = {
     'uq_discharges_discharge_code',
     'uq_discharges_episode_id',
     'uq_pharmacy_purchases_number',
+}
+
+EXPECTED_P1B_INDEXES = {
+    'uq_pharmacy_suppliers_name_ci',
+    'uq_pharmacy_medicines_name_batch_ci',
 }
 
 
@@ -199,7 +203,7 @@ def _all_table_counts(db_path: Path) -> dict[str, int]:
 
 
 def test_migrate_db_refuses_without_backup_dir(tmp_path, capsys):
-    migrate_db = _load_migrate_db()
+    migrate_db = _load_script('migrate_db')
     db_path = tmp_path / 'dummy.sqlite'
     sqlite3.connect(db_path).close()
 
@@ -209,23 +213,54 @@ def test_migrate_db_refuses_without_backup_dir(tmp_path, capsys):
     assert '--backup-dir' in err
 
 
-def test_migrate_db_after_app_startup_on_restore_copy_and_idempotent_second_run(tmp_path, monkeypatch, capsys):
+def test_cleanup_apply_refuses_without_backup_dir(tmp_path, capsys):
+    cleanup = _load_script('cleanup_dummy_data')
+    db_path = tmp_path / 'dummy.sqlite'
+    sqlite3.connect(db_path).close()
+
+    rc = cleanup.main(['--db', str(db_path), '--apply'])
+    err = capsys.readouterr().err
+    assert rc != 0
+    assert '--backup-dir' in err
+
+
+def test_migrate_db_refuses_when_preflight_has_violations(tmp_path, capsys):
     if not RESTORE_DB.exists():
         pytest.skip('restore.db not present')
 
-    migrate_db = _load_migrate_db()
+    migrate_db = _load_script('migrate_db')
+    copy_path = tmp_path / 'uncleaned_restore.sqlite'
+    backup_dir = tmp_path / 'backups'
+    shutil.copy2(RESTORE_DB, copy_path)
+
+    rc = migrate_db.main(['--db', str(copy_path), '--backup-dir', str(backup_dir)])
+    err = capsys.readouterr().err
+    assert rc != 0
+    assert 'Preflight found constraint violations' in err
+    assert not (EXPECTED_ZERO_VIOLATION_INDEXES & _all_sqlite_indexes(copy_path))
+
+
+def test_full_startup_cleanup_migrate_and_idempotency_on_restore_copy(tmp_path, monkeypatch, capsys):
+    if not RESTORE_DB.exists():
+        pytest.skip('restore.db not present')
+
+    cleanup = _load_script('cleanup_dummy_data')
+    migrate_db = _load_script('migrate_db')
+    preflight = _load_script('preflight_constraints')
+
     monkeypatch.setenv('APP_ENV', 'test')
     monkeypatch.delenv('SQLITE_FOREIGN_KEYS', raising=False)
 
-    copy_path = tmp_path / 'restore_startup_copy.sqlite'
-    backup_dir = tmp_path / 'backups'
+    copy_path = tmp_path / 'restore_full_flow.sqlite'
+    cleanup_backups = tmp_path / 'cleanup_backups'
+    mig_backups = tmp_path / 'mig_backups'
     shutil.copy2(RESTORE_DB, copy_path)
 
     pre_counts = _all_table_counts(copy_path)
     assert len(pre_counts) == 55
     assert 'alembic_version' not in pre_counts
 
-    # (a) Let app startup create_all + ALTER TABLE ADD COLUMN run first against the copy.
+    # 1. Run app startup (create_all + ALTER TABLE ADD COLUMN) first on the copy.
     engine = make_engine('sqlite:///' + copy_path.as_posix(), foreign_keys=False)
     try:
         with TestClient(create_app(engine)) as client:
@@ -238,37 +273,99 @@ def test_migrate_db_after_app_startup_on_restore_copy_and_idempotent_second_run(
     assert 'alembic_version' not in post_startup_counts
     assert not (EXPECTED_ZERO_VIOLATION_INDEXES & _all_sqlite_indexes(copy_path))
 
-    # Now run migrate_db.py on the copy.
-    rc1 = migrate_db.main(['--db', str(copy_path), '--backup-dir', str(backup_dir)])
-    out1 = capsys.readouterr().out
-    assert rc1 == 0
-    assert 'Final revision: 0002_p1_additive_schema' in out1
-    assert 'Baseline stamped: yes (0001_baseline_55_tables)' in out1
-    assert len(list(backup_dir.glob('restore_startup_copy.*.sqlite'))) == 1
+    # 2. Cleanup dry-run by default: reports planned changes and leaves DB untouched.
+    pf_before = {r['check']: r['violations'] for r in preflight.run_preflight(copy_path)}
+    rc_dry = cleanup.main(['--db', str(copy_path)])
+    dry_out = capsys.readouterr().out
+    assert rc_dry == 0
+    assert '[DRY-RUN]' in dry_out
+    assert f"orphan_payroll_deleted={pf_before['fk_hrms_payroll']}" in dry_out
+    assert f"supplier_groups_merged={pf_before['uq_pharmacy_suppliers_name_ci']}" in dry_out
+    assert 'supplier_rows_deleted=6' in dry_out
+    assert f"medicine_groups_merged={pf_before['uq_pharmacy_medicines_name_batch_ci']}" in dry_out
+    assert 'medicine_rows_deleted=23' in dry_out
+    assert f"episode_care_settings_converted={pf_before['chk_episodes_recommended_cs_canonical']}" in dry_out
+    assert _all_table_counts(copy_path) == post_startup_counts
+
+    # 3. Apply cleanup with mandatory --backup-dir.
+    rc_apply = cleanup.main(['--db', str(copy_path), '--apply', '--backup-dir', str(cleanup_backups)])
+    apply_out = capsys.readouterr().out
+    assert rc_apply == 0
+    assert '[APPLIED]' in apply_out
+    assert len(list(cleanup_backups.glob('restore_full_flow.pre-cleanup-*.sqlite'))) == 1
+
+    post_cleanup_counts = _all_table_counts(copy_path)
+    expected_deltas = {
+        'hrms_payroll': -5,
+        'pharmacy_suppliers': -6,
+        'pharmacy_medicines': -23,
+    }
+    for tbl, cnt in post_startup_counts.items():
+        delta = expected_deltas.get(tbl, 0)
+        assert post_cleanup_counts[tbl] == cnt + delta, (
+            f'Unexpected count for {tbl}: before={cnt}, after={post_cleanup_counts[tbl]}, expected_delta={delta}'
+        )
+
+    # Second cleanup apply is a complete no-op.
+    res_clean_2 = cleanup.cleanup_database(copy_path, apply=True, backup_dir=cleanup_backups)
+    assert res_clean_2['changes'] == []
+    assert res_clean_2['orphan_payroll_deleted'] == 0
+    assert res_clean_2['supplier_rows_deleted'] == 0
+    assert res_clean_2['medicine_rows_deleted'] == 0
+    assert res_clean_2['episode_care_settings_converted'] == 0
+
+    # 4. Run migrate_db.py: preflight passes with 0 violations, upgrades cleanly to head (0003).
+    rc_mig1 = migrate_db.main(['--db', str(copy_path), '--backup-dir', str(mig_backups)])
+    mig_out1 = capsys.readouterr().out
+    assert rc_mig1 == 0
+    assert 'Baseline stamped: yes (0001_baseline_55_tables)' in mig_out1
+    assert 'Preflight checks with violations: 0' in mig_out1
+    assert 'Final revision: 0003_p1b_deferred_constraints' in mig_out1
+    assert len(list(mig_backups.glob('restore_full_flow.*.sqlite'))) == 1
 
     post_migrate_counts = _all_table_counts(copy_path)
-    for tbl, cnt in pre_counts.items():
-        assert post_migrate_counts[tbl] == cnt, f'Row count changed for {tbl}: {cnt} -> {post_migrate_counts[tbl]}'
-    assert EXPECTED_ZERO_VIOLATION_INDEXES <= _all_sqlite_indexes(copy_path)
+    for tbl, cnt in post_cleanup_counts.items():
+        assert post_migrate_counts[tbl] == cnt
+    assert (EXPECTED_ZERO_VIOLATION_INDEXES | EXPECTED_P1B_INDEXES) <= _all_sqlite_indexes(copy_path)
 
-    con = sqlite3.connect(copy_path)
+    pf_after = preflight.run_preflight(copy_path)
+    assert sum(r['violations'] for r in pf_after) == 0
+
+    # Second migrate_db.py run is a clean no-op.
+    res_mig2 = migrate_db.migrate_database(copy_path, mig_backups)
+    assert res_mig2['stamped_baseline'] is False
+    assert res_mig2['upgraded'] is False
+    assert res_mig2['preflight_violations'] == 0
+    assert res_mig2['final_revision'] == '0003_p1b_deferred_constraints'
+    assert res_mig2['after_counts'] == post_migrate_counts
+
+    # 5. SQLITE_FOREIGN_KEYS=1 works, constraints enforce, and app starts cleanly.
+    monkeypatch.setenv('SQLITE_FOREIGN_KEYS', '1')
+    fk_engine = make_engine('sqlite:///' + copy_path.as_posix())
     try:
-        assert con.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
-        assert con.execute('SELECT version_num FROM alembic_version').fetchone()[0] == '0002_p1_additive_schema'
+        with fk_engine.connect() as conn:
+            assert conn.exec_driver_sql('PRAGMA foreign_keys').fetchone()[0] == 1
+            assert conn.exec_driver_sql('PRAGMA foreign_key_check').fetchall() == []
+            # Verify 0003 FK, CHECK, and unique constraints reject bad rows.
+            with pytest.raises(Exception):
+                conn.exec_driver_sql(
+                    "INSERT INTO hrms_payroll (id, employee_id, month, working_days, present_days, leave_days, "
+                    "absent_days, late_days, basic_salary, allowances, gross_salary, attendance_deduction, "
+                    "deductions, net_salary, components, status, notes, created_at) "
+                    "VALUES ('bad-pay','missing-emp','2026-12',26,0,0,0,0,0,0,0,0,0,0,'{}','Pending','',CURRENT_TIMESTAMP)"
+                )
+            with pytest.raises(Exception):
+                conn.exec_driver_sql(
+                    "UPDATE rehabilitation_episodes SET recommended_care_setting = 'OP' WHERE episode_code = 'EP-0001'"
+                )
+        with TestClient(create_app(fk_engine)) as client:
+            assert client.get('/api/health').status_code == 200
     finally:
-        con.close()
-
-    # (b) Second run is a clean no-op migration step.
-    res2 = migrate_db.migrate_database(copy_path, backup_dir)
-    assert res2['stamped_baseline'] is False
-    assert res2['upgraded'] is False
-    assert res2['final_revision'] == '0002_p1_additive_schema'
-    assert res2['after_counts'] == post_migrate_counts
-    assert len(list(backup_dir.glob('restore_startup_copy.*.sqlite'))) == 2
+        fk_engine.dispose()
 
 
 def test_migrate_db_empty_database_upgrades_to_head(tmp_path, capsys):
-    migrate_db = _load_migrate_db()
+    migrate_db = _load_script('migrate_db')
     empty_db = tmp_path / 'empty_new.sqlite'
     backup_dir = tmp_path / 'empty_backups'
     sqlite3.connect(empty_db).close()
@@ -277,10 +374,11 @@ def test_migrate_db_empty_database_upgrades_to_head(tmp_path, capsys):
     out = capsys.readouterr().out
     assert rc == 0
     assert 'Baseline stamped: no' in out
-    assert 'Final revision: 0002_p1_additive_schema' in out
+    assert 'Preflight checks with violations: 0' in out
+    assert 'Final revision: 0003_p1b_deferred_constraints' in out
     assert len(list(backup_dir.glob('empty_new.*.sqlite'))) == 1
 
     counts = _all_table_counts(empty_db)
     assert len(counts) == 59
     assert {'quotations', 'invoice_lines', 'payment_allocations', 'alembic_version'} <= set(counts)
-    assert EXPECTED_ZERO_VIOLATION_INDEXES <= _all_sqlite_indexes(empty_db)
+    assert (EXPECTED_ZERO_VIOLATION_INDEXES | EXPECTED_P1B_INDEXES) <= _all_sqlite_indexes(empty_db)

@@ -17,6 +17,9 @@ When operating with SQLite (`DATABASE_URL=sqlite:///./restore.db`), the system a
   - `PRAGMA synchronous=NORMAL;`
   - `PRAGMA temp_store=MEMORY;`
   - `PRAGMA mmap_size=268435456;` (256MB memory-mapped caching)
+- **Foreign Key Enforcement (`SQLITE_FOREIGN_KEYS`)**:
+  - `SQLITE_FOREIGN_KEYS` defaults to `0` (`OFF`) for `restore.db` in `config.py` until legacy violations are cleaned and migrations reach `head`.
+  - After running `scripts/cleanup_dummy_data.py --apply` and `scripts/migrate_db.py`, set `SQLITE_FOREIGN_KEYS=1` for the real database. Do not change the default in code.
 
 ### PostgreSQL Migration (High-Volume Production)
 To switch to PostgreSQL with connection pooling:
