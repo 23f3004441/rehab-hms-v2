@@ -2,6 +2,7 @@
 from pathlib import Path
 import shutil
 import sqlite3
+import sys
 
 from alembic import command
 from alembic.config import Config
@@ -145,3 +146,141 @@ def test_app_starts_cleanly_on_fresh_database(tmp_path, monkeypatch):
         assert len(tbls) == 58
     finally:
         engine.dispose()
+
+
+def _load_migrate_db():
+    scripts_dir = str(REPO_ROOT / 'scripts')
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import migrate_db
+    return migrate_db
+
+
+EXPECTED_ZERO_VIOLATION_INDEXES = {
+    'uq_patients_patient_code',
+    'uq_patients_qr_token',
+    'uq_episodes_episode_code',
+    'uq_episodes_one_active_per_patient',
+    'uq_assessments_assessment_code',
+    'uq_care_plans_plan_code',
+    'uq_care_plans_one_active_per_episode',
+    'uq_admissions_admission_code',
+    'uq_session_notes_session_code',
+    'uq_charges_source_active',
+    'uq_invoices_invoice_code',
+    'uq_payments_receipt_code',
+    'uq_discharges_discharge_code',
+    'uq_discharges_episode_id',
+    'uq_pharmacy_purchases_number',
+}
+
+
+def _all_sqlite_indexes(db_path: Path) -> set[str]:
+    con = sqlite3.connect(db_path)
+    try:
+        return {
+            r[0]
+            for r in con.execute("SELECT name FROM sqlite_master WHERE type='index' AND name NOT LIKE 'sqlite_%'")
+        }
+    finally:
+        con.close()
+
+
+def _all_table_counts(db_path: Path) -> dict[str, int]:
+    con = sqlite3.connect(db_path)
+    try:
+        tables = sorted(
+            r[0]
+            for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+        )
+        return {t: con.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in tables}
+    finally:
+        con.close()
+
+
+def test_migrate_db_refuses_without_backup_dir(tmp_path, capsys):
+    migrate_db = _load_migrate_db()
+    db_path = tmp_path / 'dummy.sqlite'
+    sqlite3.connect(db_path).close()
+
+    rc = migrate_db.main(['--db', str(db_path)])
+    err = capsys.readouterr().err
+    assert rc != 0
+    assert '--backup-dir' in err
+
+
+def test_migrate_db_after_app_startup_on_restore_copy_and_idempotent_second_run(tmp_path, monkeypatch, capsys):
+    if not RESTORE_DB.exists():
+        pytest.skip('restore.db not present')
+
+    migrate_db = _load_migrate_db()
+    monkeypatch.setenv('APP_ENV', 'test')
+    monkeypatch.delenv('SQLITE_FOREIGN_KEYS', raising=False)
+
+    copy_path = tmp_path / 'restore_startup_copy.sqlite'
+    backup_dir = tmp_path / 'backups'
+    shutil.copy2(RESTORE_DB, copy_path)
+
+    pre_counts = _all_table_counts(copy_path)
+    assert len(pre_counts) == 55
+    assert 'alembic_version' not in pre_counts
+
+    # (a) Let app startup create_all + ALTER TABLE ADD COLUMN run first against the copy.
+    engine = make_engine('sqlite:///' + copy_path.as_posix(), foreign_keys=False)
+    try:
+        with TestClient(create_app(engine)) as client:
+            assert client.get('/api/health').status_code == 200
+    finally:
+        engine.dispose()
+
+    post_startup_counts = _all_table_counts(copy_path)
+    assert {'quotations', 'invoice_lines', 'payment_allocations'} <= set(post_startup_counts)
+    assert 'alembic_version' not in post_startup_counts
+    assert not (EXPECTED_ZERO_VIOLATION_INDEXES & _all_sqlite_indexes(copy_path))
+
+    # Now run migrate_db.py on the copy.
+    rc1 = migrate_db.main(['--db', str(copy_path), '--backup-dir', str(backup_dir)])
+    out1 = capsys.readouterr().out
+    assert rc1 == 0
+    assert 'Final revision: 0002_p1_additive_schema' in out1
+    assert 'Baseline stamped: yes (0001_baseline_55_tables)' in out1
+    assert len(list(backup_dir.glob('restore_startup_copy.*.sqlite'))) == 1
+
+    post_migrate_counts = _all_table_counts(copy_path)
+    for tbl, cnt in pre_counts.items():
+        assert post_migrate_counts[tbl] == cnt, f'Row count changed for {tbl}: {cnt} -> {post_migrate_counts[tbl]}'
+    assert EXPECTED_ZERO_VIOLATION_INDEXES <= _all_sqlite_indexes(copy_path)
+
+    con = sqlite3.connect(copy_path)
+    try:
+        assert con.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+        assert con.execute('SELECT version_num FROM alembic_version').fetchone()[0] == '0002_p1_additive_schema'
+    finally:
+        con.close()
+
+    # (b) Second run is a clean no-op migration step.
+    res2 = migrate_db.migrate_database(copy_path, backup_dir)
+    assert res2['stamped_baseline'] is False
+    assert res2['upgraded'] is False
+    assert res2['final_revision'] == '0002_p1_additive_schema'
+    assert res2['after_counts'] == post_migrate_counts
+    assert len(list(backup_dir.glob('restore_startup_copy.*.sqlite'))) == 2
+
+
+def test_migrate_db_empty_database_upgrades_to_head(tmp_path, capsys):
+    migrate_db = _load_migrate_db()
+    empty_db = tmp_path / 'empty_new.sqlite'
+    backup_dir = tmp_path / 'empty_backups'
+    sqlite3.connect(empty_db).close()
+
+    rc = migrate_db.main(['--db', str(empty_db), '--backup-dir', str(backup_dir)])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert 'Baseline stamped: no' in out
+    assert 'Final revision: 0002_p1_additive_schema' in out
+    assert len(list(backup_dir.glob('empty_new.*.sqlite'))) == 1
+
+    counts = _all_table_counts(empty_db)
+    assert len(counts) == 59
+    assert {'quotations', 'invoice_lines', 'payment_allocations', 'alembic_version'} <= set(counts)
+    assert EXPECTED_ZERO_VIOLATION_INDEXES <= _all_sqlite_indexes(empty_db)
