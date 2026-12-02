@@ -24,8 +24,7 @@ def create_app(engine=None):
     async def lifespan(application: FastAPI):
         """
         Server Lifespan Context Manager:
-        Automatically creates tables and seeds default centre data upon startup.
-        Safe and idempotent for both development and production.
+        Verifies Alembic schema head on startup and manages background services.
         """
         init_db(engine)
         # Background WhatsApp dispatcher (queued messages never block registration).

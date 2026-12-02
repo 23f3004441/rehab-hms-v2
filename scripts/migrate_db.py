@@ -1,4 +1,4 @@
-"""Safe SQLite database migration helper with mandatory backup and preflight constraint gate."""
+"""Safe SQLite database migration helper with mandatory backup for populated databases."""
 from __future__ import annotations
 
 import argparse
@@ -85,11 +85,17 @@ def _alembic_config(db_path: Path) -> Config:
 
 
 def migrate_database(db_path: Path, backup_dir: Path) -> dict:
-    """Back up db_path, stamp baseline if untracked, run preflight gate, and upgrade to head."""
-    if not db_path.exists():
-        raise FileNotFoundError(f"Database file not found: {db_path}")
+    """Create absent db_path, back up only if populated, check preflight, and upgrade to head."""
+    created_file = False
+    backup_path: Path | None = None
 
-    backup_path = _backup_database(db_path, backup_dir)
+    if not db_path.exists():
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        sqlite3.connect(db_path).close()
+        created_file = True
+    elif db_path.stat().st_size > 0:
+        backup_path = _backup_database(db_path, backup_dir)
+
     before_counts = _sqlite_table_counts(db_path)
     has_alembic_table = "alembic_version" in before_counts
     before_rev = _current_alembic_revision(db_path)
@@ -101,7 +107,6 @@ def migrate_database(db_path: Path, backup_dir: Path) -> dict:
     os.environ["ALEMBIC_DATABASE_URL"] = f"sqlite:///{db_path.resolve().as_posix()}"
     stamped_baseline = False
     upgraded = False
-    preflight_results: list[dict] = []
     violating: list[dict] = []
     try:
         is_empty_db = len(before_counts) == 0
@@ -130,6 +135,7 @@ def migrate_database(db_path: Path, backup_dir: Path) -> dict:
 
     return {
         "db_path": db_path,
+        "created_file": created_file,
         "backup_path": backup_path,
         "stamped_baseline": stamped_baseline,
         "upgraded": upgraded,
@@ -143,7 +149,10 @@ def migrate_database(db_path: Path, backup_dir: Path) -> dict:
 
 def _print_report(res: dict) -> None:
     print(f"Database: {res['db_path']}")
-    print(f"Backup created: {res['backup_path']}")
+    if res["backup_path"] is not None:
+        print(f"Backup created: {res['backup_path']}")
+    else:
+        print("Backup skipped (fresh/empty database).")
     print(f"Baseline stamped: {'yes (' + BASELINE_REVISION + ')' if res['stamped_baseline'] else 'no'}")
     print(f"Preflight checks with violations: {res['preflight_violations']}")
     print(f"Final revision: {res['final_revision']}")
@@ -157,21 +166,18 @@ def _print_report(res: dict) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Safely back up a SQLite database, run preflight checks, and upgrade to Alembic head."
+        description="Safely back up a SQLite database (if populated), run preflight checks, and upgrade to Alembic head."
     )
-    parser.add_argument("--db", required=True, help="Path to SQLite database file to migrate")
-    parser.add_argument("--backup-dir", default=None, help="Directory where a timestamped backup must be saved first")
+    parser.add_argument("--db", required=True, help="Path to SQLite database file to create or migrate")
+    parser.add_argument("--backup-dir", default=None, help="Directory where timestamped backups are saved when DB has data")
     args = parser.parse_args(argv)
 
     if not args.backup_dir or not str(args.backup_dir).strip():
-        print("Error: --backup-dir is required; refusing to migrate without a backup directory.", file=sys.stderr)
+        print("Error: --backup-dir is required; refusing to run without a backup directory.", file=sys.stderr)
         return 2
 
     db_path = Path(args.db)
     backup_dir = Path(args.backup_dir)
-    if not db_path.exists():
-        print(f"Error: database not found: {db_path}", file=sys.stderr)
-        return 2
 
     try:
         res = migrate_database(db_path, backup_dir)

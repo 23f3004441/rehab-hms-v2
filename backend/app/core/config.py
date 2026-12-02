@@ -4,6 +4,7 @@ Centralizes environment variables and application constants.
 """
 from pathlib import Path
 import os
+
 try:
     from dotenv import load_dotenv
     # Automatically load .env from project root
@@ -16,19 +17,20 @@ except ImportError:
     pass
 
 
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_DEFAULT_SQLITE_URL = f"sqlite:///{(_REPO_ROOT / 'hospai.db').as_posix()}"
+
+
 class Settings:
     PROJECT_NAME: str = "Restore Rehabilitation HMS"
     VERSION: str = "0.5.0"
-    
-    # Environment: 'development', 'test', 'production'
-    APP_ENV: str = os.getenv("APP_ENV", "development").lower()
-    
-    # Database URL: Standardized permanently on persistent SQLite storage
-    DATABASE_URL: str = os.getenv(
-        "DATABASE_URL", 
-        "sqlite:///c:/Users/vanga/Downloads/Rehab-HMS/restore.db"
-    )
-    
+
+    # Environment: 'dev' or 'prod' (also accepts 'development', 'production', 'test')
+    APP_ENV: str = (os.getenv("APP_ENV") or "dev").strip().lower()
+
+    # Database URL: Defaults to hospai.db (configurable via DATABASE_URL; restore.db stays untouched archive)
+    DATABASE_URL: str = os.getenv("DATABASE_URL") or _DEFAULT_SQLITE_URL
+
     # Server host and port
     HOST: str = os.getenv("HOST", "127.0.0.1")
     PORT: int = int(os.getenv("PORT", "8000"))
@@ -37,22 +39,27 @@ class Settings:
     # (e.g. cookie Secure flag), not only the value seen at import time.
     @property
     def env(self) -> str:
-        return os.getenv("APP_ENV", "development").lower()
+        val = (os.getenv("APP_ENV") or "dev").strip().lower()
+        if val in ("dev", "development"):
+            return "dev"
+        if val in ("prod", "production"):
+            return "prod"
+        return val
 
     @property
     def is_production(self) -> bool:
-        return self.env == "production"
+        return self.env == "prod"
 
     @property
     def is_development(self) -> bool:
-        return self.env == "development"
+        return self.env == "dev"
 
     @property
     def is_test(self) -> bool:
         return self.env == "test"
 
     def sqlite_foreign_keys_enabled(self, db_url: str | None = None) -> bool:
-        """Enable SQLite PRAGMA foreign_keys by default for new/test DBs, OFF for existing restore.db until P11."""
+        """Enable SQLite PRAGMA foreign_keys by default for hospai.db and new/test DBs; OFF for restore.db archive."""
         raw = os.getenv("SQLITE_FOREIGN_KEYS", "").strip().lower()
         if raw in ("1", "true", "yes", "on"):
             return True
@@ -68,5 +75,5 @@ class Settings:
                 return False
         return True
 
-settings = Settings()
 
+settings = Settings()

@@ -207,7 +207,7 @@ def get_or_create_active_episode(db: Session, patient_id: str, actor_id: Optiona
         doctor=doc_id,
         start_date=today_str,
         workflow_stage=WorkflowStage.AWAITING_CONSULTATION.value,
-        recommended_care_setting=INITIAL_EPISODE_CARE_SETTING,
+        recommended_care_setting=normalize_care_setting(INITIAL_EPISODE_CARE_SETTING),
         current_care_setting=INITIAL_EPISODE_CARE_SETTING,
         status="Active",
         data={

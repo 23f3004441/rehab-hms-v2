@@ -113,8 +113,34 @@ def upgrade() -> None:
             with op.batch_alter_table('rehabilitation_episodes') as b:
                 b.create_check_constraint('chk_episodes_recommended_cs_canonical', expr)
 
+    # 5. Ensure invoices.episode_id foreign key matches ORM model
+    if not _has_fk('invoices', ['episode_id'], 'rehabilitation_episodes'):
+        if _is_pg():
+            op.create_foreign_key(
+                'fk_invoices_episode_id',
+                'invoices',
+                'rehabilitation_episodes',
+                ['episode_id'],
+                ['id'],
+            )
+        else:
+            with op.batch_alter_table('invoices') as b:
+                b.create_foreign_key(
+                    'fk_invoices_episode_id',
+                    'rehabilitation_episodes',
+                    ['episode_id'],
+                    ['id'],
+                )
+
 
 def downgrade() -> None:
+    if _has_named_fk('invoices', 'fk_invoices_episode_id'):
+        if _is_pg():
+            op.drop_constraint('fk_invoices_episode_id', 'invoices', type_='foreignkey')
+        else:
+            with op.batch_alter_table('invoices') as b:
+                b.drop_constraint('fk_invoices_episode_id', type_='foreignkey')
+
     if _has_check('rehabilitation_episodes', 'chk_episodes_recommended_cs_canonical'):
         if _is_pg():
             op.drop_constraint('chk_episodes_recommended_cs_canonical', 'rehabilitation_episodes', type_='check')

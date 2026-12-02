@@ -1,7 +1,7 @@
 """Persistent domain tables. Money is stored in integer paise."""
 from datetime import datetime, timezone, date
 from uuid import uuid4
-from sqlalchemy import String, Integer, BigInteger, Boolean, DateTime, Date, ForeignKey, JSON, CheckConstraint, Index, text
+from sqlalchemy import String, Integer, BigInteger, Boolean, DateTime, Date, ForeignKey, JSON, CheckConstraint, Index, func, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -106,7 +106,7 @@ class RehabilitationEpisode(Base):
     start_date: Mapped[str] = mapped_column(String(10), index=True)
     end_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
     workflow_stage: Mapped[str] = mapped_column(String(50), default='Awaiting Consultation', index=True)
-    recommended_care_setting: Mapped[str | None] = mapped_column(String(50), nullable=True, default='OP')
+    recommended_care_setting: Mapped[str | None] = mapped_column(String(50), nullable=True, default='OPD')
     current_care_setting: Mapped[str] = mapped_column(String(50), default='OP', index=True)
     home_program_active: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False, server_default=text('false'))
     status: Mapped[str] = mapped_column(String(30), default='Active', index=True)
@@ -115,6 +115,7 @@ class RehabilitationEpisode(Base):
     __table_args__ = (
         Index('uq_episodes_episode_code', 'episode_code', unique=True, postgresql_where=text("episode_code IS NOT NULL AND episode_code != ''"), sqlite_where=text("episode_code IS NOT NULL AND episode_code != ''")),
         Index('uq_episodes_one_active_per_patient', 'patient', unique=True, postgresql_where=text("status = 'Active'"), sqlite_where=text("status = 'Active'")),
+        CheckConstraint("recommended_care_setting IS NULL OR recommended_care_setting IN ('OPD','IPD','Home')", name='chk_episodes_recommended_cs_canonical'),
     )
 
 
@@ -883,6 +884,9 @@ class PharmacyMedicine(Base):
     data: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+    __table_args__ = (
+        Index('uq_pharmacy_medicines_name_batch_ci', func.lower(func.trim(name)), func.lower(func.trim(batch_number)), unique=True),
+    )
 
 
 class PharmacySupplier(Base):
@@ -895,6 +899,9 @@ class PharmacySupplier(Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     data: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        Index('uq_pharmacy_suppliers_name_ci', func.lower(func.trim(name)), unique=True),
+    )
 
 
 class PharmacyPurchase(Base):
