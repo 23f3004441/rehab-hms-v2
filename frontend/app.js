@@ -52,7 +52,7 @@ if (!window._liveClockInterval) {
 }
 
 var dateFilter = 'Today'; window.dateFilter = 'Today';
-let s = null, user = null, csrf = '', page = 'Dashboard', selected = '', search = '', dashActiveCard = null, dashCardTab = 'All', dashFormActiveKey = null,
+let s = null, user = null, csrf = '', refData = null, refDataError = '', page = 'Dashboard', selected = '', search = '', dashActiveCard = null, dashCardTab = 'All', dashFormActiveKey = null,
   scheduleFilter = 'All', scheduleDate = C.today(), from = C.today(), to = C.today(),
   dirSearch = '', dirCareSettingFilter = 'All', dirStatusFilter = 'All', dirRegToday = false,
   regCareSetting = 'Outpatient', regConcernLen = 0, dupCheckResults = null,
@@ -854,10 +854,51 @@ async function api(path, options = {}) {
   return data;
 }
 
+function getRefEntries(group) {
+  return (refData && Array.isArray(refData[group])) ? refData[group] : null;
+}
+
+function refOptions(group) {
+  const entries = getRefEntries(group);
+  return entries ? entries.map(e => [e.value, e.label]) : null;
+}
+
+function refLabel(group, value) {
+  if (!value) return '';
+  const norm = String(value).trim().toLowerCase();
+  const entries = getRefEntries(group) || [];
+  const found = entries.find(e =>
+    e.value.toLowerCase() === norm ||
+    e.label.toLowerCase() === norm ||
+    (e.aliases || []).some(a => String(a).trim().toLowerCase() === norm)
+  );
+  return found ? found.label : String(value);
+}
+
+function refSelectHtml(label, key, group, value = '', required = true) {
+  const opts = refOptions(group);
+  if (!opts) {
+    return `<div class="wide" style="padding:8px 12px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;border-radius:6px;font-size:12.5px;"><strong>${esc(label)}:</strong> Failed to load reference data from server (${esc(refDataError || 'unavailable')}). Refresh and try again.</div>`;
+  }
+  return select(label, key, opts, value, required);
+}
+
 async function refresh() {
   try {
-    const newState = await api('/state');
-    if (newState) s = newState;
+    const [stateRes, refRes] = await Promise.allSettled([api('/state'), api('/reference-data')]);
+    if (stateRes.status === 'fulfilled') {
+      if (stateRes.value) s = stateRes.value;
+    } else {
+      throw stateRes.reason;
+    }
+    if (refRes.status === 'fulfilled' && refRes.value) {
+      refData = refRes.value;
+      refDataError = '';
+    } else {
+      refData = null;
+      refDataError = refRes.reason?.message || 'Unable to load reference enumerations from server.';
+      toast('Error loading reference lists: ' + refDataError);
+    }
   } catch (err) {
     console.error('State refresh error:', err);
     if (err.message && err.message.includes('sign in')) {
@@ -878,6 +919,8 @@ async function refresh() {
 
 function loginScreen(message = '') {
   s = null;
+  refData = null;
+  refDataError = '';
   user = null;
   csrf = '';
   try { $('#dialog').close(); } catch (_) {}
@@ -3345,9 +3388,7 @@ function renderDashboard() {
         </div>
         <select class="dash-setting-select" id="dash-care-setting-filter">
           <option value="All" ${activeSettingFilter === 'All' ? 'selected' : ''}>All Settings</option>
-          <option value="OPD" ${activeSettingFilter === 'OPD' ? 'selected' : ''}>OPD (Outpatient)</option>
-          <option value="IPD" ${activeSettingFilter === 'IPD' ? 'selected' : ''}>IPD (Inpatient)</option>
-          <option value="Home" ${activeSettingFilter === 'Home' ? 'selected' : ''}>Home Care</option>
+          ${(getRefEntries('care_settings') || []).map(cs => `<option value="${esc(cs.value)}" ${activeSettingFilter === cs.value ? 'selected' : ''}>${esc(cs.value)} (${esc(cs.label)})</option>`).join('')}
         </select>
       </div>
     </div>
@@ -4127,7 +4168,8 @@ function getCareSettingInfo(p) {
   const isOP = !isIP && !isHome;
 
   const shortLabel = isIP ? 'IPD' : (isHome ? 'Home' : 'OPD');
-  const setting = inpat ? ('Inpatient - Bed ' + inpat.bed) : (isHome ? 'Home Care' : 'Outpatient');
+  const baseLabel = refLabel('care_settings', shortLabel) || shortLabel;
+  const setting = inpat ? (`${baseLabel} - Bed ` + inpat.bed) : baseLabel;
   const setCls = isIP ? 'inpatient' : (isHome ? 'home' : 'outpatient');
 
   return { setting, shortLabel, setCls, isIP, isOP, isHome, bed: inpat ? inpat.bed : null };
@@ -4296,9 +4338,9 @@ function getFilteredPatientsList() {
 
     // Care setting dropdown
     if (dirCareSettingFilter !== 'All') {
-      if (dirCareSettingFilter === 'Outpatient' && !r.isOP) return false;
-      if (dirCareSettingFilter === 'Inpatient' && !r.isIP) return false;
-      if (dirCareSettingFilter === 'Home Care' && !r.isHome) return false;
+      if ((dirCareSettingFilter === 'OPD' || dirCareSettingFilter === 'Outpatient') && !r.isOP) return false;
+      if ((dirCareSettingFilter === 'IPD' || dirCareSettingFilter === 'Inpatient') && !r.isIP) return false;
+      if ((dirCareSettingFilter === 'Home' || dirCareSettingFilter === 'Home Care') && !r.isHome) return false;
     }
 
     // Therapist dropdown
@@ -4482,9 +4524,7 @@ function viewPatientDirectory() {
           <div class="dir-filter-dropdowns">
             <select id="dir-setting-select" class="dir-select" aria-label="Care setting">
               <option value="All" ${dirCareSettingFilter === 'All' ? 'selected' : ''}>All settings</option>
-              <option value="Outpatient" ${dirCareSettingFilter === 'Outpatient' ? 'selected' : ''}>Outpatient</option>
-              <option value="Inpatient" ${dirCareSettingFilter === 'Inpatient' ? 'selected' : ''}>Inpatient</option>
-              <option value="Home Care" ${dirCareSettingFilter === 'Home Care' ? 'selected' : ''}>Home care</option>
+              ${(getRefEntries('care_settings') || []).map(cs => `<option value="${esc(cs.value)}" ${dirCareSettingFilter === cs.value ? 'selected' : ''}>${esc(cs.label)}</option>`).join('')}
             </select>
 
             <select id="dir-therapist-select" class="dir-select" aria-label="Therapist">
@@ -4811,21 +4851,8 @@ function formatAadhaar(val) {
 }
 window.formatAadhaar = formatAadhaar;
 
-// Single source of truth for referral sources across registration, intake, profiles and editing.
-const REFERRAL_SOURCES = [
-  'Self / Walk-in',
-  'Doctor referral',
-  'Hospital Discharge',
-  'Hospital transfer',
-  'Orthopaedic Surgeon',
-  'Neurologist',
-  'General Practitioner',
-  'Physiotherapist',
-  'Online / Website',
-  'Phone Enquiry',
-  'Other'
-];
-window.REFERRAL_SOURCES = REFERRAL_SOURCES;
+// Referral sources are loaded dynamically from GET /api/reference-data.
+window.getReferralSources = () => (getRefEntries('referral_sources') || []).map(e => e.value);
 
 function getPatientReferralInfo(p) {
   if (!p) return { primary: 'Self / Walk-in', secondary: 'Direct Walk-in Intake', rawDoctor: '', rawCenter: '', rawSource: 'Self / Walk-in' };
@@ -7093,11 +7120,18 @@ function viewNewRegistration() {
               <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:14px;">
                 <div>
                   <label style="font-size:13px;font-weight:600;display:block;margin-bottom:5px;">Referral Source <span class="req" style="color:#ef4444;">*</span></label>
-                  <select id="reg-referral-source" name="referral_source" required style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
-                    <option value="" ${!d.referral_source ? 'selected' : ''}>-- Select Referral Source --</option>
-                    ${REFERRAL_SOURCES.map(src => `<option value="${esc(src)}" ${d.referral_source === src ? 'selected' : ''}>${esc(src)}</option>`).join('')}
-                    ${(d.referral_source && !REFERRAL_SOURCES.includes(d.referral_source)) ? `<option value="${esc(d.referral_source)}" selected>${esc(d.referral_source)}</option>` : ''}
-                  </select>
+                  ${(() => {
+                    const refSources = getRefEntries('referral_sources');
+                    if (!refSources) {
+                      return `<div style="padding:8px 12px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;border-radius:6px;font-size:12px;">Reference list unavailable (${esc(refDataError || 'failed to load')}).</div>`;
+                    }
+                    const refVals = refSources.map(src => src.value);
+                    return `<select id="reg-referral-source" name="referral_source" required style="width:100%;padding:9px 12px;border-radius:6px;border:1px solid #cbd5e1;">
+                      <option value="" ${!d.referral_source ? 'selected' : ''}>-- Select Referral Source --</option>
+                      ${refSources.map(src => `<option value="${esc(src.value)}" ${d.referral_source === src.value ? 'selected' : ''}>${esc(src.label)}</option>`).join('')}
+                      ${(d.referral_source && !refVals.includes(d.referral_source)) ? `<option value="${esc(d.referral_source)}" selected>${esc(d.referral_source)}</option>` : ''}
+                    </select>`;
+                  })()}
                 </div>
 
                 <div class="reg-referrer-field">
@@ -7230,50 +7264,45 @@ function viewNewRegistration() {
                 </div>
               </div>
 
-              <!-- Payment Mode (Professional Standard Options) -->
+              <!-- Payment Mode (Loaded from Reference Registry) -->
               <div style="margin-bottom:14px;">
                 <label style="font-size:13px;font-weight:600;display:block;margin-bottom:8px;">Payment Mode / Status *</label>
-                <div style="display:grid;grid-template-columns:repeat(4, 1fr);gap:12px;">
-                  <div class="radio-card ${d.payment_mode === 'Cash' || !d.payment_mode ? 'active' : ''}" data-action="reg-paymode-select" data-mode="Cash" style="cursor:pointer;padding:12px 14px;border:1.5px solid ${(d.payment_mode === 'Cash' || !d.payment_mode) ? '#168F88' : '#e2e8f0'};border-radius:8px;background:${(d.payment_mode === 'Cash' || !d.payment_mode) ? '#f0fdfa' : '#fff'};">
-                    <div style="display:flex;align-items:center;gap:10px;">
-                      <div style="font-size:22px;">💵</div>
-                      <div>
-                        <div style="font-size:13.5px;font-weight:700;color:#0f172a;">Cash</div>
-                        <div style="font-size:11px;color:#64748b;">Collected at desk</div>
+                ${(() => {
+                  const payEntries = getRefEntries('payment_methods');
+                  if (!payEntries) {
+                    return `<div style="padding:10px 14px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;border-radius:8px;font-size:12.5px;">Payment methods failed to load from server (${esc(refDataError || 'unavailable')}). Refresh and try again.</div>`;
+                  }
+                  const deskEntries = payEntries.filter(pm => ['Cash', 'UPI', 'Card'].includes(pm.value));
+                  const meta = {
+                    'Cash': { icon: '💵', sub: 'Collected at desk' },
+                    'UPI': { icon: '📱', sub: 'GPay / PhonePe / Paytm' },
+                    'Card': { icon: '💳', sub: 'Debit / Credit Card' }
+                  };
+                  return `<div style="display:grid;grid-template-columns:repeat(4, 1fr);gap:12px;">
+                    ${deskEntries.map(pm => {
+                      const isSel = d.payment_mode === pm.value || (pm.value === 'Cash' && !d.payment_mode);
+                      const m = meta[pm.value] || { icon: '💳', sub: pm.label };
+                      return `<div class="radio-card ${isSel ? 'active' : ''}" data-action="reg-paymode-select" data-mode="${esc(pm.value)}" style="cursor:pointer;padding:12px 14px;border:1.5px solid ${isSel ? '#168F88' : '#e2e8f0'};border-radius:8px;background:${isSel ? '#f0fdfa' : '#fff'};">
+                        <div style="display:flex;align-items:center;gap:10px;">
+                          <div style="font-size:22px;">${m.icon}</div>
+                          <div>
+                            <div style="font-size:13.5px;font-weight:700;color:#0f172a;">${esc(pm.label)}</div>
+                            <div style="font-size:11px;color:#64748b;">${esc(m.sub)}</div>
+                          </div>
+                        </div>
+                      </div>`;
+                    }).join('')}
+                    <div class="radio-card ${d.payment_mode === 'Pay Later' ? 'active' : ''}" data-action="reg-paymode-select" data-mode="Pay Later" style="cursor:pointer;padding:12px 14px;border:1.5px solid ${d.payment_mode === 'Pay Later' ? '#168F88' : '#e2e8f0'};border-radius:8px;background:${d.payment_mode === 'Pay Later' ? '#f0fdfa' : '#fff'};">
+                      <div style="display:flex;align-items:center;gap:10px;">
+                        <div style="font-size:22px;">⏱️</div>
+                        <div>
+                          <div style="font-size:13.5px;font-weight:700;color:#0f172a;">Pay Later</div>
+                          <div style="font-size:11px;color:#64748b;">Add to patient ledger</div>
+                        </div>
                       </div>
                     </div>
-                  </div>
-
-                  <div class="radio-card ${d.payment_mode === 'UPI' ? 'active' : ''}" data-action="reg-paymode-select" data-mode="UPI" style="cursor:pointer;padding:12px 14px;border:1.5px solid ${d.payment_mode === 'UPI' ? '#168F88' : '#e2e8f0'};border-radius:8px;background:${d.payment_mode === 'UPI' ? '#f0fdfa' : '#fff'};">
-                    <div style="display:flex;align-items:center;gap:10px;">
-                      <div style="font-size:22px;">📱</div>
-                      <div>
-                        <div style="font-size:13.5px;font-weight:700;color:#0f172a;">UPI / QR</div>
-                        <div style="font-size:11px;color:#64748b;">GPay / PhonePe / Paytm</div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div class="radio-card ${d.payment_mode === 'Card' ? 'active' : ''}" data-action="reg-paymode-select" data-mode="Card" style="cursor:pointer;padding:12px 14px;border:1.5px solid ${d.payment_mode === 'Card' ? '#168F88' : '#e2e8f0'};border-radius:8px;background:${d.payment_mode === 'Card' ? '#f0fdfa' : '#fff'};">
-                    <div style="display:flex;align-items:center;gap:10px;">
-                      <div style="font-size:22px;">💳</div>
-                      <div>
-                        <div style="font-size:13.5px;font-weight:700;color:#0f172a;">Card (POS)</div>
-                        <div style="font-size:11px;color:#64748b;">Debit / Credit Card</div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div class="radio-card ${d.payment_mode === 'Pay Later' ? 'active' : ''}" data-action="reg-paymode-select" data-mode="Pay Later" style="cursor:pointer;padding:12px 14px;border:1.5px solid ${d.payment_mode === 'Pay Later' ? '#168F88' : '#e2e8f0'};border-radius:8px;background:${d.payment_mode === 'Pay Later' ? '#f0fdfa' : '#fff'};">
-                    <div style="display:flex;align-items:center;gap:10px;">
-                      <div style="font-size:22px;">⏱️</div>
-                      <div>
-                        <div style="font-size:13.5px;font-weight:700;color:#0f172a;">Pay Later</div>
-                        <div style="font-size:11px;color:#64748b;">Add to patient ledger</div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                  </div>`;
+                })()}
               </div>
 
               <!-- Payment Details Row -->
@@ -8530,10 +8559,19 @@ function renderProfileDemographicsTab(p, pData) {
               <input type="hidden" name="care_setting" value="IPD">
               <small style="color:#64748b;font-size:11.5px;margin-top:4px;display:block;">Patient has an active admission. Discharge the patient to change care setting.</small>
             ` : `
-              <select name="care_setting" required style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;width:100%;">
-                <option value="OPD" ${!getCareSettingInfo(p).isHome ? 'selected' : ''}>OPD (Outpatient Clinic)</option>
-                <option value="Home" ${getCareSettingInfo(p).isHome ? 'selected' : ''}>Home Visit (Domiciliary / Community)</option>
-              </select>
+              ${(() => {
+                const csEntries = getRefEntries('care_settings');
+                if (!csEntries) {
+                  return `<div style="padding:8px 12px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;border-radius:6px;font-size:12px;">Care settings failed to load (${esc(refDataError || 'unavailable')}).</div>`;
+                }
+                const nonIpEntries = csEntries.filter(cs => cs.value !== 'IPD');
+                return `<select name="care_setting" required style="font-size:13.5px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:6px;width:100%;">
+                  ${nonIpEntries.map(cs => {
+                    const sel = (cs.value === 'Home' && getCareSettingInfo(p).isHome) || (cs.value === 'OPD' && !getCareSettingInfo(p).isHome);
+                    return `<option value="${esc(cs.value)}" ${sel ? 'selected' : ''}>${esc(cs.value)} (${esc(cs.label)})</option>`;
+                  }).join('')}
+                </select>`;
+              })()}
               <small style="color:#64748b;font-size:11.5px;margin-top:4px;display:block;">Inpatient (IPD) is assigned only through bed admission.</small>
             `}
           </div>
@@ -10776,9 +10814,7 @@ function viewTherapySchedule() {
       <label class="filter-bar__field" for="sched-setting-filter">Setting
         <select id="sched-setting-filter">
           <option value="All" ${schedSettingFilter === 'All' ? 'selected' : ''}>All Settings</option>
-          <option value="OPD" ${schedSettingFilter === 'OPD' ? 'selected' : ''}>OPD</option>
-          <option value="IPD" ${schedSettingFilter === 'IPD' ? 'selected' : ''}>IPD</option>
-          <option value="Home" ${schedSettingFilter === 'Home' ? 'selected' : ''}>Home</option>
+          ${(getRefEntries('care_settings') || []).map(cs => `<option value="${esc(cs.value)}" ${schedSettingFilter === cs.value ? 'selected' : ''}>${esc(cs.label)}</option>`).join('')}
         </select>
       </label>
       <label class="filter-bar__field" for="sched-status-filter">Status
@@ -11859,12 +11895,16 @@ function viewNewAssessment() {
         <div class="form-grid" style="grid-template-columns:1fr 1fr 1fr;gap:16px;margin-bottom:20px;">
           <div>
             <label style="font-size:13px;font-weight:600;display:block;margin-bottom:4px;">Recommended Care Setting *</label>
-            <select id="ast-care-setting" ${isSigned ? 'disabled' : ''} style="width:100%;padding:8px 12px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;">
-              <option value="" ${!astDraft.recommended_care_setting ? 'selected' : ''}>-- Select Care Setting --</option>
-              <option value="OPD" ${astDraft.recommended_care_setting === 'OPD' ? 'selected' : ''}>Outpatient Rehabilitation (OPD)</option>
-              <option value="IPD" ${astDraft.recommended_care_setting === 'IPD' ? 'selected' : ''}>Inpatient Rehabilitation (IPD)</option>
-              <option value="Home" ${astDraft.recommended_care_setting === 'Home' ? 'selected' : ''}>Home Visit Care Programme</option>
-            </select>
+            ${(() => {
+              const csEntries = getRefEntries('care_settings');
+              if (!csEntries) {
+                return `<div style="padding:8px 12px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;border-radius:6px;font-size:12px;">Care settings failed to load (${esc(refDataError || 'unavailable')}).</div>`;
+              }
+              return `<select id="ast-care-setting" ${isSigned ? 'disabled' : ''} style="width:100%;padding:8px 12px;font-size:13px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;">
+                <option value="" ${!astDraft.recommended_care_setting ? 'selected' : ''}>-- Select Care Setting --</option>
+                ${csEntries.map(cs => `<option value="${esc(cs.value)}" ${astDraft.recommended_care_setting === cs.value ? 'selected' : ''}>${esc(cs.label)} (${esc(cs.value)})</option>`).join('')}
+              </select>`;
+            })()}
           </div>
           <div>
             <label style="font-size:13px;font-weight:600;display:block;margin-bottom:4px;">Recommended Total Sessions</label>
@@ -16224,7 +16264,11 @@ document.addEventListener('click', async e => {
 
       try {
         const resp = await transact('patient', payload);
-        toast(payload.book_assessment ? `Patient ${payload.name} registered and initial assessment booked.` : `Patient ${payload.name} registered successfully!`);
+        if (resp && resp.warning) {
+          toast(resp.warning);
+        } else {
+          toast(payload.book_assessment ? `Patient ${payload.name} registered and initial assessment booked.` : `Patient ${payload.name} registered successfully!`);
+        }
         regDraft = getDefaultRegDraft();
         localStorage.removeItem('rehab_reg_draft');
         dupOverride = false;
@@ -16469,18 +16513,8 @@ document.addEventListener('click', async e => {
         ${input('Prospect / Patient Full Name *', 'name', 'text', '', true)}
         ${input('Mobile Number *', 'phone', 'tel', '', true, 'maxlength="10"')}
         ${area('Clinical Chief Concern / Rehabilitation Need *', 'concern')}
-        ${select('Referral Source *', 'referral_source', [
-          ['Walk-in', 'Walk-in / Direct Visit'],
-          ['Doctor referral', 'Doctor referral'],
-          ['Online / Website', 'Online / Social Media'],
-          ['Phone Enquiry', 'Phone Enquiry'],
-          ['Other', 'Other']
-        ])}
-        ${select('Preferred Care Setting', 'care_setting', [
-          ['Outpatient', 'Outpatient (OPD)'],
-          ['Inpatient', 'Inpatient (IPD)'],
-          ['Home', 'Home Visit / Care']
-        ])}
+        ${refSelectHtml('Referral Source *', 'referral_source', 'referral_sources', '')}
+        ${refSelectHtml('Preferred Care Setting', 'care_setting', 'care_settings', 'OPD', false)}
         ${input('Target Follow-up Date', 'followup_date', 'date', C.today())}
       `, 'patient', { is_enquiry: true, status: 'Enquiry', enquiry_stage: 'New' }, 'Save Enquiry Lead', 'primary');
     }
@@ -16612,12 +16646,7 @@ document.addEventListener('click', async e => {
           ${pfield(ptId)}
           ${unpaidInvoices.length > 0 ? select('Select Invoice to Settle', 'invoice_id', unpaidInvoices.map(i => [i.id, (i.data?.invoice_id || 'INV') + ' · Due: ' + money(Math.max(0, (i.total || 0) - (i.paid_amount || 0)))]), unpaidInvoices[0]?.id || '') : ''}
           ${input('Payment Amount (₹) *', 'amount', 'number', String(Math.round(dueBal)))}
-          ${select('Payment Mode *', 'payment_mode', [
-            ['UPI', 'UPI / QR Code'],
-            ['Card', 'Debit / Credit Card POS'],
-            ['Cash', 'Cash Desk'],
-            ['Bank Transfer', 'Net Banking / NEFT']
-          ], 'UPI')}
+          ${refSelectHtml('Payment Mode *', 'payment_mode', 'payment_methods', 'UPI')}
           ${input('Transaction / Reference Note', 'reference', 'text', '', false)}
         `, unpaidInvoices.length > 0 ? 'invoicePay' : 'pay', {}, 'Record Payment', 'primary');
         return;
@@ -17154,7 +17183,7 @@ document.addEventListener('click', async e => {
       modal(`Referral Information · ${esc(p.name)}`, `
         <input type="hidden" name="patient" value="${esc(p.id)}">
         <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:12px;">
-          ${select('Referral Source', 'referral_source', [['', 'Select source'], ...REFERRAL_SOURCES], curSource)}
+          ${refSelectHtml('Referral Source', 'referral_source', 'referral_sources', curSource)}
           ${input('Referring Doctor', 'referring_doctor', 'text', curDoctor, false)}
         </div>
         <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:12px;">
@@ -17261,12 +17290,12 @@ document.addEventListener('click', async e => {
             ${input('Caregiver Phone', 'caregiver_phone', 'tel', cPhone || '', false)}
           </div>
           <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;width:100%;box-sizing:border-box;">
-            ${select('Referral Source', 'referral_source', [['', 'Select source'], ...REFERRAL_SOURCES], p.referral_source || pData.referral_source || '')}
+            ${refSelectHtml('Referral Source', 'referral_source', 'referral_sources', p.referral_source || pData.referral_source || '')}
             ${input('Referring Doctor', 'referring_doctor', 'text', p.referring_doctor || pData.referring_doctor || '', false)}
             ${input('Referring Centre / Hospital', 'referral_center', 'text', p.referral_center || pData.referral_center || '', false)}
           </div>
           <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:12px;width:100%;box-sizing:border-box;">
-            ${select('Care Setting', 'care_setting', ['Outpatient', 'Inpatient', 'Day Care'], p.care_setting || pData.care_setting || 'Outpatient')}
+            ${refSelectHtml('Care Setting', 'care_setting', 'care_settings', p.care_setting || pData.care_setting || 'OPD')}
           </div>
           ${area('Presenting Concern / Referral Indication', 'concern', curConcern)}
         </div>
@@ -17368,7 +17397,9 @@ document.addEventListener('click', async e => {
         regConcernLen = 0;
         dupCheckResults = null;
         selected = resp.id;
-        if (v === 'save-as-enquiry') {
+        if (resp && resp.warning) {
+          toast(resp.warning);
+        } else if (v === 'save-as-enquiry') {
           toast(`Enquiry recorded for ${name} (ENQ).`);
           page = 'Patient Directory';
         } else if (v === 'register-and-book') {
@@ -17606,12 +17637,7 @@ document.addEventListener('click', async e => {
           ${pfield(ptId)}
           ${unpaidInvoices.length > 0 ? select('Select Invoice to Settle', 'invoice_id', unpaidInvoices.map(i => [i.id, (i.data?.invoice_id || 'INV') + ' · Due: ' + money(Math.max(0, (i.total || 0) - (i.paid_amount || 0)))]), unpaidInv.id) : ''}
           ${input('Payment Amount (₹) *', 'amount', 'number', String(dueBal))}
-          ${select('Payment Mode *', 'payment_mode', [
-            ['UPI', 'UPI / QR Code'],
-            ['Card', 'Debit / Credit Card POS'],
-            ['Cash', 'Cash Desk'],
-            ['Bank Transfer', 'Net Banking / NEFT']
-          ], 'UPI')}
+          ${refSelectHtml('Payment Mode *', 'payment_mode', 'payment_methods', 'UPI')}
           ${input('Transaction / Reference Note', 'reference', 'text', '', false)}
         `, 'invoicePay', {}, 'Record Payment', 'primary');
         return;
@@ -17652,13 +17678,7 @@ document.addEventListener('click', async e => {
         ${pfield(ptId)}
         ${unpaidInvoices.length > 0 ? select('Select Invoice to Settle', 'invoice_id', unpaidInvoices.map(i => [i.id, (i.data?.invoice_id || 'INV') + ' · Due: ' + money(Math.max(0, (i.total || 0) - (i.paid_amount || 0)))]), invId || '') : ''}
         ${input('Payment Amount (₹) *', 'amount', 'number', String(Math.round(dueBal)))}
-        ${select('Payment Method *', 'method', [
-          ['Cash', 'Cash'],
-          ['UPI', 'UPI / QR Code'],
-          ['Card', 'Credit / Debit Card'],
-          ['Bank transfer', 'Bank Transfer / NEFT'],
-          ['Insurance', 'Insurance Settlement']
-        ], '')}
+        ${refSelectHtml('Payment Method *', 'method', 'payment_methods', '')}
         ${input('Transaction / Reference Note', 'reference', 'text', '', false)}
       `, unpaidInvoices.length > 0 ? 'invoicePay' : 'pay', {}, 'Record Payment', 'primary');
     }
@@ -17666,7 +17686,7 @@ document.addEventListener('click', async e => {
       modal('Receive Payment / Patient Advance', `
         ${pfield()}
         ${input('Amount (₹)', 'amount', 'number')}
-        ${select('Payment method', 'method', ['Cash', 'UPI', 'Card', 'Bank transfer'])}
+        ${refSelectHtml('Payment method', 'method', 'payment_methods', '')}
         ${input('Transaction reference', 'reference', 'text', '', false)}
       `, 'pay');
     }

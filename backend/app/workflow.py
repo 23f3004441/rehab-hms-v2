@@ -17,6 +17,8 @@ from typing import Optional, Tuple
 from sqlalchemy.orm import Session
 from sqlalchemy import select, func
 
+from .reference_data import normalize_care_setting  # noqa: F401
+
 
 class WorkflowStage(str, Enum):
     REGISTERED = "Registered"
@@ -40,24 +42,8 @@ class WorkflowStage(str, Enum):
     EPISODE_CLOSED = "Episode Closed"
 
 
-class CareSetting(str, Enum):
-    OP = "OP"
-    IP = "IP"
-    HOME = "Home Visit"
-    HOME_VISIT = "Home Visit"
-    ASSESSMENT_ONLY = "Assessment Only"
-
-
-def normalize_care_setting(val: Optional[str]) -> str:
-    """Normalize legacy or varied care setting strings to canonical representations."""
-    if not val:
-        return CareSetting.OP.value
-    v = str(val).strip().upper()
-    if "IP" in v or "INPATIENT" in v:
-        return CareSetting.IP.value
-    if "HOME" in v:
-        return CareSetting.HOME_VISIT.value
-    return CareSetting.OP.value
+# Default initial care setting stored on newly created episodes (kept as OP for schema compatibility)
+INITIAL_EPISODE_CARE_SETTING = "OP"
 
 
 # Allowed state transitions
@@ -221,8 +207,8 @@ def get_or_create_active_episode(db: Session, patient_id: str, actor_id: Optiona
         doctor=doc_id,
         start_date=today_str,
         workflow_stage=WorkflowStage.AWAITING_CONSULTATION.value,
-        recommended_care_setting=CareSetting.OP.value,
-        current_care_setting=CareSetting.OP.value,
+        recommended_care_setting=INITIAL_EPISODE_CARE_SETTING,
+        current_care_setting=INITIAL_EPISODE_CARE_SETTING,
         status="Active",
         data={
             "created_by": actor_id,
@@ -230,7 +216,7 @@ def get_or_create_active_episode(db: Session, patient_id: str, actor_id: Optiona
             "history": [
                 {
                     "stage": WorkflowStage.AWAITING_CONSULTATION.value,
-                    "care_setting": CareSetting.OP.value,
+                    "care_setting": INITIAL_EPISODE_CARE_SETTING,
                     "at": datetime.now(timezone.utc).isoformat(),
                     "by": actor_id,
                     "reason": "Initial Registration Episode Creation"

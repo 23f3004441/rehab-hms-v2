@@ -2,29 +2,32 @@ import re
 import unicodedata
 from datetime import date, date as DateType, time
 from typing import Literal, Annotated
-from pydantic import AfterValidator, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BeforeValidator, ConfigDict, Field, field_validator, model_validator
 from pydantic.main import BaseModel
 
 from .core.timezones import now_tz
+from .reference_data import (
+    get_canonical_values,
+    normalize_care_setting,
+    normalize_payment_method,
+    normalize_referral_source,
+)
 
 Text = Annotated[str, Field(min_length=1, max_length=5000)]
 Short = Annotated[str, Field(min_length=1, max_length=200)]
 Money = Annotated[int, Field(strict=True, ge=0, le=1_000_000_000)]
 RoleType = Annotated[str, Field(min_length=2, max_length=50)]
 
-# --- Patient registration field rules ---------------------------------------
-# One list used by registration and edit screens alike.
-REFERRAL_SOURCES = (
-    'Self / Walk-in', 'Orthopaedic Surgeon', 'Neurologist', 'General Practitioner',
-    'Hospital Discharge', 'Physiotherapist', 'Other',
-)
-ReferralSource = Literal[
-    'Self / Walk-in', 'Doctor referral', 'Walk-in', 'Online', 'Orthopaedic Surgeon',
-    'Neurologist', 'General Practitioner', 'Hospital Discharge', 'Physiotherapist', 'Other',
-]
-CareSetting = Literal[
-    'Outpatient', 'Inpatient', 'Day Care', 'Home Visit',
-    'OPD', 'IPD', 'Home', 'Home Rehab', ''
+# --- Reference-registry backed field rules ----------------------------------
+REFERRAL_SOURCES = get_canonical_values('referral_sources')
+ReferralSource = Annotated[str, BeforeValidator(lambda v: normalize_referral_source(v, allow_blank=False))]
+OptionalReferralSource = Annotated[str | None, BeforeValidator(lambda v: normalize_referral_source(v, allow_blank=True))]
+CareSetting = Annotated[str, BeforeValidator(lambda v: normalize_care_setting(v, default='OPD', allow_blank=True))]
+OptionalCareSetting = Annotated[str | None, BeforeValidator(lambda v: normalize_care_setting(v, default=None, allow_blank=True))]
+PaymentMethod = Annotated[str, BeforeValidator(lambda v: normalize_payment_method(v, allow_blank=False))]
+PatientPaymentMode = Annotated[
+    str,
+    BeforeValidator(lambda v: 'Pay Later' if str(v or '').strip().lower() == 'pay later' else normalize_payment_method(v, default='Cash', allow_blank=True)),
 ]
 def _rule(regex: str, message: str, allow_blank: bool):
     pattern = re.compile(regex)
@@ -55,9 +58,6 @@ def clean_person_name(v):
 
 def blank_to_none(v):
     return None if v == '' else v
-
-def blank_to_outpatient(v):
-    return 'Outpatient' if not v else v
 
 def blank_to_routine(v):
     return 'Routine' if not v else v
@@ -120,7 +120,7 @@ class PatientInput(Input):
     referring_doctor: str = Field(default='', max_length=200)
     referral_center: str = Field(default='', max_length=200)
     referral_date: date | None = None
-    care_setting: CareSetting = 'Outpatient'
+    care_setting: CareSetting = 'OPD'
     priority: Literal['Routine', 'Urgent'] = 'Routine'
     reminders_opt_in: bool = False
     preferred_language: str = Field(default='', max_length=50)
@@ -158,7 +158,7 @@ class PatientInput(Input):
     corporate_employee_id: str = Field(default='', max_length=100)
     registration_fee: float = 0.0
     payment_option: Literal['Pay at billing', 'Paid now'] = 'Paid now'
-    payment_mode: str = Field(default='Cash', max_length=50)
+    payment_mode: PatientPaymentMode = 'Cash'
     payment_reference: str = Field(default='', max_length=100)
     # Preferred appointment
     preferred_date: date | None = None
@@ -180,7 +180,6 @@ class PatientInput(Input):
 
     _name = field_validator('name', mode='after')(clean_person_name)
     _blank_dates = field_validator('dob', 'referral_date', 'preferred_date', 'assessment_date', mode='before')(blank_to_none)
-    _care_setting = field_validator('care_setting', mode='before')(blank_to_outpatient)
     _priority = field_validator('priority', mode='before')(blank_to_routine)
     _aid = field_validator('mobility_aid', mode='before')(blank_to_none_aid)
     _payer = field_validator('payer_type', mode='before')(blank_to_self_pay)
@@ -231,11 +230,11 @@ class PatientUpdateInput(PatientRef):
     relationship: str | None = Field(default=None, max_length=100)
     caregiver_phone: OptionalMobile | None = None
     secondary_guardian: str | None = Field(default=None, max_length=300)
-    referral_source: ReferralSource | None = None
+    referral_source: OptionalReferralSource = None
     referring_doctor: str | None = Field(default=None, max_length=200)
     referral_center: str | None = Field(default=None, max_length=200)
     referral_date: date | None = None
-    care_setting: CareSetting | None = None
+    care_setting: OptionalCareSetting = None
     reminders_opt_in: bool | None = None
     preferred_language: str | None = Field(default=None, max_length=50)
     contact_method: str | None = Field(default=None, max_length=50)
@@ -574,7 +573,7 @@ class NotificationRetryInput(PatientRef):
 
 class PayInput(PatientRef):
     amount: Annotated[int, Field(strict=True, gt=0, le=1_000_000_000)]
-    method: Literal['Cash', 'UPI', 'Card', 'Bank transfer', 'Insurance']
+    method: PaymentMethod
     reference: str = Field(default='', max_length=200)
 
 class DischargeInput(PatientRef):
@@ -835,7 +834,7 @@ class InvoiceCreateInput(PatientRef):
 class InvoicePayInput(PatientRef):
     invoice_id: Short
     amount: Money
-    method: Literal['Cash', 'UPI', 'Card', 'Bank transfer', 'Insurance']
+    method: PaymentMethod
     reference: str = ''
 
 class InventoryItemInput(Input):

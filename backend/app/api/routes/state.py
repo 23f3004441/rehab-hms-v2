@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from ...core.security import identity
+from ...reference_data import get_reference_registry
 from ...services import lock_writes, state as get_centre_state
 from ..deps import get_db
 
@@ -27,4 +28,11 @@ def get_state(
     # get_db rolls it back on close, which also releases the advisory lock.
     lock_writes(db)
     return get_centre_state(db, current_user, active_only=active_only, recent_days=recent_days)
+
+
+@router.get("/reference-data")
+def get_reference_data(request: Request, db: Session = Depends(get_db)):
+    """Return canonical reference enumerations for authenticated users."""
+    identity(db, request)
+    return get_reference_registry()
 

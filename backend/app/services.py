@@ -21,12 +21,11 @@ from .diagnostics_services import (
 log = logging.getLogger("hospai.services")
 
 from .core.timezones import today_str as today, now_tz as now
+from .reference_data import normalize_care_setting
 from .workflow import (
     WorkflowStage,
-    CareSetting,
     get_or_create_active_episode,
     update_episode_stage,
-    normalize_care_setting
 )
 
 def require(ok: bool, message: str, status: int = 409):
@@ -1486,6 +1485,7 @@ def apply(db, action: str, x, actor: User):
     data = x.model_dump(mode='json')
     pid = data.get('patient')
     c_setting = 'OPD'
+    action_warnings: list[str] = []
 
     if pid and action != 'admit':
         get_patient(db, pid)
@@ -1741,13 +1741,17 @@ def apply(db, action: str, x, actor: User):
                     p_data['assessment_time'] = asmt_time
                     p_data['assessment_room'] = asmt_room
                     entity.data = p_data
-                except Exception:
+                except Exception as exc:
+                    err_detail = getattr(exc, 'detail', None) or str(exc) or type(exc).__name__
+                    log.warning('Initial assessment booking failed during registration for patient %s: %s', entity.id, err_detail, exc_info=True)
+                    action_warnings.append(f'Patient registered, but initial assessment booking failed: {err_detail}')
                     p_data = dict(entity.data or {})
                     p_data['assigned_therapist'] = asmt_therapist
                     p_data['primary_therapist'] = asmt_therapist
                     p_data['assessment_date'] = str(asmt_date)
                     p_data['assessment_time'] = asmt_time
                     p_data['assessment_room'] = asmt_room
+                    p_data['booking_warning'] = action_warnings[-1]
                     entity.data = p_data
 
     elif action == 'enquiryStage':
@@ -2040,9 +2044,9 @@ def apply(db, action: str, x, actor: User):
             if entity.diagnosis:
                 p_data['diagnosis'] = entity.diagnosis
             if entity.care_setting:
-                norm_cs = normalize_care_setting(entity.care_setting)
-                p_data['recommended_care_setting'] = norm_cs
-                p_rec.recommended_care_setting = norm_cs
+                stored_cs = {'OPD': 'OP', 'IPD': 'IP', 'Home': 'Home'}.get(normalize_care_setting(entity.care_setting), 'OP')
+                p_data['recommended_care_setting'] = stored_cs
+                p_rec.recommended_care_setting = stored_cs
             p_rec.clinical_stage = ep.workflow_stage
             p_data['workflow_stage'] = ep.workflow_stage
             p_data['active_episode_id'] = ep.id
@@ -2075,7 +2079,10 @@ def apply(db, action: str, x, actor: User):
             require(is_doctor_or_lead, 'Only an authorized doctor or clinical lead may approve a rehabilitation care plan.', 403)
 
         ep = get_or_create_active_episode(db, pid, actor_id=actor.id)
-        care_pw = normalize_care_setting(data.get('care_pathway') or data.get('care_setting') or 'OP')
+        care_pw = {'OPD': 'OP', 'IPD': 'IP', 'Home': 'Home'}.get(
+            normalize_care_setting(data.get('care_pathway') or data.get('care_setting') or 'OPD'),
+            'OP',
+        )
 
         if plan_id:
             existing = db.get(Plan, plan_id)
@@ -2156,7 +2163,7 @@ def apply(db, action: str, x, actor: User):
             ep.recommended_care_setting = care_pw
             pt = db.get(Patient, pid)
             p_dict = dict(pt.data or {}) if pt else {}
-            if care_pw in (CareSetting.IP.value, 'IP', 'IPD', 'Inpatient'):
+            if care_pw in ('IP', 'IPD', 'Inpatient'):
                 # MANDATORY BUSINESS RULES 4 & 5: Inpatient recommended, but patient stays OP until admission!
                 if pt:
                     pt.recommended_care_setting = 'IP'
@@ -2164,7 +2171,7 @@ def apply(db, action: str, x, actor: User):
                     p_dict['recommended_care_setting'] = 'IP'
                     p_dict['care_plan_status'] = 'Active'
                 update_episode_stage(db, ep, WorkflowStage.AWAITING_ADMISSION.value, actor.name, reason='Inpatient care plan approved; awaiting admission')
-            elif care_pw in (CareSetting.HOME_VISIT.value, getattr(CareSetting, 'HOME', None), 'Home', 'Home Visit'):
+            elif care_pw in ('Home', 'Home Visit'):
                 if pt:
                     pt.recommended_care_setting = 'Home'
                     pt.current_care_setting = 'Home'
@@ -2252,7 +2259,7 @@ def apply(db, action: str, x, actor: User):
 
             # C. If Home Visit care setting, schedule initial home visit record
             plan_cs = entity.care_setting or (entity.data or {}).get('care_setting') or care_pw or 'OPD'
-            if plan_cs in ('Home', 'Home Visit', CareSetting.HOME_VISIT.value):
+            if plan_cs in ('Home', 'Home Visit'):
                 therapist_id = data.get('therapist') or data.get('assigned_therapist') or (actor.id if actor.role == 'therapist' else (db.scalar(select(User.id).where(User.role == 'therapist', User.active == True).limit(1)) or actor.id))
                 hv_count = db.scalar(select(func.count(Command.id))) or 0
                 db.add(Command(
@@ -3305,7 +3312,11 @@ def apply(db, action: str, x, actor: User):
         db.flush()
         audit_entity_id = str(data.get('user_id') or data.get('role_id') or data.get('shift_id') or '')
     db.add(Audit(actor=actor.id, action=action, entity_id=audit_entity_id))
-    return {'id': audit_entity_id, 'action': action}
+    out = {'id': audit_entity_id, 'action': action}
+    if action_warnings:
+        out['warning'] = action_warnings[0]
+        out['warnings'] = action_warnings
+    return out
 
 TABLES = {
     'patients': Patient,
