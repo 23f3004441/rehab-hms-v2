@@ -86,6 +86,15 @@ class Patient(Base):
     financial_status: Mapped[str | None] = mapped_column(String(50), nullable=True)
     followup_status: Mapped[str | None] = mapped_column(String(50), nullable=True)
     active_episode_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    # P1 additive identity & revocable QR columns (nullable, no backfill yet)
+    alt_id_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    alt_id_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    qr_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    qr_token_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (
+        Index('uq_patients_patient_code', 'patient_code', unique=True, postgresql_where=text("patient_code IS NOT NULL AND patient_code != ''"), sqlite_where=text("patient_code IS NOT NULL AND patient_code != ''")),
+        Index('uq_patients_qr_token', 'qr_token', unique=True, postgresql_where=text("qr_token IS NOT NULL AND qr_token != ''"), sqlite_where=text("qr_token IS NOT NULL AND qr_token != ''")),
+    )
 
 
 class RehabilitationEpisode(Base):
@@ -99,9 +108,14 @@ class RehabilitationEpisode(Base):
     workflow_stage: Mapped[str] = mapped_column(String(50), default='Awaiting Consultation', index=True)
     recommended_care_setting: Mapped[str | None] = mapped_column(String(50), nullable=True, default='OP')
     current_care_setting: Mapped[str] = mapped_column(String(50), default='OP', index=True)
+    home_program_active: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False, server_default=text('false'))
     status: Mapped[str] = mapped_column(String(30), default='Active', index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     data: Mapped[dict] = mapped_column(JSON, default=dict)
+    __table_args__ = (
+        Index('uq_episodes_episode_code', 'episode_code', unique=True, postgresql_where=text("episode_code IS NOT NULL AND episode_code != ''"), sqlite_where=text("episode_code IS NOT NULL AND episode_code != ''")),
+        Index('uq_episodes_one_active_per_patient', 'patient', unique=True, postgresql_where=text("status = 'Active'"), sqlite_where=text("status = 'Active'")),
+    )
 
 
 class Bed(Base):
@@ -121,10 +135,18 @@ class Admission(Base):
     care_plan_id: Mapped[str | None] = mapped_column(ForeignKey('care_plans.id'), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(20), default='Active')
     admission_code: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
+    admitting_doctor: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    admit_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    discharge_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    daily_rate_paise: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    expected_stay: Mapped[int | None] = mapped_column(Integer, nullable=True)
     data: Mapped[dict] = mapped_column(JSON)
     __table_args__ = (
         Index('one_active_patient_stay', 'patient', unique=True, postgresql_where=text("status = 'Active'"), sqlite_where=text("status = 'Active'")),
         Index('one_active_bed_stay', 'bed', unique=True, postgresql_where=text("status = 'Active'"), sqlite_where=text("status = 'Active'")),
+        Index('uq_admissions_admission_code', 'admission_code', unique=True, postgresql_where=text("admission_code IS NOT NULL AND admission_code != ''"), sqlite_where=text("admission_code IS NOT NULL AND admission_code != ''")),
+        CheckConstraint("status IN ('Active','Discharged')", name='chk_admissions_status'),
+        CheckConstraint("discharge_date IS NULL OR admit_date IS NULL OR discharge_date >= admit_date", name='chk_admissions_discharge_date'),
     )
 
 
@@ -143,8 +165,13 @@ class Assessment(ClinicalRecord, Base):
     status: Mapped[str | None] = mapped_column(String(50), nullable=True, default='Draft')
     diagnosis: Mapped[str | None] = mapped_column(String(500), nullable=True)
     care_setting: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    recommended_care_setting: Mapped[str | None] = mapped_column(String(50), nullable=True)
     signed_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
     signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (
+        Index('uq_assessments_assessment_code', 'assessment_code', unique=True, postgresql_where=text("assessment_code IS NOT NULL AND assessment_code != ''"), sqlite_where=text("assessment_code IS NOT NULL AND assessment_code != ''")),
+        CheckConstraint("status IS NULL OR status IN ('Waiting','Draft','Pending review','Awaiting review','Signed','Returned')", name='chk_assessments_status'),
+    )
 
 
 class Plan(ClinicalRecord, Base):
@@ -160,6 +187,20 @@ class Plan(ClinicalRecord, Base):
     sessions_done: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
     version: Mapped[int | None] = mapped_column(Integer, nullable=True, default=1)
     approved_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    billing_mode: Mapped[str | None] = mapped_column(String(20), nullable=True, default='per_session', server_default='per_session')
+    quotation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    fee_per_session_paise: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    discount_pct: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0, server_default='0')
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    superseded_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    __table_args__ = (
+        Index('uq_care_plans_plan_code', 'plan_code', unique=True, postgresql_where=text("plan_code IS NOT NULL AND plan_code != ''"), sqlite_where=text("plan_code IS NOT NULL AND plan_code != ''")),
+        Index('uq_care_plans_one_active_per_episode', 'episode_id', unique=True, postgresql_where=text("status = 'Active' AND episode_id IS NOT NULL"), sqlite_where=text("status = 'Active' AND episode_id IS NOT NULL")),
+        CheckConstraint("status IN ('Draft','Active','Completed','Superseded','Discontinued')", name='chk_care_plans_status'),
+        CheckConstraint("total_sessions IS NULL OR (total_sessions >= 1 AND total_sessions <= 100)", name='chk_care_plans_total_sessions'),
+        CheckConstraint("billing_mode IS NULL OR billing_mode IN ('package','per_session')", name='chk_care_plans_billing_mode'),
+        CheckConstraint("discount_pct IS NULL OR (discount_pct >= 0 AND discount_pct <= 100)", name='chk_care_plans_discount_pct'),
+    )
 
 
 class Appointment(Base):
@@ -178,7 +219,10 @@ class Appointment(Base):
     # Explicit visit purpose. Only 'Initial assessment' appointments are reported as a confirmed
     # assessment in patient messages; legacy rows (NULL) are never inferred to be one.
     purpose: Mapped[str | None] = mapped_column(String(30), nullable=True)
-    __table_args__ = (CheckConstraint('duration >= 15 AND duration <= 120'),)
+    __table_args__ = (
+        CheckConstraint('duration >= 15 AND duration <= 120'),
+        CheckConstraint("status IN ('Scheduled','Booked','Arrived','In session','Completed','Cancelled','No-show')", name='chk_appointments_status'),
+    )
 
 
 class SessionNote(ClinicalRecord, Base):
@@ -189,6 +233,10 @@ class SessionNote(ClinicalRecord, Base):
     pain_after: Mapped[int | None] = mapped_column(Integer, nullable=True)
     session_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str | None] = mapped_column(String(30), nullable=True, default='Completed')
+    __table_args__ = (
+        Index('uq_session_notes_session_code', 'session_code', unique=True, postgresql_where=text("session_code IS NOT NULL AND session_code != ''"), sqlite_where=text("session_code IS NOT NULL AND session_code != ''")),
+        CheckConstraint("(pain_before IS NULL OR (pain_before >= 0 AND pain_before <= 10)) AND (pain_after IS NULL OR (pain_after >= 0 AND pain_after <= 10))", name='chk_session_notes_pain_range'),
+    )
 
 
 class Review(ClinicalRecord, Base):
@@ -208,20 +256,32 @@ class Charge(Base):
     description: Mapped[str] = mapped_column(String(300))
     amount: Mapped[int] = mapped_column(BigInteger)
     source: Mapped[str] = mapped_column(String(100), unique=True)
+    source_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    source_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    void_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
     author: Mapped[str] = mapped_column(ForeignKey('users.id'))
-    __table_args__ = (CheckConstraint('amount > 0'),)
+    __table_args__ = (
+        CheckConstraint('amount > 0'),
+        Index('uq_charges_source_active', 'source_type', 'source_id', unique=True, postgresql_where=text("source_type IS NOT NULL AND source_id IS NOT NULL AND voided_at IS NULL"), sqlite_where=text("source_type IS NOT NULL AND source_id IS NOT NULL AND voided_at IS NULL")),
+    )
 
 
 class Payment(Base):
     __tablename__ = 'payments'
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    receipt_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
     patient: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
     date: Mapped[str] = mapped_column(String(10), index=True)
     amount: Mapped[int] = mapped_column(BigInteger)
     method: Mapped[str] = mapped_column(String(30))
     reference: Mapped[str] = mapped_column(String(200))
     author: Mapped[str] = mapped_column(ForeignKey('users.id'))
-    __table_args__ = (CheckConstraint('amount > 0'),)
+    __table_args__ = (
+        CheckConstraint('amount > 0'),
+        CheckConstraint("method IN ('Cash','UPI','Card','Bank transfer','Insurance')", name='chk_payments_method'),
+        Index('uq_payments_receipt_code', 'receipt_code', unique=True, postgresql_where=text("receipt_code IS NOT NULL AND receipt_code != ''"), sqlite_where=text("receipt_code IS NOT NULL AND receipt_code != ''")),
+    )
 
 
 class DayClose(Base):
@@ -368,25 +428,100 @@ class Discharge(ClinicalRecord, Base):
     episode_id: Mapped[str | None] = mapped_column(ForeignKey('rehabilitation_episodes.id'), nullable=True, index=True)
     discharge_type: Mapped[str | None] = mapped_column(String(50), nullable=True, default='Inpatient')
     care_plan_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    admission_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     discharge_code: Mapped[str | None] = mapped_column(String(50), nullable=True, index=True)
     date: Mapped[str] = mapped_column(String(10), index=True)
     reason: Mapped[str] = mapped_column(String(200), default='Goals Achieved')
     status: Mapped[str] = mapped_column(String(20), default='Finalized')
     admin_override: Mapped[bool] = mapped_column(Boolean, default=False)
+    unpaid_balance_paise_snapshot: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    dues_acknowledged_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    __table_args__ = (
+        Index('uq_discharges_discharge_code', 'discharge_code', unique=True, postgresql_where=text("discharge_code IS NOT NULL AND discharge_code != ''"), sqlite_where=text("discharge_code IS NOT NULL AND discharge_code != ''")),
+        Index('uq_discharges_episode_id', 'episode_id', unique=True, postgresql_where=text("episode_id IS NOT NULL AND episode_id != ''"), sqlite_where=text("episode_id IS NOT NULL AND episode_id != ''")),
+    )
 
 
 class Invoice(Base):
     __tablename__ = 'invoices'
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    invoice_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
     patient: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
+    episode_id: Mapped[str | None] = mapped_column(ForeignKey('rehabilitation_episodes.id'), nullable=True)
     care_plan_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    quotation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     date: Mapped[str] = mapped_column(String(10), index=True)
+    subtotal_paise: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    discount_paise: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    insurance_cover_paise: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     total: Mapped[int] = mapped_column(BigInteger, default=0)
     paid_amount: Mapped[int] = mapped_column(BigInteger, default=0)
     status: Mapped[str] = mapped_column(String(20), default='Unpaid')
     insurance_claim_no: Mapped[str | None] = mapped_column(String(100), nullable=True)
     insurance_status: Mapped[str | None] = mapped_column(String(50), nullable=True)
     data: Mapped[dict] = mapped_column(JSON)
+    __table_args__ = (
+        Index('uq_invoices_invoice_code', 'invoice_code', unique=True, postgresql_where=text("invoice_code IS NOT NULL AND invoice_code != ''"), sqlite_where=text("invoice_code IS NOT NULL AND invoice_code != ''")),
+        CheckConstraint('total >= 0', name='chk_invoices_total_nonneg'),
+        CheckConstraint("status IN ('Unpaid','Partial','Paid','Void')", name='chk_invoices_status'),
+    )
+
+
+class Quotation(Base):
+    """Saved package cost estimate / quotation prior to care plan approval and invoicing."""
+    __tablename__ = 'quotations'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    quote_code: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    patient: Mapped[str] = mapped_column(ForeignKey('patients.id'), index=True)
+    episode_id: Mapped[str | None] = mapped_column(ForeignKey('rehabilitation_episodes.id'), nullable=True, index=True)
+    care_plan_id: Mapped[str | None] = mapped_column(ForeignKey('care_plans.id'), nullable=True)
+    sessions: Mapped[int] = mapped_column(Integer, default=12)
+    rate_per_session_paise: Mapped[int] = mapped_column(BigInteger, default=80000)
+    discount_pct: Mapped[int] = mapped_column(Integer, default=0)
+    insurance_cover_paise: Mapped[int] = mapped_column(BigInteger, default=0)
+    net_total_paise: Mapped[int] = mapped_column(BigInteger, default=0)
+    status: Mapped[str] = mapped_column(String(20), default='Draft', index=True)
+    valid_until: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    converted_invoice_id: Mapped[str | None] = mapped_column(ForeignKey('invoices.id'), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey('users.id'), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    __table_args__ = (
+        CheckConstraint("status IN ('Draft','Sent','Accepted','Expired')", name='chk_quotation_status'),
+        CheckConstraint('discount_pct >= 0 AND discount_pct <= 100', name='chk_quotation_discount'),
+    )
+
+
+class InvoiceLine(Base):
+    """Normalized line items belonging to an invoice."""
+    __tablename__ = 'invoice_lines'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    invoice_id: Mapped[str] = mapped_column(ForeignKey('invoices.id', ondelete='CASCADE'), index=True)
+    description: Mapped[str] = mapped_column(String(300))
+    quantity: Mapped[int] = mapped_column(Integer, default=1)
+    unit_price_paise: Mapped[int] = mapped_column(BigInteger, default=0)
+    line_total_paise: Mapped[int] = mapped_column(BigInteger, default=0)
+    source_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    source_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        CheckConstraint('quantity >= 1', name='chk_inv_line_qty'),
+        CheckConstraint('line_total_paise >= 0', name='chk_inv_line_total'),
+    )
+
+
+class PaymentAllocation(Base):
+    """Explicit allocation linking a payment receipt to one or more invoices."""
+    __tablename__ = 'payment_allocations'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    payment_id: Mapped[str] = mapped_column(ForeignKey('payments.id', ondelete='CASCADE'), index=True)
+    invoice_id: Mapped[str] = mapped_column(ForeignKey('invoices.id'), index=True)
+    allocated_amount: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        Index('uq_payment_alloc_pair', 'payment_id', 'invoice_id', unique=True),
+        CheckConstraint('allocated_amount > 0', name='chk_payment_alloc_positive'),
+    )
 
 
 class InventoryItem(Base):
@@ -783,6 +918,9 @@ class PharmacyPurchase(Base):
     notes: Mapped[str] = mapped_column(String(300), default='')
     data: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        Index('uq_pharmacy_purchases_number', 'purchase_number', unique=True, postgresql_where=text("purchase_number IS NOT NULL AND purchase_number != ''"), sqlite_where=text("purchase_number IS NOT NULL AND purchase_number != ''")),
+    )
 
 
 class PharmacyPrescription(Base):

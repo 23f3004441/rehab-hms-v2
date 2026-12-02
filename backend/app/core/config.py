@@ -51,5 +51,22 @@ class Settings:
     def is_test(self) -> bool:
         return self.env == "test"
 
+    def sqlite_foreign_keys_enabled(self, db_url: str | None = None) -> bool:
+        """Enable SQLite PRAGMA foreign_keys by default for new/test DBs, OFF for existing restore.db until P11."""
+        raw = os.getenv("SQLITE_FOREIGN_KEYS", "").strip().lower()
+        if raw in ("1", "true", "yes", "on"):
+            return True
+        if raw in ("0", "false", "no", "off"):
+            return False
+        target = (db_url or self.DATABASE_URL or "").strip()
+        if not target.startswith("sqlite"):
+            return True
+        path_part = target.split(":///", 1)[1] if ":///" in target else target.replace("sqlite://", "", 1)
+        path_part = path_part.split("?", 1)[0]
+        if path_part and path_part != ":memory:":
+            if Path(path_part).name.lower() == "restore.db":
+                return False
+        return True
+
 settings = Settings()
 

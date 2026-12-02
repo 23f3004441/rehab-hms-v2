@@ -10,8 +10,16 @@ from .config import settings
 from ..models import Base, Settings as CentreSettings, Bed, User, InventoryItem, Exercise, now
 from .security import hasher
 
-def make_engine(url: str | None = None):
-    """Creates and configures the production SQLAlchemy engine with thread-safe QueuePool for PostgreSQL."""
+def _attach_sqlite_fk_pragma(engine, enable_fk: bool) -> None:
+    @event.listens_for(engine, "connect")
+    def _set_sqlite_pragmas(dbapi_connection, _connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute(f"PRAGMA foreign_keys = {'ON' if enable_fk else 'OFF'}")
+        cursor.close()
+
+
+def make_engine(url: str | None = None, foreign_keys: bool | None = None):
+    """Creates and configures the SQLAlchemy engine with SQLite FK enforcement and QueuePool for PostgreSQL."""
     db_url = url or settings.DATABASE_URL
     if not db_url:
         db_url = "postgresql+psycopg://restore:7f151e640b9b2c2b790e233fbd5c3505@127.0.0.1:5435/restore"
@@ -24,11 +32,14 @@ def make_engine(url: str | None = None):
         # Support in-memory sqlite strictly for fast unit tests if explicitly passed
         if db_url.startswith("sqlite"):
             from sqlalchemy.pool import StaticPool
-            return create_engine(
+            engine = create_engine(
                 db_url,
                 poolclass=StaticPool,
                 connect_args={"check_same_thread": False}
             )
+            enable_fk = settings.sqlite_foreign_keys_enabled(db_url) if foreign_keys is None else foreign_keys
+            _attach_sqlite_fk_pragma(engine, enable_fk)
+            return engine
         raise RuntimeError(f"HospAI is standardized exclusively on PostgreSQL. Invalid database URL: {db_url}")
 
     from sqlalchemy.pool import QueuePool
