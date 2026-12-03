@@ -10,6 +10,7 @@ import {
   renderLoading,
   showToast,
 } from "../ui.js";
+import { applyFormApiErrors, validateForm } from "../validate.js";
 
 export function renderAdminRolesTab(container, ctx) {
   let roles = [];
@@ -22,20 +23,16 @@ export function renderAdminRolesTab(container, ctx) {
 
   function openNewRoleModal() {
     const errorBox = el("div", { class: "error-box hidden" });
-    const fName = createFormField({ id: "nr-name", label: "Role name", required: true });
-    const fDesc = createFormField({ id: "nr-desc", label: "Description", type: "textarea" });
+    const fName = createFormField({ id: "nr-name", fieldName: "name", label: "Role name", rule: "short_text", required: true });
+    const fDesc = createFormField({ id: "nr-desc", fieldName: "description", label: "Description", type: "textarea", rule: "long_text" });
     const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Create role" });
 
     const form = el("form", {
+      noValidate: true,
       onSubmit: async (ev) => {
         ev.preventDefault();
-        errorBox.classList.add("hidden");
+        if (!validateForm(form, errorBox)) return;
         const name = fName.querySelector("#nr-name").value.trim();
-        if (!name) {
-          errorBox.textContent = "Role name is required.";
-          errorBox.classList.remove("hidden");
-          return;
-        }
         submitBtn.disabled = true;
         try {
           const created = await apiRequest("/api/roles", {
@@ -47,8 +44,7 @@ export function renderAdminRolesTab(container, ctx) {
           showToast(`Created role ${created.name}.`);
           await loadAll();
         } catch (err) {
-          errorBox.textContent = err.message || "Failed to create role.";
-          errorBox.classList.remove("hidden");
+          applyFormApiErrors(form, err, errorBox);
         } finally {
           submitBtn.disabled = false;
         }
@@ -62,34 +58,36 @@ export function renderAdminRolesTab(container, ctx) {
     const errorBox = el("div", { class: "error-box hidden" });
     const fName = createFormField({
       id: "er-name",
+      fieldName: "name",
       label: "Role name",
+      rule: "short_text",
       value: role.name,
       required: true,
       disabled: role.is_system,
       help: role.is_system ? "System roles cannot be renamed." : "",
     });
-    const fDesc = createFormField({ id: "er-desc", label: "Description", type: "textarea", value: role.description || "" });
+    const fDesc = createFormField({ id: "er-desc", fieldName: "description", label: "Description", type: "textarea", rule: "long_text", value: role.description || "" });
     const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save role" });
 
     const form = el("form", {
+      noValidate: true,
       onSubmit: async (ev) => {
         ev.preventDefault();
-        errorBox.classList.add("hidden");
+        if (!validateForm(form, errorBox)) return;
         submitBtn.disabled = true;
         try {
           await apiRequest(`/api/roles/${role.id}`, {
             method: "PATCH",
             body: {
               name: role.is_system ? undefined : fName.querySelector("#er-name").value.trim(),
-              description: fDesc.querySelector("#er-desc").value.trim(),
+              description: fDesc.querySelector("#er-desc").value.trim() || null,
             },
           });
           modal.close();
           showToast("Role updated.");
           await loadAll();
         } catch (err) {
-          errorBox.textContent = err.message || "Failed to update role.";
-          errorBox.classList.remove("hidden");
+          applyFormApiErrors(form, err, errorBox);
         } finally {
           submitBtn.disabled = false;
         }

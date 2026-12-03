@@ -3,6 +3,7 @@ import {
   clear,
   confirmDialog,
   createFormField,
+  createInput,
   createMoreMenu,
   createTable,
   el,
@@ -13,6 +14,7 @@ import {
   renderLoading,
   showToast,
 } from "../ui.js";
+import { applyFormApiErrors, validateControl, validateForm } from "../validate.js";
 
 function formatShortDate(isoStr) {
   if (!isoStr) return "-";
@@ -89,12 +91,14 @@ export function renderPatientsScreen(container, ctx) {
     let page = 1;
 
     clear(host);
-    const searchInput = el("input", {
+    const searchInput = createInput({
       type: "search",
-      class: "form-control",
+      fieldName: "q",
+      rule: "search_query",
       placeholder: "Search name, phone, PT code, or last ID digits",
       onKeydown: (ev) => {
         if (ev.key === "Enter") {
+          if (!validateControl(searchInput)) return;
           q = searchInput.value.trim();
           page = 1;
           loadPatients();
@@ -123,12 +127,13 @@ export function renderPatientsScreen(container, ctx) {
     });
 
     const leftTools = el("div", { class: "toolbar-group" }, [
-      searchInput,
+      el("div", { class: "form-field" }, [searchInput]),
       el("button", {
         type: "button",
         class: "btn",
         text: "Search",
         onClick: () => {
+          if (!validateControl(searchInput)) return;
           q = searchInput.value.trim();
           page = 1;
           loadPatients();
@@ -259,12 +264,14 @@ export function renderPatientsScreen(container, ctx) {
     let page = 1;
 
     clear(host);
-    const searchInput = el("input", {
+    const searchInput = createInput({
       type: "search",
-      class: "form-control",
+      fieldName: "q",
+      rule: "search_query",
       placeholder: "Search enquiry code, name, or phone",
       onKeydown: (ev) => {
         if (ev.key === "Enter") {
+          if (!validateControl(searchInput)) return;
           q = searchInput.value.trim();
           page = 1;
           loadEnquiries();
@@ -282,12 +289,13 @@ export function renderPatientsScreen(container, ctx) {
 
     const toolbar = el("div", { class: "toolbar" }, [
       el("div", { class: "toolbar-group" }, [
-        searchInput,
+        el("div", { class: "form-field" }, [searchInput]),
         el("button", {
           type: "button",
           class: "btn",
           text: "Search",
           onClick: () => {
+            if (!validateControl(searchInput)) return;
             q = searchInput.value.trim();
             page = 1;
             loadEnquiries();
@@ -313,21 +321,23 @@ export function renderPatientsScreen(container, ctx) {
     async function openAddEnquiryModal() {
       const opts = await ensureOptions();
       const errorBox = el("div", { class: "error-box hidden" });
-      const fName = createFormField({ id: "enq-name", label: "Name", required: true });
-      const fPhone = createFormField({ id: "enq-phone", label: "Phone (10-digit mobile)", required: true });
+      const fName = createFormField({ id: "enq-name", fieldName: "name", label: "Name", rule: "person_name", required: true });
+      const fPhone = createFormField({ id: "enq-phone", fieldName: "phone", label: "Phone (10-digit mobile)", rule: "phone_person", required: true });
       const fSource = createFormField({
         id: "enq-source",
+        fieldName: "source_value",
         label: "Source",
         type: "select",
         options: [{ value: "", label: "Select source" }, ...(opts.referral_sources || [])],
       });
-      const fNeed = createFormField({ id: "enq-need", label: "Clinical need / query", type: "textarea" });
+      const fNeed = createFormField({ id: "enq-need", fieldName: "need", label: "Clinical need / query", type: "textarea", rule: "long_text" });
       const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save enquiry" });
 
       const form = el("form", {
+        noValidate: true,
         onSubmit: async (ev) => {
           ev.preventDefault();
-          errorBox.classList.add("hidden");
+          if (!validateForm(form, errorBox)) return;
           submitBtn.disabled = true;
           try {
             const created = await apiRequest("/api/enquiries", {
@@ -343,8 +353,7 @@ export function renderPatientsScreen(container, ctx) {
             showToast(`Added enquiry ${created.code}.`);
             await loadEnquiries();
           } catch (err) {
-            errorBox.textContent = err.message || "Failed to add enquiry.";
-            errorBox.classList.remove("hidden");
+            applyFormApiErrors(form, err, errorBox);
           } finally {
             submitBtn.disabled = false;
           }
@@ -461,41 +470,38 @@ export function renderPatientsScreen(container, ctx) {
           const noteError = el("div", { class: "error-box hidden" });
           const noteField = createFormField({
             id: "fu-note",
+            fieldName: "note",
             label: "Add follow up",
             type: "textarea",
+            rule: "long_text",
+            required: true,
             placeholder: "Call summary or next step",
           });
           const addFuBtn = el("button", { type: "submit", class: "btn", text: "Save follow up" });
-          body.appendChild(
-            el("form", {
-              class: "card",
-              onSubmit: async (ev) => {
-                ev.preventDefault();
-                noteError.classList.add("hidden");
-                const noteText = noteField.querySelector("#fu-note").value.trim();
-                if (!noteText) {
-                  noteError.textContent = "Enter a follow-up note.";
-                  noteError.classList.remove("hidden");
-                  return;
-                }
-                addFuBtn.disabled = true;
-                try {
-                  await apiRequest(`/api/enquiries/${detail.id}/followups`, {
-                    method: "POST",
-                    body: { note: noteText },
-                  });
-                  showToast("Follow-up saved.");
-                  await loadDetail();
-                  await loadEnquiries();
-                } catch (err) {
-                  noteError.textContent = err.message || "Could not save follow-up.";
-                  noteError.classList.remove("hidden");
-                } finally {
-                  addFuBtn.disabled = false;
-                }
-              },
-            }, [noteError, noteField, addFuBtn])
-          );
+          const noteForm = el("form", {
+            class: "card",
+            noValidate: true,
+            onSubmit: async (ev) => {
+              ev.preventDefault();
+              if (!validateForm(noteForm, noteError)) return;
+              const noteText = noteField.querySelector("#fu-note").value.trim();
+              addFuBtn.disabled = true;
+              try {
+                await apiRequest(`/api/enquiries/${detail.id}/followups`, {
+                  method: "POST",
+                  body: { note: noteText },
+                });
+                showToast("Follow-up saved.");
+                await loadDetail();
+                await loadEnquiries();
+              } catch (err) {
+                applyFormApiErrors(noteForm, err, noteError);
+              } finally {
+                addFuBtn.disabled = false;
+              }
+            },
+          }, [noteError, noteField, addFuBtn]);
+          body.appendChild(noteForm);
         }
 
         const fuSection = el("div", { class: "stack-gap" }, [

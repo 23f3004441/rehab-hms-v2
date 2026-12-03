@@ -11,6 +11,14 @@ import {
   renderLoading,
   showToast,
 } from "../ui.js";
+import {
+  applyFormApiErrors,
+  applyRuleAttributes,
+  clearFieldError,
+  getValidationRule,
+  normalizeControlValue,
+  validateForm,
+} from "../validate.js";
 
 export function renderPatientRecordScreen(container, ctx, patientId) {
   const perms = ctx.me.permissions || {};
@@ -47,21 +55,19 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
       const errorBox = el("div", { class: "error-box hidden" });
       const fReason = createFormField({
         id: "bg-reason",
-        label: "Reason for emergency access (min 10 characters)",
+        fieldName: "reason",
+        label: "Reason for emergency access",
         type: "textarea",
+        rule: "reason_long",
         required: true,
       });
       const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Confirm access" });
       const form = el("form", {
+        noValidate: true,
         onSubmit: async (ev) => {
           ev.preventDefault();
-          errorBox.classList.add("hidden");
+          if (!validateForm(form, errorBox)) return;
           const reason = fReason.querySelector("#bg-reason").value.trim();
-          if (reason.length < 10) {
-            errorBox.textContent = "Please provide a reason of at least 10 characters.";
-            errorBox.classList.remove("hidden");
-            return;
-          }
           submitBtn.disabled = true;
           try {
             await apiRequest(`/api/patients/${patientId}/break-glass`, {
@@ -72,8 +78,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
             showToast("Temporary break-glass access granted and recorded.");
             await loadPatient();
           } catch (err) {
-            errorBox.textContent = err.message || "Break-glass request failed.";
-            errorBox.classList.remove("hidden");
+            applyFormApiErrors(form, err, errorBox);
           } finally {
             submitBtn.disabled = false;
           }
@@ -118,48 +123,73 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
   async function openEditDrawer() {
     const opts = await ensureOptions();
     const errorBox = el("div", { class: "error-box hidden" });
-    const fName = createFormField({ id: "ed-pt-name", label: "Full name", value: patient.full_name, required: true });
-    const fDob = createFormField({ id: "ed-pt-dob", label: "Date of birth", type: "date", value: patient.date_of_birth, required: true });
+    const fName = createFormField({ id: "ed-pt-name", fieldName: "full_name", label: "Full name", rule: "person_name", value: patient.full_name, required: true });
+    const fDob = createFormField({ id: "ed-pt-dob", fieldName: "date_of_birth", label: "Date of birth", type: "date", rule: "dob", value: patient.date_of_birth, required: true });
     const fSex = createFormField({
       id: "ed-pt-sex",
+      fieldName: "sex",
       label: "Sex",
       type: "select",
       value: patient.sex,
       required: true,
       options: opts.sexes || [],
     });
-    const fPhone = createFormField({ id: "ed-pt-phone", label: "Phone", value: patient.phone, required: true });
-    const fAddr = createFormField({ id: "ed-pt-addr", label: "Address line", value: patient.address_line || "", required: true });
-    const fCity = createFormField({ id: "ed-pt-city", label: "City", value: patient.city || "", required: true });
-    const fState = createFormField({ id: "ed-pt-state", label: "State", value: patient.state || "" });
-    const fPin = createFormField({ id: "ed-pt-pin", label: "Pincode", value: patient.pincode || "" });
+    const fPhone = createFormField({ id: "ed-pt-phone", fieldName: "phone", label: "Phone", rule: "phone_person", value: patient.phone, required: true });
+    const fAddr = createFormField({ id: "ed-pt-addr", fieldName: "address_line", label: "Address line", type: "textarea", rule: "long_text", value: patient.address_line || "", required: true });
+    const fCity = createFormField({ id: "ed-pt-city", fieldName: "city", label: "City", rule: "short_text", value: patient.city || "", required: true });
+    const fState = createFormField({ id: "ed-pt-state", fieldName: "state", label: "State", rule: "short_text", value: patient.state || "" });
+    const fPin = createFormField({ id: "ed-pt-pin", fieldName: "pincode", label: "Pincode", rule: "pincode", value: patient.pincode || "" });
     const fIdType = createFormField({
       id: "ed-pt-id-type",
+      fieldName: "id_type_value",
       label: "ID type",
       type: "select",
       value: patient.id_type_value || "",
       options: [{ value: "", label: "None" }, ...(opts.id_types || [])],
     });
-    const fIdNum = createFormField({ id: "ed-pt-id-num", label: "ID number", value: patient.id_number || "" });
+    const fIdNum = createFormField({ id: "ed-pt-id-num", fieldName: "id_number", label: "ID number", rule: "short_text", value: patient.id_number || "" });
     const fRefSrc = createFormField({
       id: "ed-pt-ref-src",
+      fieldName: "referral_source_value",
       label: "Referral source",
       type: "select",
       value: patient.referral_source_value || "",
       options: [{ value: "", label: "None" }, ...(opts.referral_sources || [])],
     });
-    const fRefBy = createFormField({ id: "ed-pt-ref-by", label: "Referred by", value: patient.referred_by || "" });
+    const fRefBy = createFormField({ id: "ed-pt-ref-by", fieldName: "referred_by", label: "Referred by", rule: "short_text", value: patient.referred_by || "" });
     const fReason = createFormField({
       id: "ed-pt-reason",
-      label: "Reason for change (required if editing ID or date of birth, min 10 chars)",
+      fieldName: "reason",
+      label: "Reason for change (required if editing ID or date of birth)",
       type: "textarea",
+      rule: "reason_long",
     });
+
+    const idTypeCtrl = fIdType.querySelector("#ed-pt-id-type");
+    const idNumCtrl = fIdNum.querySelector("#ed-pt-id-num");
+    const syncEditIdRule = () => {
+      const idTypeVal = idTypeCtrl.value.trim().toLowerCase();
+      if (!idTypeVal) {
+        applyRuleAttributes(idNumCtrl, "short_text", { required: false });
+        clearFieldError(idNumCtrl);
+        return;
+      }
+      const nextRule = idTypeVal === "aadhaar" ? "aadhaar" : "other_id";
+      applyRuleAttributes(idNumCtrl, nextRule, { required: true });
+      const ruleObj = getValidationRule(nextRule);
+      if (ruleObj) {
+        idNumCtrl.value = normalizeControlValue(idNumCtrl.value, ruleObj);
+      }
+    };
+    idTypeCtrl.addEventListener("change", syncEditIdRule);
+    syncEditIdRule();
 
     const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save changes" });
     const form = el("form", {
+      noValidate: true,
       onSubmit: async (ev) => {
         ev.preventDefault();
-        errorBox.classList.add("hidden");
+        if (!validateForm(form, errorBox)) return;
         submitBtn.disabled = true;
         try {
           patient = await apiRequest(`/api/patients/${patient.id}`, {
@@ -173,8 +203,8 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
               city: fCity.querySelector("#ed-pt-city").value.trim(),
               state: fState.querySelector("#ed-pt-state").value.trim() || null,
               pincode: fPin.querySelector("#ed-pt-pin").value.trim() || null,
-              id_type_value: fIdType.querySelector("#ed-pt-id-type").value || null,
-              id_number: fIdNum.querySelector("#ed-pt-id-num").value.trim() || null,
+              id_type_value: idTypeCtrl.value || null,
+              id_number: idNumCtrl.value.trim() || null,
               referral_source_value: fRefSrc.querySelector("#ed-pt-ref-src").value || null,
               referred_by: fRefBy.querySelector("#ed-pt-ref-by").value.trim() || null,
               reason: fReason.querySelector("#ed-pt-reason").value.trim() || null,
@@ -184,8 +214,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
           showToast("Patient details updated.");
           renderRecord();
         } catch (err) {
-          errorBox.textContent = err.message || "Failed to update patient.";
-          errorBox.classList.remove("hidden");
+          applyFormApiErrors(form, err, errorBox);
         } finally {
           submitBtn.disabled = false;
         }
@@ -198,10 +227,11 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
   async function openAddAllergyModal() {
     const opts = await ensureOptions();
     const errorBox = el("div", { class: "error-box hidden" });
-    const fSub = createFormField({ id: "al-sub", label: "Substance", required: true });
-    const fReact = createFormField({ id: "al-react", label: "Reaction" });
+    const fSub = createFormField({ id: "al-sub", fieldName: "substance", label: "Substance", rule: "short_text", required: true });
+    const fReact = createFormField({ id: "al-react", fieldName: "reaction", label: "Reaction", rule: "short_text" });
     const fSev = createFormField({
       id: "al-sev",
+      fieldName: "severity",
       label: "Severity",
       type: "select",
       required: true,
@@ -209,9 +239,10 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
     });
     const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save allergy" });
     const form = el("form", {
+      noValidate: true,
       onSubmit: async (ev) => {
         ev.preventDefault();
-        errorBox.classList.add("hidden");
+        if (!validateForm(form, errorBox)) return;
         submitBtn.disabled = true;
         try {
           await apiRequest(`/api/patients/${patient.id}/allergies`, {
@@ -226,8 +257,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
           showToast("Allergy recorded.");
           await loadPatient();
         } catch (err) {
-          errorBox.textContent = err.message || "Could not add allergy.";
-          errorBox.classList.remove("hidden");
+          applyFormApiErrors(form, err, errorBox);
         } finally {
           submitBtn.disabled = false;
         }
@@ -239,22 +269,24 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
   async function openEditAllergyModal(allergy) {
     const opts = await ensureOptions();
     const errorBox = el("div", { class: "error-box hidden" });
-    const fSub = createFormField({ id: "edal-sub", label: "Substance", value: allergy.substance, required: true });
-    const fReact = createFormField({ id: "edal-react", label: "Reaction", value: allergy.reaction || "" });
+    const fSub = createFormField({ id: "edal-sub", fieldName: "substance", label: "Substance", rule: "short_text", value: allergy.substance, required: true });
+    const fReact = createFormField({ id: "edal-react", fieldName: "reaction", label: "Reaction", rule: "short_text", value: allergy.reaction || "" });
     const fSev = createFormField({
       id: "edal-sev",
+      fieldName: "severity",
       label: "Severity",
       type: "select",
       value: allergy.severity,
       required: true,
       options: opts.allergy_severities || [],
     });
-    const fActive = createFormField({ id: "edal-active", label: "Active", type: "checkbox", value: allergy.is_active });
+    const fActive = createFormField({ id: "edal-active", fieldName: "is_active", label: "Active", type: "checkbox", value: allergy.is_active });
     const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save allergy" });
     const form = el("form", {
+      noValidate: true,
       onSubmit: async (ev) => {
         ev.preventDefault();
-        errorBox.classList.add("hidden");
+        if (!validateForm(form, errorBox)) return;
         submitBtn.disabled = true;
         try {
           await apiRequest(`/api/patients/${patient.id}/allergies/${allergy.id}`, {
@@ -270,8 +302,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
           showToast("Allergy updated.");
           await loadPatient();
         } catch (err) {
-          errorBox.textContent = err.message || "Could not update allergy.";
-          errorBox.classList.remove("hidden");
+          applyFormApiErrors(form, err, errorBox);
         } finally {
           submitBtn.disabled = false;
         }
@@ -283,10 +314,11 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
   async function openGuardianModal(existing = null) {
     const opts = await ensureOptions();
     const errorBox = el("div", { class: "error-box hidden" });
-    const fName = createFormField({ id: "gd-name", label: "Name", value: existing?.name || "", required: true });
-    const fPhone = createFormField({ id: "gd-phone", label: "Phone", value: existing?.phone || "", required: true });
+    const fName = createFormField({ id: "gd-name", fieldName: "name", label: "Name", rule: "person_name", value: existing?.name || "", required: true });
+    const fPhone = createFormField({ id: "gd-phone", fieldName: "phone", label: "Phone", rule: "phone_person", value: existing?.phone || "", required: true });
     const fRel = createFormField({
       id: "gd-rel",
+      fieldName: "relationship_value",
       label: "Relationship",
       type: "select",
       value: existing?.relationship_value || "",
@@ -295,15 +327,17 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
     });
     const fPrimary = createFormField({
       id: "gd-primary",
+      fieldName: "is_primary",
       label: "Primary guardian",
       type: "checkbox",
       value: existing ? existing.is_primary : false,
     });
     const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save guardian" });
     const form = el("form", {
+      noValidate: true,
       onSubmit: async (ev) => {
         ev.preventDefault();
-        errorBox.classList.add("hidden");
+        if (!validateForm(form, errorBox)) return;
         submitBtn.disabled = true;
         const body = {
           name: fName.querySelector("#gd-name").value.trim(),
@@ -321,8 +355,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
           showToast(existing ? "Guardian updated." : "Guardian added.");
           await loadPatient();
         } catch (err) {
-          errorBox.textContent = err.message || "Could not save guardian.";
-          errorBox.classList.remove("hidden");
+          applyFormApiErrors(form, err, errorBox);
         } finally {
           submitBtn.disabled = false;
         }

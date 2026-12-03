@@ -104,6 +104,7 @@ function defaultRuleForType(type) {
   if (type === "search") return "search_query";
   if (type === "password") return "password";
   if (type === "textarea") return "long_text";
+  if (type === "date" || type === "number") return "";
   return "short_text";
 }
 
@@ -141,7 +142,8 @@ export function createInput({
   };
   if (fieldName) attrs["data-field-name"] = fieldName;
   const input = el("input", attrs);
-  applyRuleAttributes(input, rule || defaultRuleForType(type), { required });
+  const resolvedRule = rule !== null && rule !== undefined ? rule : defaultRuleForType(type);
+  applyRuleAttributes(input, resolvedRule, { required });
   return input;
 }
 

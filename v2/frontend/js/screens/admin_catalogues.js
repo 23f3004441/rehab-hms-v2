@@ -4,6 +4,7 @@ import {
   closeDrawer,
   confirmDialog,
   createFormField,
+  createInput,
   createMoreMenu,
   createTable,
   el,
@@ -12,6 +13,7 @@ import {
   renderLoading,
   showToast,
 } from "../ui.js";
+import { applyFormApiErrors, validateControl, validateForm } from "../validate.js";
 
 const CATEGORIES = [
   { id: "services", label: "Services and prices", endpoint: "/api/catalogues/services", searchable: true, canDeactivate: true },
@@ -165,49 +167,49 @@ export function renderAdminCataloguesTab(container, ctx) {
       const wardOptions = [{ value: "", label: "None (not ward-specific)" }].concat(
         wardTypes.filter((w) => w.is_active || (row && row.ward_type_value === w.value)).map((w) => ({ value: w.value, label: w.label }))
       );
-      fields.name = createFormField({ id: "cat-name", label: "Service name", value: row?.name || "", required: true, disabled: !canEdit });
-      fields.kind = createFormField({ id: "cat-kind", label: "Kind", type: "select", value: row?.kind || "consultation", options: enumOptions.service_kinds, disabled: !canEdit });
-      fields.pricing = createFormField({ id: "cat-pricing", label: "Pricing model", type: "select", value: row?.pricing || "per_visit", options: enumOptions.service_pricing, disabled: !canEdit });
-      fields.price_rupees = createFormField({ id: "cat-price", label: "Price (Rupees)", value: row?.price_rupees || "0.00", required: true, disabled: !canEdit, help: "Exact up to 2 decimal places (e.g. 499.50)" });
-      fields.ward_type_value = createFormField({ id: "cat-ward", label: "Ward type (required for bed_day)", type: "select", value: row?.ward_type_value || "", options: wardOptions, disabled: !canEdit });
-      fields.tax_enabled = createFormField({ id: "cat-tax-on", label: "Tax enabled", type: "checkbox", value: row?.tax_enabled || false, disabled: !canEdit });
-      fields.tax_basis_points = createFormField({ id: "cat-tax-bp", label: "Tax basis points (e.g. 1800 = 18%)", type: "number", value: row?.tax_basis_points ?? 0, disabled: !canEdit });
+      fields.name = createFormField({ id: "cat-name", fieldName: "name", label: "Service name", rule: "short_text", value: row?.name || "", required: true, disabled: !canEdit });
+      fields.kind = createFormField({ id: "cat-kind", fieldName: "kind", label: "Kind", type: "select", value: row?.kind || "consultation", options: enumOptions.service_kinds, disabled: !canEdit });
+      fields.pricing = createFormField({ id: "cat-pricing", fieldName: "pricing", label: "Pricing model", type: "select", value: row?.pricing || "per_visit", options: enumOptions.service_pricing, disabled: !canEdit });
+      fields.price_rupees = createFormField({ id: "cat-price", fieldName: "price_rupees", label: "Price (Rupees)", rule: "money", value: row?.price_rupees || "0.00", required: true, disabled: !canEdit, help: "Exact up to 2 decimal places (e.g. 499.50)" });
+      fields.ward_type_value = createFormField({ id: "cat-ward", fieldName: "ward_type_value", label: "Ward type (required for bed_day)", type: "select", value: row?.ward_type_value || "", options: wardOptions, disabled: !canEdit });
+      fields.tax_enabled = createFormField({ id: "cat-tax-on", fieldName: "tax_enabled", label: "Tax enabled", type: "checkbox", value: row?.tax_enabled || false, disabled: !canEdit });
+      fields.tax_basis_points = createFormField({ id: "cat-tax-bp", fieldName: "tax_basis_points", label: "Tax basis points (e.g. 1800 = 18%)", type: "number", rule: "tax_basis_points", value: row?.tax_basis_points ?? 0, disabled: !canEdit });
       formNodes.push(...Object.values(fields));
     } else if (activeCatId === "packages") {
-      fields.name = createFormField({ id: "cat-name", label: "Package name", value: row?.name || "", required: true, disabled: !canEdit });
-      fields.sessions_count = createFormField({ id: "cat-sess", label: "Sessions count", type: "number", value: row?.sessions_count ?? 10, required: true, disabled: !canEdit });
-      fields.valid_days = createFormField({ id: "cat-days", label: "Valid days", type: "number", value: row?.valid_days ?? 60, required: true, disabled: !canEdit });
-      fields.price_rupees = createFormField({ id: "cat-price", label: "Price (Rupees)", value: row?.price_rupees || "0.00", required: true, disabled: !canEdit });
-      fields.tax_enabled = createFormField({ id: "cat-tax-on", label: "Tax enabled", type: "checkbox", value: row?.tax_enabled || false, disabled: !canEdit });
-      fields.tax_basis_points = createFormField({ id: "cat-tax-bp", label: "Tax basis points", type: "number", value: row?.tax_basis_points ?? 0, disabled: !canEdit });
+      fields.name = createFormField({ id: "cat-name", fieldName: "name", label: "Package name", rule: "short_text", value: row?.name || "", required: true, disabled: !canEdit });
+      fields.sessions_count = createFormField({ id: "cat-sess", fieldName: "sessions_count", label: "Sessions count", type: "number", rule: "sessions_count", value: row?.sessions_count ?? 10, required: true, disabled: !canEdit });
+      fields.valid_days = createFormField({ id: "cat-days", fieldName: "valid_days", label: "Valid days", type: "number", rule: "valid_days", value: row?.valid_days ?? 60, required: true, disabled: !canEdit });
+      fields.price_rupees = createFormField({ id: "cat-price", fieldName: "price_rupees", label: "Price (Rupees)", rule: "money", value: row?.price_rupees || "0.00", required: true, disabled: !canEdit });
+      fields.tax_enabled = createFormField({ id: "cat-tax-on", fieldName: "tax_enabled", label: "Tax enabled", type: "checkbox", value: row?.tax_enabled || false, disabled: !canEdit });
+      fields.tax_basis_points = createFormField({ id: "cat-tax-bp", fieldName: "tax_basis_points", label: "Tax basis points", type: "number", rule: "tax_basis_points", value: row?.tax_basis_points ?? 0, disabled: !canEdit });
       formNodes.push(...Object.values(fields));
     } else if (activeCatId === "exercises") {
-      fields.name = createFormField({ id: "cat-name", label: "Exercise name", value: row?.name || "", required: true, disabled: !canEdit });
-      fields.body_region = createFormField({ id: "cat-region", label: "Body region", value: row?.body_region || "", disabled: !canEdit });
-      fields.instructions = createFormField({ id: "cat-inst", label: "Instructions", type: "textarea", value: row?.instructions || "", disabled: !canEdit });
+      fields.name = createFormField({ id: "cat-name", fieldName: "name", label: "Exercise name", rule: "short_text", value: row?.name || "", required: true, disabled: !canEdit });
+      fields.body_region = createFormField({ id: "cat-region", fieldName: "body_region", label: "Body region", rule: "short_text", value: row?.body_region || "", disabled: !canEdit });
+      fields.instructions = createFormField({ id: "cat-inst", fieldName: "instructions", label: "Instructions", type: "textarea", rule: "long_text", value: row?.instructions || "", disabled: !canEdit });
       formNodes.push(...Object.values(fields));
     } else if (activeCatId === "inventory") {
-      fields.name = createFormField({ id: "cat-name", label: "Item name", value: row?.name || "", required: true, disabled: !canEdit });
-      fields.kind = createFormField({ id: "cat-kind", label: "Kind", type: "select", value: row?.kind || "medicine", options: enumOptions.inventory_kinds, disabled: !canEdit });
-      fields.unit = createFormField({ id: "cat-unit", label: "Unit", value: row?.unit || "unit", required: true, disabled: !canEdit });
-      fields.reorder_level = createFormField({ id: "cat-reorder", label: "Reorder level", type: "number", value: row?.reorder_level ?? 0, disabled: !canEdit });
-      fields.mrp_rupees = createFormField({ id: "cat-mrp", label: "MRP (Rupees)", value: row?.mrp_rupees || "0.00", required: true, disabled: !canEdit });
-      fields.tax_enabled = createFormField({ id: "cat-tax-on", label: "Tax enabled", type: "checkbox", value: row?.tax_enabled || false, disabled: !canEdit });
-      fields.tax_basis_points = createFormField({ id: "cat-tax-bp", label: "Tax basis points", type: "number", value: row?.tax_basis_points ?? 0, disabled: !canEdit });
-      fields.requires_prescription = createFormField({ id: "cat-rx", label: "Requires prescription", type: "checkbox", value: row?.requires_prescription || false, disabled: !canEdit });
+      fields.name = createFormField({ id: "cat-name", fieldName: "name", label: "Item name", rule: "short_text", value: row?.name || "", required: true, disabled: !canEdit });
+      fields.kind = createFormField({ id: "cat-kind", fieldName: "kind", label: "Kind", type: "select", value: row?.kind || "medicine", options: enumOptions.inventory_kinds, disabled: !canEdit });
+      fields.unit = createFormField({ id: "cat-unit", fieldName: "unit", label: "Unit", rule: "short_text", value: row?.unit || "unit", required: true, disabled: !canEdit });
+      fields.reorder_level = createFormField({ id: "cat-reorder", fieldName: "reorder_level", label: "Reorder level", type: "number", rule: "reorder_level", value: row?.reorder_level ?? 0, disabled: !canEdit });
+      fields.mrp_rupees = createFormField({ id: "cat-mrp", fieldName: "mrp_rupees", label: "MRP (Rupees)", rule: "money", value: row?.mrp_rupees || "0.00", required: true, disabled: !canEdit });
+      fields.tax_enabled = createFormField({ id: "cat-tax-on", fieldName: "tax_enabled", label: "Tax enabled", type: "checkbox", value: row?.tax_enabled || false, disabled: !canEdit });
+      fields.tax_basis_points = createFormField({ id: "cat-tax-bp", fieldName: "tax_basis_points", label: "Tax basis points", type: "number", rule: "tax_basis_points", value: row?.tax_basis_points ?? 0, disabled: !canEdit });
+      fields.requires_prescription = createFormField({ id: "cat-rx", fieldName: "requires_prescription", label: "Requires prescription", type: "checkbox", value: row?.requires_prescription || false, disabled: !canEdit });
       formNodes.push(...Object.values(fields));
     } else if (activeCatId === "suppliers") {
-      fields.name = createFormField({ id: "cat-name", label: "Supplier name", value: row?.name || "", required: true, disabled: !canEdit });
-      fields.phone = createFormField({ id: "cat-phone", label: "Phone", value: row?.phone || "", disabled: !canEdit });
-      fields.email = createFormField({ id: "cat-email", label: "Email", value: row?.email || "", disabled: !canEdit });
-      fields.address = createFormField({ id: "cat-addr", label: "Address", type: "textarea", value: row?.address || "", disabled: !canEdit });
+      fields.name = createFormField({ id: "cat-name", fieldName: "name", label: "Supplier name", rule: "short_text", value: row?.name || "", required: true, disabled: !canEdit });
+      fields.phone = createFormField({ id: "cat-phone", fieldName: "phone", label: "Phone", rule: "phone_org", value: row?.phone || "", disabled: !canEdit });
+      fields.email = createFormField({ id: "cat-email", fieldName: "email", label: "Email", type: "email", rule: "email", value: row?.email || "", disabled: !canEdit });
+      fields.address = createFormField({ id: "cat-addr", fieldName: "address", label: "Address", type: "textarea", rule: "long_text", value: row?.address || "", disabled: !canEdit });
       formNodes.push(...Object.values(fields));
     } else if (activeCatId === "lab_tests") {
-      fields.name = createFormField({ id: "cat-name", label: "Test name", value: row?.name || "", required: true, disabled: !canEdit });
-      fields.group_name = createFormField({ id: "cat-group", label: "Group name", value: row?.group_name || "", disabled: !canEdit });
-      fields.price_rupees = createFormField({ id: "cat-price", label: "Price (Rupees)", value: row?.price_rupees || "0.00", required: true, disabled: !canEdit });
-      fields.tax_enabled = createFormField({ id: "cat-tax-on", label: "Tax enabled", type: "checkbox", value: row?.tax_enabled || false, disabled: !canEdit });
-      fields.tax_basis_points = createFormField({ id: "cat-tax-bp", label: "Tax basis points", type: "number", value: row?.tax_basis_points ?? 0, disabled: !canEdit });
+      fields.name = createFormField({ id: "cat-name", fieldName: "name", label: "Test name", rule: "short_text", value: row?.name || "", required: true, disabled: !canEdit });
+      fields.group_name = createFormField({ id: "cat-group", fieldName: "group_name", label: "Group name", rule: "short_text", value: row?.group_name || "", disabled: !canEdit });
+      fields.price_rupees = createFormField({ id: "cat-price", fieldName: "price_rupees", label: "Price (Rupees)", rule: "money", value: row?.price_rupees || "0.00", required: true, disabled: !canEdit });
+      fields.tax_enabled = createFormField({ id: "cat-tax-on", fieldName: "tax_enabled", label: "Tax enabled", type: "checkbox", value: row?.tax_enabled || false, disabled: !canEdit });
+      fields.tax_basis_points = createFormField({ id: "cat-tax-bp", fieldName: "tax_basis_points", label: "Tax basis points", type: "number", rule: "tax_basis_points", value: row?.tax_basis_points ?? 0, disabled: !canEdit });
       formNodes.push(...Object.values(fields));
 
       labParamWrap = el("div", { class: "stack-gap" });
@@ -215,15 +217,48 @@ export function renderAdminCataloguesTab(container, ctx) {
         clear(labParamWrap);
         labParamWrap.appendChild(el("div", { class: "section-heading", text: "Parameters" }));
         labParams.forEach((p, idx) => {
-          const pName = el("input", { class: "form-control", placeholder: "Parameter name", value: p.name || "", disabled: !canEdit, onInput: (e) => { p.name = e.target.value; } });
-          const pUnit = el("input", { class: "form-control", placeholder: "Unit", value: p.unit || "", disabled: !canEdit, onInput: (e) => { p.unit = e.target.value; } });
-          const pLow = el("input", { class: "form-control", placeholder: "Ref low", value: p.ref_low || "", disabled: !canEdit, onInput: (e) => { p.ref_low = e.target.value; } });
-          const pHigh = el("input", { class: "form-control", placeholder: "Ref high", value: p.ref_high || "", disabled: !canEdit, onInput: (e) => { p.ref_high = e.target.value; } });
+          const pName = createInput({
+            fieldName: `parameters.${idx}.name`,
+            rule: "short_text",
+            placeholder: "Parameter name",
+            value: p.name || "",
+            disabled: !canEdit,
+            onInput: (e) => { p.name = e.target.value; },
+          });
+          const pUnit = createInput({
+            fieldName: `parameters.${idx}.unit`,
+            rule: "short_text",
+            placeholder: "Unit",
+            value: p.unit || "",
+            disabled: !canEdit,
+            onInput: (e) => { p.unit = e.target.value; },
+          });
+          const pLow = createInput({
+            fieldName: `parameters.${idx}.ref_low`,
+            rule: "clinical_decimal",
+            placeholder: "Ref low",
+            value: p.ref_low || "",
+            disabled: !canEdit,
+            onInput: (e) => { p.ref_low = e.target.value; },
+          });
+          const pHigh = createInput({
+            fieldName: `parameters.${idx}.ref_high`,
+            rule: "clinical_decimal",
+            placeholder: "Ref high",
+            value: p.ref_high || "",
+            disabled: !canEdit,
+            onInput: (e) => { p.ref_high = e.target.value; },
+          });
           const remBtn = canEdit
             ? el("button", { type: "button", class: "btn btn-sm btn-danger", text: "Remove", onClick: () => { labParams.splice(idx, 1); drawParams(); } })
             : null;
           labParamWrap.appendChild(el("div", { class: "soft-panel stack-gap" }, [
-            el("div", { class: "form-grid" }, [pName, pUnit, pLow, pHigh]),
+            el("div", { class: "form-grid" }, [
+              el("div", { class: "form-field" }, [pName]),
+              el("div", { class: "form-field" }, [pUnit]),
+              el("div", { class: "form-field" }, [pLow]),
+              el("div", { class: "form-field" }, [pHigh]),
+            ]),
             remBtn,
           ]));
         });
@@ -244,8 +279,8 @@ export function renderAdminCataloguesTab(container, ctx) {
       drawParams();
       formNodes.push(labParamWrap);
     } else if (activeCatId === "diagnoses") {
-      fields.name = createFormField({ id: "cat-name", label: "Diagnosis name", value: row?.name || "", required: true, disabled: !canEdit });
-      fields.body_region = createFormField({ id: "cat-region", label: "Body region", value: row?.body_region || "", disabled: !canEdit });
+      fields.name = createFormField({ id: "cat-name", fieldName: "name", label: "Diagnosis name", rule: "short_text", value: row?.name || "", required: true, disabled: !canEdit });
+      fields.body_region = createFormField({ id: "cat-region", fieldName: "body_region", label: "Body region", rule: "short_text", value: row?.body_region || "", disabled: !canEdit });
       formNodes.push(...Object.values(fields));
     } else if (activeCatId === "measures") {
       try {
@@ -253,12 +288,12 @@ export function renderAdminCataloguesTab(container, ctx) {
       } catch (_e) {
         diagnosesList = [];
       }
-      fields.code = createFormField({ id: "cat-code", label: "Measure code", value: row?.code || "", required: true, disabled: !canEdit });
-      fields.name = createFormField({ id: "cat-name", label: "Measure name", value: row?.name || "", required: true, disabled: !canEdit });
-      fields.direction = createFormField({ id: "cat-dir", label: "Direction", type: "select", value: row?.direction || "higher_better", options: enumOptions.outcome_directions, disabled: !canEdit });
-      fields.scale_min = createFormField({ id: "cat-min", label: "Scale min", value: row?.scale_min ?? "", disabled: !canEdit });
-      fields.scale_max = createFormField({ id: "cat-max", label: "Scale max", value: row?.scale_max ?? "", disabled: !canEdit });
-      fields.unit = createFormField({ id: "cat-unit", label: "Unit", value: row?.unit || "", disabled: !canEdit });
+      fields.code = createFormField({ id: "cat-code", fieldName: "code", label: "Measure code", rule: "short_code", value: row?.code || "", required: true, disabled: !canEdit });
+      fields.name = createFormField({ id: "cat-name", fieldName: "name", label: "Measure name", rule: "short_text", value: row?.name || "", required: true, disabled: !canEdit });
+      fields.direction = createFormField({ id: "cat-dir", fieldName: "direction", label: "Direction", type: "select", value: row?.direction || "higher_better", options: enumOptions.outcome_directions, disabled: !canEdit });
+      fields.scale_min = createFormField({ id: "cat-min", fieldName: "scale_min", label: "Scale min", rule: "clinical_decimal", value: row?.scale_min ?? "", disabled: !canEdit });
+      fields.scale_max = createFormField({ id: "cat-max", fieldName: "scale_max", label: "Scale max", rule: "clinical_decimal", value: row?.scale_max ?? "", disabled: !canEdit });
+      fields.unit = createFormField({ id: "cat-unit", fieldName: "unit", label: "Unit", rule: "short_text", value: row?.unit || "", disabled: !canEdit });
       formNodes.push(...Object.values(fields));
       const linked = new Set(row?.diagnosis_ids || []);
       const cbList = el(
@@ -274,17 +309,17 @@ export function renderAdminCataloguesTab(container, ctx) {
       diagCheckboxes = cbList;
       formNodes.push(el("div", { class: "form-field" }, [el("label", { text: "Linked diagnoses" }), cbList]));
     } else if (activeCatId === "vital_ranges") {
-      fields.vital_key = createFormField({ id: "cat-vkey", label: "Vital sign", type: "select", value: row?.vital_key || "bp_sys", options: enumOptions.vital_keys, disabled: !canEdit });
-      fields.low = createFormField({ id: "cat-low", label: "Low threshold", value: row?.low || "", required: true, disabled: !canEdit });
-      fields.high = createFormField({ id: "cat-high", label: "High threshold", value: row?.high || "", required: true, disabled: !canEdit });
-      fields.age_min_years = createFormField({ id: "cat-amin", label: "Min age (years)", type: "number", value: row?.age_min_years ?? 0, required: true, disabled: !canEdit });
-      fields.age_max_years = createFormField({ id: "cat-amax", label: "Max age (years)", type: "number", value: row?.age_max_years ?? 150, required: true, disabled: !canEdit });
+      fields.vital_key = createFormField({ id: "cat-vkey", fieldName: "vital_key", label: "Vital sign", type: "select", value: row?.vital_key || "bp_sys", options: enumOptions.vital_keys, disabled: !canEdit });
+      fields.low = createFormField({ id: "cat-low", fieldName: "low", label: "Low threshold", rule: "clinical_decimal", value: row?.low || "", required: true, disabled: !canEdit });
+      fields.high = createFormField({ id: "cat-high", fieldName: "high", label: "High threshold", rule: "clinical_decimal", value: row?.high || "", required: true, disabled: !canEdit });
+      fields.age_min_years = createFormField({ id: "cat-amin", fieldName: "age_min_years", label: "Min age (years)", type: "number", rule: "vital_age_years", value: row?.age_min_years ?? 0, required: true, disabled: !canEdit });
+      fields.age_max_years = createFormField({ id: "cat-amax", fieldName: "age_max_years", label: "Max age (years)", type: "number", rule: "vital_age_years", value: row?.age_max_years ?? 150, required: true, disabled: !canEdit });
       formNodes.push(...Object.values(fields));
     } else if (activeCatId === "ref_items") {
-      fields.list_key = createFormField({ id: "cat-lkey", label: "Dropdown list", type: "select", value: row?.list_key || refListKey, options: enumOptions.ref_list_keys, disabled: !isNew || !canEdit });
-      fields.value = createFormField({ id: "cat-val", label: "Stored value", value: row?.value || "", required: true, disabled: !isNew || !canEdit });
-      fields.label = createFormField({ id: "cat-label", label: "Display label", value: row?.label || "", required: true, disabled: !canEdit });
-      fields.sort_order = createFormField({ id: "cat-order", label: "Sort order", type: "number", value: row?.sort_order ?? 1, disabled: !canEdit });
+      fields.list_key = createFormField({ id: "cat-lkey", fieldName: "list_key", label: "Dropdown list", type: "select", value: row?.list_key || refListKey, options: enumOptions.ref_list_keys, disabled: !isNew || !canEdit });
+      fields.value = createFormField({ id: "cat-val", fieldName: "value", label: "Stored value", rule: "short_text", value: row?.value || "", required: true, disabled: !isNew || !canEdit });
+      fields.label = createFormField({ id: "cat-label", fieldName: "label", label: "Display label", rule: "short_text", value: row?.label || "", required: true, disabled: !canEdit });
+      fields.sort_order = createFormField({ id: "cat-order", fieldName: "sort_order", label: "Sort order", type: "number", rule: "sort_order", value: row?.sort_order ?? 1, disabled: !canEdit });
       formNodes.push(...Object.values(fields));
     }
 
@@ -294,9 +329,10 @@ export function renderAdminCataloguesTab(container, ctx) {
     if (saveBtn) formNodes.push(saveBtn);
 
     const form = el("form", {
+      noValidate: true,
       onSubmit: async (ev) => {
         ev.preventDefault();
-        errorBox.classList.add("hidden");
+        if (!validateForm(form, errorBox)) return;
         const val = (id) => {
           const input = form.querySelector(`#${id}`);
           if (!input) return null;
@@ -418,8 +454,7 @@ export function renderAdminCataloguesTab(container, ctx) {
           closeDrawer();
           await loadRows();
         } catch (err) {
-          errorBox.textContent = err.message || "Save failed.";
-          errorBox.classList.remove("hidden");
+          applyFormApiErrors(form, err, errorBox);
         } finally {
           if (saveBtn) saveBtn.disabled = false;
         }
@@ -501,12 +536,14 @@ export function renderAdminCataloguesTab(container, ctx) {
     const group = el("div", { class: "toolbar-group" });
     if (cat.searchable) {
       group.appendChild(
-        el("input", {
+        createInput({
           type: "search",
-          class: "form-control",
+          fieldName: "q",
+          rule: "search_query",
           placeholder: `Search ${cat.label.toLowerCase()}`,
           value: searchText,
           onInput: (ev) => {
+            if (!validateControl(ev.target)) return;
             searchText = ev.target.value.trim();
             loadRows();
           },

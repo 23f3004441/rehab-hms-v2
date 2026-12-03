@@ -1,5 +1,6 @@
 import { apiRequest } from "../api.js";
-import { clear, el, renderError, renderLoading } from "../ui.js";
+import { clear, createInput, el, renderError, renderLoading } from "../ui.js";
+import { clearFormErrors, validateForm } from "../validate.js";
 
 function renderKeyValueList(title, obj) {
   const entries = obj && typeof obj === "object" ? Object.entries(obj) : [];
@@ -31,13 +32,14 @@ export function renderAdminAuditTab(container) {
   let staffList = [];
   let data = { items: [], total: 0, page: 1, page_size: 50 };
 
-  const fFrom = el("input", { type: "date", class: "form-control" });
-  const fTo = el("input", { type: "date", class: "form-control" });
+  const errorBox = el("div", { class: "error-box hidden" });
+  const fFrom = createInput({ type: "date", fieldName: "date_from", rule: "due_date" });
+  const fTo = createInput({ type: "date", fieldName: "date_to", rule: "due_date" });
   const fStaff = el("select", { class: "form-control" }, [el("option", { value: "", text: "All staff" })]);
-  const fEntity = el("input", { type: "text", class: "form-control", placeholder: "Entity type (e.g. staff)" });
-  const fPatient = el("input", { type: "number", class: "form-control", placeholder: "Patient ID" });
-  const fAction = el("input", { type: "text", class: "form-control", placeholder: "Action" });
-  const fQuery = el("input", { type: "search", class: "form-control", placeholder: "Free text search" });
+  const fEntity = createInput({ type: "text", fieldName: "entity_type", rule: "search_query", placeholder: "Entity type (e.g. staff)" });
+  const fPatient = createInput({ type: "number", fieldName: "patient_id", rule: "positive_id", placeholder: "Patient ID" });
+  const fAction = createInput({ type: "text", fieldName: "action", rule: "search_query", placeholder: "Action" });
+  const fQuery = createInput({ type: "search", fieldName: "q", rule: "search_query", placeholder: "Free text search" });
 
   const tableArea = el("div");
   const pagerArea = el("div", { class: "toolbar" });
@@ -164,13 +166,16 @@ export function renderAdminAuditTab(container) {
 
   const filterForm = el("form", {
     class: "card stack-gap",
+    noValidate: true,
     onSubmit: (ev) => {
       ev.preventDefault();
+      if (!validateForm(filterForm, errorBox)) return;
       page = 1;
       expandedId = null;
       loadAudit();
     },
   }, [
+    errorBox,
     el("div", { class: "form-grid" }, [
       el("div", { class: "form-field" }, [el("label", { text: "From date" }), fFrom]),
       el("div", { class: "form-field" }, [el("label", { text: "To date" }), fTo]),
@@ -194,6 +199,7 @@ export function renderAdminAuditTab(container) {
           fPatient.value = "";
           fAction.value = "";
           fQuery.value = "";
+          clearFormErrors(filterForm, errorBox);
           page = 1;
           expandedId = null;
           loadAudit();

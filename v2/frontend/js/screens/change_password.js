@@ -1,56 +1,62 @@
 import { apiRequest } from "../api.js";
 import { clear, createFormField, el, showToast } from "../ui.js";
+import { applyFormApiErrors, setFieldError, validateForm } from "../validate.js";
 
 export function renderChangePasswordScreen(container, ctx, { forced = false, onSuccess = null } = {}) {
   clear(container);
   const errorBox = el("div", { class: "error-box hidden", role: "alert" });
   const currentField = createFormField({
     id: "cp-current",
+    fieldName: "current_password",
     label: "Current password",
     type: "password",
+    rule: "password_login",
     required: true,
   });
   const newField = createFormField({
     id: "cp-new",
+    fieldName: "new_password",
     label: "New password",
     type: "password",
+    rule: "password",
     required: true,
-    help: "At least 8 characters and different from your username.",
+    help: "Different from your current password and username.",
   });
   const confirmField = createFormField({
     id: "cp-confirm",
+    fieldName: "confirm_password",
     label: "Confirm new password",
     type: "password",
+    rule: "password",
     required: true,
   });
   const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Update password" });
 
   const form = el("form", {
+    noValidate: true,
     onSubmit: async (ev) => {
       ev.preventDefault();
-      errorBox.classList.add("hidden");
-      const currentPassword = currentField.querySelector("#cp-current").value;
-      const newPassword = newField.querySelector("#cp-new").value;
-      const confirmPassword = confirmField.querySelector("#cp-confirm").value;
+      if (!validateForm(form, errorBox)) return;
 
-      if (!currentPassword || !newPassword) {
-        errorBox.textContent = "All password fields are required.";
-        errorBox.classList.remove("hidden");
-        return;
-      }
-      if (newPassword.length < 8) {
-        errorBox.textContent = "New password must be at least 8 characters.";
-        errorBox.classList.remove("hidden");
-        return;
-      }
+      const currentInput = currentField.querySelector("#cp-current");
+      const newInput = newField.querySelector("#cp-new");
+      const confirmInput = confirmField.querySelector("#cp-confirm");
+      const currentPassword = currentInput.value;
+      const newPassword = newInput.value;
+      const confirmPassword = confirmInput.value;
+
       if (newPassword.trim().toLowerCase() === ctx.me.username.trim().toLowerCase()) {
+        setFieldError(newInput, "New password must not match your username.");
         errorBox.textContent = "New password must not match your username.";
         errorBox.classList.remove("hidden");
+        newInput.focus();
         return;
       }
       if (newPassword !== confirmPassword) {
+        setFieldError(confirmInput, "New password and confirmation do not match.");
         errorBox.textContent = "New password and confirmation do not match.";
         errorBox.classList.remove("hidden");
+        confirmInput.focus();
         return;
       }
 
@@ -63,8 +69,7 @@ export function renderChangePasswordScreen(container, ctx, { forced = false, onS
         showToast("Password updated.");
         if (onSuccess) await onSuccess(updatedMe);
       } catch (err) {
-        errorBox.textContent = err.message || "Failed to update password.";
-        errorBox.classList.remove("hidden");
+        applyFormApiErrors(form, err, errorBox);
       } finally {
         submitBtn.disabled = false;
       }

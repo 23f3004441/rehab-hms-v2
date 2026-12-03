@@ -4,6 +4,7 @@ import {
   closeDrawer,
   confirmDialog,
   createFormField,
+  createInput,
   createMoreMenu,
   createTable,
   el,
@@ -13,6 +14,7 @@ import {
   renderLoading,
   showToast,
 } from "../ui.js";
+import { applyFormApiErrors, validateControl, validateForm } from "../validate.js";
 
 function renderTempPasswordBanner(username, tempPassword) {
   return el("div", { class: "temp-password-box" }, [
@@ -67,28 +69,24 @@ export function renderAdminStaffTab(container, ctx) {
 
   function openAddStaffModal() {
     const errorBox = el("div", { class: "error-box hidden" });
-    const fName = createFormField({ id: "st-name", label: "Full name", required: true });
-    const fUser = createFormField({ id: "st-user", label: "Username", required: true });
-    const fPhone = createFormField({ id: "st-phone", label: "Phone" });
-    const fEmail = createFormField({ id: "st-email", label: "Email", type: "email" });
-    const fDesig = createFormField({ id: "st-desig", label: "Designation" });
-    const fReg = createFormField({ id: "st-reg", label: "Registration no." });
+    const fName = createFormField({ id: "st-name", fieldName: "full_name", label: "Full name", rule: "person_name", required: true });
+    const fUser = createFormField({ id: "st-user", fieldName: "username", label: "Username", rule: "username", required: true });
+    const fPhone = createFormField({ id: "st-phone", fieldName: "phone", label: "Phone", rule: "phone_person" });
+    const fEmail = createFormField({ id: "st-email", fieldName: "email", label: "Email", type: "email", rule: "email" });
+    const fDesig = createFormField({ id: "st-desig", fieldName: "designation", label: "Designation", rule: "short_text" });
+    const fReg = createFormField({ id: "st-reg", fieldName: "registration_no", label: "Registration no.", rule: "registration_no" });
     const roleGroup = buildCheckboxGroup("Roles", roles.filter((r) => r.is_active), [], (r) => r.name);
     const defaultBranchIds = branches.length > 0 ? [branches[0].id] : [];
     const branchGroup = buildCheckboxGroup("Branches", branches.filter((b) => b.is_active), defaultBranchIds, (b) => b.name);
 
     const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Create staff" });
     const form = el("form", {
+      noValidate: true,
       onSubmit: async (ev) => {
         ev.preventDefault();
-        errorBox.classList.add("hidden");
+        if (!validateForm(form, errorBox)) return;
         const fullName = fName.querySelector("#st-name").value.trim();
         const username = fUser.querySelector("#st-user").value.trim();
-        if (!fullName || !username) {
-          errorBox.textContent = "Full name and username are required.";
-          errorBox.classList.remove("hidden");
-          return;
-        }
         submitBtn.disabled = true;
         try {
           const res = await apiRequest("/api/staff", {
@@ -111,8 +109,7 @@ export function renderAdminStaffTab(container, ctx) {
           showToast(`Created staff ${res.staff.code}.`);
           await loadData();
         } catch (err) {
-          errorBox.textContent = err.message || "Failed to create staff.";
-          errorBox.classList.remove("hidden");
+          applyFormApiErrors(form, err, errorBox);
         } finally {
           submitBtn.disabled = false;
         }
@@ -125,11 +122,11 @@ export function renderAdminStaffTab(container, ctx) {
   function openStaffDrawer(staff) {
     const errorBox = el("div", { class: "error-box hidden" });
     const bannerBox = el("div");
-    const fName = createFormField({ id: "ed-name", label: "Full name", value: staff.full_name, required: true, disabled: !canEdit });
-    const fPhone = createFormField({ id: "ed-phone", label: "Phone", value: staff.phone || "", disabled: !canEdit });
-    const fEmail = createFormField({ id: "ed-email", label: "Email", value: staff.email || "", disabled: !canEdit });
-    const fDesig = createFormField({ id: "ed-desig", label: "Designation", value: staff.designation || "", disabled: !canEdit });
-    const fReg = createFormField({ id: "ed-reg", label: "Registration no.", value: staff.registration_no || "", disabled: !canEdit });
+    const fName = createFormField({ id: "ed-name", fieldName: "full_name", label: "Full name", rule: "person_name", value: staff.full_name, required: true, disabled: !canEdit });
+    const fPhone = createFormField({ id: "ed-phone", fieldName: "phone", label: "Phone", rule: "phone_person", value: staff.phone || "", disabled: !canEdit });
+    const fEmail = createFormField({ id: "ed-email", fieldName: "email", label: "Email", type: "email", rule: "email", value: staff.email || "", disabled: !canEdit });
+    const fDesig = createFormField({ id: "ed-desig", fieldName: "designation", label: "Designation", rule: "short_text", value: staff.designation || "", disabled: !canEdit });
+    const fReg = createFormField({ id: "ed-reg", fieldName: "registration_no", label: "Registration no.", rule: "registration_no", value: staff.registration_no || "", disabled: !canEdit });
     const roleGroup = buildCheckboxGroup(
       "Roles",
       roles.filter((r) => r.is_active || staff.roles.some((sr) => sr.id === r.id)),
@@ -145,19 +142,20 @@ export function renderAdminStaffTab(container, ctx) {
 
     const saveBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save changes" });
     const form = el("form", {
+      noValidate: true,
       onSubmit: async (ev) => {
         ev.preventDefault();
-        errorBox.classList.add("hidden");
+        if (!validateForm(form, errorBox)) return;
         saveBtn.disabled = true;
         try {
           await apiRequest(`/api/staff/${staff.id}`, {
             method: "PATCH",
             body: {
               full_name: fName.querySelector("#ed-name").value.trim(),
-              phone: fPhone.querySelector("#ed-phone").value.trim(),
-              email: fEmail.querySelector("#ed-email").value.trim(),
-              designation: fDesig.querySelector("#ed-desig").value.trim(),
-              registration_no: fReg.querySelector("#ed-reg").value.trim(),
+              phone: fPhone.querySelector("#ed-phone").value.trim() || null,
+              email: fEmail.querySelector("#ed-email").value.trim() || null,
+              designation: fDesig.querySelector("#ed-desig").value.trim() || null,
+              registration_no: fReg.querySelector("#ed-reg").value.trim() || null,
               role_ids: roleGroup.getSelected(),
               branch_ids: branchGroup.getSelected(),
             },
@@ -166,8 +164,7 @@ export function renderAdminStaffTab(container, ctx) {
           closeDrawer();
           await loadData();
         } catch (err) {
-          errorBox.textContent = err.message || "Update failed.";
-          errorBox.classList.remove("hidden");
+          applyFormApiErrors(form, err, errorBox);
         } finally {
           saveBtn.disabled = false;
         }
@@ -318,11 +315,13 @@ export function renderAdminStaffTab(container, ctx) {
     }
   }
 
-  const searchInput = el("input", {
+  const searchInput = createInput({
     type: "search",
-    class: "form-control",
+    fieldName: "q",
+    rule: "search_query",
     placeholder: "Search name, code, username, phone",
     onInput: (ev) => {
+      if (!validateControl(ev.target)) return;
       searchText = ev.target.value.trim();
       loadData();
     },

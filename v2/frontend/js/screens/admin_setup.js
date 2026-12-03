@@ -3,12 +3,14 @@ import {
   clear,
   confirmDialog,
   createFormField,
+  createInput,
   createTable,
   el,
   renderError,
   renderLoading,
   showToast,
 } from "../ui.js";
+import { applyFormApiErrors, validateForm } from "../validate.js";
 
 const GROUP_ORDER = ["Appointments", "Follow-ups", "Money rules", "Printing"];
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
@@ -29,6 +31,7 @@ export function renderAdminSetupTab(container, ctx) {
       const pctVal = item.value?.partial_percent ?? 100;
       const fMode = createFormField({
         id: "set-refund-mode",
+        fieldName: "refund_policy.mode",
         label: `${item.label} - mode`,
         type: "select",
         value: modeVal,
@@ -41,8 +44,10 @@ export function renderAdminSetupTab(container, ctx) {
       });
       const fPct = createFormField({
         id: "set-refund-pct",
+        fieldName: "value.partial_percent",
         label: "Partial refund percent (0-100)",
         type: "number",
+        rule: "percent_int",
         value: pctVal,
         disabled: !canEdit,
         help: item.help_text,
@@ -60,14 +65,26 @@ export function renderAdminSetupTab(container, ctx) {
       const grid = el("div", { class: "stack-gap" });
       for (const day of WEEKDAYS) {
         const cur = hrs[day] || { open: "", close: "" };
-        const openIn = el("input", { class: "form-control", placeholder: "HH:MM or blank", value: cur.open || "", disabled: !canEdit });
-        const closeIn = el("input", { class: "form-control", placeholder: "HH:MM or blank", value: cur.close || "", disabled: !canEdit });
+        const openIn = createInput({
+          fieldName: `value.${day}.open`,
+          rule: "short_text",
+          placeholder: "HH:MM or blank",
+          value: cur.open || "",
+          disabled: !canEdit,
+        });
+        const closeIn = createInput({
+          fieldName: `value.${day}.close`,
+          rule: "short_text",
+          placeholder: "HH:MM or blank",
+          value: cur.close || "",
+          disabled: !canEdit,
+        });
         dayInputs[day] = { openIn, closeIn };
         grid.appendChild(
           el("div", { class: "form-grid" }, [
             el("div", { text: day.charAt(0).toUpperCase() + day.slice(1) }),
-            openIn,
-            closeIn,
+            el("div", { class: "form-field" }, [openIn]),
+            el("div", { class: "form-field" }, [closeIn]),
           ])
         );
       }
@@ -91,7 +108,9 @@ export function renderAdminSetupTab(container, ctx) {
     if (item.value_type === "list[int]") {
       const f = createFormField({
         id: `set-${item.key}`,
+        fieldName: "value",
         label: item.label,
+        rule: "short_text",
         value: Array.isArray(item.value) ? item.value.join(", ") : "",
         disabled: !canEdit,
         help: `${item.help_text} (comma-separated integers)`,
@@ -108,8 +127,10 @@ export function renderAdminSetupTab(container, ctx) {
     if (item.value_type === "list[str]") {
       const f = createFormField({
         id: `set-${item.key}`,
+        fieldName: "value",
         label: item.label,
         type: "textarea",
+        rule: "long_text",
         value: Array.isArray(item.value) ? item.value.join("\n") : "",
         disabled: !canEdit,
         help: `${item.help_text} (one line per item)`,
@@ -125,8 +146,10 @@ export function renderAdminSetupTab(container, ctx) {
     if (item.value_type === "int" || item.value_type === "int|null") {
       const f = createFormField({
         id: `set-${item.key}`,
+        fieldName: "value",
         label: item.label,
         type: "number",
+        rule: item.value_type === "int|null" ? "positive_id" : "sort_order",
         value: item.value ?? "",
         disabled: !canEdit,
         help: item.help_text,
@@ -141,7 +164,9 @@ export function renderAdminSetupTab(container, ctx) {
 
     const f = createFormField({
       id: `set-${item.key}`,
+      fieldName: "value",
       label: item.label,
+      rule: "short_text",
       value: item.value ?? "",
       disabled: !canEdit,
       help: item.help_text,
@@ -161,81 +186,94 @@ export function renderAdminSetupTab(container, ctx) {
       const controls = groupItems.map((item) => renderSettingControl(item, getters));
       const saveBtn = canEdit
         ? el("button", {
-            type: "button",
+            type: "submit",
             class: "btn btn-primary",
             text: "Save",
-            onClick: async () => {
-              errorBox.classList.add("hidden");
-              saveBtn.disabled = true;
-              try {
-                for (const item of groupItems) {
-                  const newVal = getters[item.key]();
-                  await apiRequest(`/api/settings/${item.key}`, {
-                    method: "PUT",
-                    body: { value: newVal },
-                  });
-                }
-                showToast(`Saved ${groupName} settings.`);
-                await loadAll();
-              } catch (err) {
-                errorBox.textContent = err.message || "Failed to save settings.";
-                errorBox.classList.remove("hidden");
-              } finally {
-                saveBtn.disabled = false;
-              }
-            },
           })
         : null;
 
-      body.appendChild(
-        el("section", { class: "card stack-gap" }, [
-          el("div", { class: "toolbar" }, [
-            el("h2", { class: "section-heading", text: groupName }),
-            saveBtn,
-          ]),
-          errorBox,
-          ...controls,
-        ])
-      );
+      const groupForm = el("form", {
+        class: "card stack-gap",
+        noValidate: true,
+        onSubmit: async (ev) => {
+          ev.preventDefault();
+          if (!validateForm(groupForm, errorBox)) return;
+          if (saveBtn) saveBtn.disabled = true;
+          try {
+            for (const item of groupItems) {
+              const newVal = getters[item.key]();
+              await apiRequest(`/api/settings/${item.key}`, {
+                method: "PUT",
+                body: { value: newVal },
+              });
+            }
+            showToast(`Saved ${groupName} settings.`);
+            await loadAll();
+          } catch (err) {
+            applyFormApiErrors(groupForm, err, errorBox);
+          } finally {
+            if (saveBtn) saveBtn.disabled = false;
+          }
+        },
+      }, [
+        el("div", { class: "toolbar" }, [
+          el("h2", { class: "section-heading", text: groupName }),
+          saveBtn,
+        ]),
+        errorBox,
+        ...controls,
+      ]);
+
+      body.appendChild(groupForm);
     }
 
     // Holidays section
     const holError = el("div", { class: "error-box hidden" });
-    const holDate = el("input", { type: "date", class: "form-control", disabled: !canEdit });
-    const holName = el("input", { type: "text", class: "form-control", placeholder: "Holiday name", disabled: !canEdit });
+    const holDate = createInput({
+      type: "date",
+      fieldName: "holiday_date",
+      rule: "holiday_date",
+      required: true,
+      disabled: !canEdit,
+    });
+    const holName = createInput({
+      type: "text",
+      fieldName: "name",
+      rule: "short_text",
+      required: true,
+      placeholder: "Holiday name",
+      disabled: !canEdit,
+    });
+    const holForm = canEdit
+      ? el("form", {
+          noValidate: true,
+          onSubmit: async (ev) => {
+            ev.preventDefault();
+            if (!validateForm(holForm, holError)) return;
+            try {
+              await apiRequest("/api/holidays", {
+                method: "POST",
+                body: { holiday_date: holDate.value, name: holName.value.trim() },
+              });
+              showToast("Holiday added.");
+              await loadAll();
+            } catch (err) {
+              applyFormApiErrors(holForm, err, holError);
+            }
+          },
+        }, [
+          el("div", { class: "toolbar-group" }, [
+            el("div", { class: "form-field" }, [holDate]),
+            el("div", { class: "form-field" }, [holName]),
+            el("button", { type: "submit", class: "btn btn-primary", text: "Add holiday" }),
+          ]),
+        ])
+      : null;
+
     const holSection = el("section", { class: "card stack-gap" }, [
       el("h2", { class: "section-heading", text: "Branch holidays" }),
       holError,
-      canEdit
-        ? el("div", { class: "toolbar-group" }, [
-            holDate,
-            holName,
-            el("button", {
-              type: "button",
-              class: "btn btn-primary",
-              text: "Add holiday",
-              onClick: async () => {
-                holError.classList.add("hidden");
-                if (!holDate.value || !holName.value.trim()) {
-                  holError.textContent = "Holiday date and name are required.";
-                  holError.classList.remove("hidden");
-                  return;
-                }
-                try {
-                  await apiRequest("/api/holidays", {
-                    method: "POST",
-                    body: { holiday_date: holDate.value, name: holName.value.trim() },
-                  });
-                  showToast("Holiday added.");
-                  await loadAll();
-                } catch (err) {
-                  holError.textContent = err.message || "Could not add holiday.";
-                  holError.classList.remove("hidden");
-                }
-              },
-            }),
-          ])
-        : null,
+      holForm,
       createTable({
         columns: [
           { label: "Date", key: "holiday_date" },
@@ -272,41 +310,52 @@ export function renderAdminSetupTab(container, ctx) {
 
     // Autocorrect section
     const acError = el("div", { class: "error-box hidden" });
-    const acTyped = el("input", { type: "text", class: "form-control", placeholder: "Typed shortcut (e.g. c/o)", disabled: !canEdit });
-    const acReplacement = el("input", { type: "text", class: "form-control", placeholder: "Replacement phrase", disabled: !canEdit });
+    const acTyped = createInput({
+      type: "text",
+      fieldName: "typed",
+      rule: "autocorrect_typed",
+      required: true,
+      placeholder: "Typed shortcut (e.g. c/o)",
+      disabled: !canEdit,
+    });
+    const acReplacement = createInput({
+      type: "text",
+      fieldName: "replacement",
+      rule: "autocorrect_replacement",
+      required: true,
+      placeholder: "Replacement phrase",
+      disabled: !canEdit,
+    });
+    const acForm = canEdit
+      ? el("form", {
+          noValidate: true,
+          onSubmit: async (ev) => {
+            ev.preventDefault();
+            if (!validateForm(acForm, acError)) return;
+            try {
+              await apiRequest("/api/autocorrect", {
+                method: "POST",
+                body: { typed: acTyped.value.trim(), replacement: acReplacement.value.trim() },
+              });
+              showToast("Autocorrect entry added.");
+              await loadAll();
+            } catch (err) {
+              applyFormApiErrors(acForm, err, acError);
+            }
+          },
+        }, [
+          el("div", { class: "toolbar-group" }, [
+            el("div", { class: "form-field" }, [acTyped]),
+            el("div", { class: "form-field" }, [acReplacement]),
+            el("button", { type: "submit", class: "btn btn-primary", text: "Add shortcut" }),
+          ]),
+        ])
+      : null;
+
     const acSection = el("section", { class: "card stack-gap" }, [
       el("h2", { class: "section-heading", text: "Clinical autocorrect shortcuts" }),
       acError,
-      canEdit
-        ? el("div", { class: "toolbar-group" }, [
-            acTyped,
-            acReplacement,
-            el("button", {
-              type: "button",
-              class: "btn btn-primary",
-              text: "Add shortcut",
-              onClick: async () => {
-                acError.classList.add("hidden");
-                if (!acTyped.value.trim() || !acReplacement.value.trim()) {
-                  acError.textContent = "Shortcut and replacement text are required.";
-                  acError.classList.remove("hidden");
-                  return;
-                }
-                try {
-                  await apiRequest("/api/autocorrect", {
-                    method: "POST",
-                    body: { typed: acTyped.value.trim(), replacement: acReplacement.value.trim() },
-                  });
-                  showToast("Autocorrect entry added.");
-                  await loadAll();
-                } catch (err) {
-                  acError.textContent = err.message || "Could not add shortcut.";
-                  acError.classList.remove("hidden");
-                }
-              },
-            }),
-          ])
-        : null,
+      acForm,
       createTable({
         columns: [
           { label: "Typed", render: (r) => el("span", { class: "mono", text: r.typed }) },

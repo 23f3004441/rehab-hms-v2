@@ -2,11 +2,20 @@ import { apiRequest } from "../api.js";
 import {
   clear,
   createFormField,
+  createInput,
   el,
   renderError,
   renderLoading,
   showToast,
 } from "../ui.js";
+import {
+  applyFormApiErrors,
+  applyRuleAttributes,
+  clearFieldError,
+  getValidationRule,
+  normalizeControlValue,
+  validateForm,
+} from "../validate.js";
 
 function calcAgeOnToday(dobStr) {
   if (!dobStr) return null;
@@ -19,11 +28,6 @@ function calcAgeOnToday(dobStr) {
     age -= 1;
   }
   return age;
-}
-
-function formatAadhaarDigits(raw) {
-  const digits = String(raw || "").replace(/\D+/g, "").slice(0, 12);
-  return digits.replace(/(\d{4})(?=\d)/g, "$1 ");
 }
 
 export function renderPrimaryPostSaveAction(patient, ctx) {
@@ -65,17 +69,28 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
     // Card 1: Who
     const fName = createFormField({
       id: "reg-name",
+      fieldName: "full_name",
       label: "Full name",
+      rule: "person_name",
       value: prefill?.full_name || "",
       required: true,
     });
     const useAgeChk = el("input", { id: "reg-use-age", type: "checkbox" });
     const approxBadge = el("span", { class: "badge badge-notice hidden", text: "approximate" });
-    const fDob = createFormField({ id: "reg-dob", label: "Date of birth", type: "date", required: true });
+    const fDob = createFormField({
+      id: "reg-dob",
+      fieldName: "date_of_birth",
+      label: "Date of birth",
+      type: "date",
+      rule: "dob",
+      required: true,
+    });
     const fAge = createFormField({
       id: "reg-age",
+      fieldName: "age_years",
       label: "Age (years)",
       type: "number",
+      rule: "age_years",
       step: "1",
       placeholder: "Converts to 1 Jan birth date",
     });
@@ -83,6 +98,7 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
 
     const fSex = createFormField({
       id: "reg-sex",
+      fieldName: "sex",
       label: "Sex",
       type: "select",
       required: true,
@@ -90,7 +106,9 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
     });
     const fPhone = createFormField({
       id: "reg-phone",
+      fieldName: "phone",
       label: "Phone (Indian mobile)",
+      rule: "phone_person",
       value: prefill?.phone || "",
       required: true,
       placeholder: "10 digits (with or without +91)",
@@ -107,10 +125,17 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
     ]);
 
     // Card 2: Where
-    const fAddr = createFormField({ id: "reg-addr", label: "Address line", required: true });
-    const fCity = createFormField({ id: "reg-city", label: "City", required: true });
-    const fState = createFormField({ id: "reg-state", label: "State" });
-    const fPincode = createFormField({ id: "reg-pincode", label: "Pincode" });
+    const fAddr = createFormField({
+      id: "reg-addr",
+      fieldName: "address_line",
+      label: "Address line",
+      type: "textarea",
+      rule: "long_text",
+      required: true,
+    });
+    const fCity = createFormField({ id: "reg-city", fieldName: "city", label: "City", rule: "short_text", required: true });
+    const fState = createFormField({ id: "reg-state", fieldName: "state", label: "State", rule: "short_text" });
+    const fPincode = createFormField({ id: "reg-pincode", fieldName: "pincode", label: "Pincode", rule: "pincode" });
 
     const cardWhere = el("section", { class: "card" }, [
       el("h2", { class: "section-heading", text: "Where" }),
@@ -128,13 +153,16 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
     const idFieldsWrap = el("div", { class: "form-grid" });
     const fIdType = createFormField({
       id: "reg-id-type",
+      fieldName: "id_type_value",
       label: "ID type",
       type: "select",
       options: [{ value: "", label: "Select ID type" }, ...(options.id_types || [])],
     });
     const fIdNumber = createFormField({
       id: "reg-id-number",
+      fieldName: "id_number",
       label: "ID number",
+      rule: "short_text",
       placeholder: "12-digit Aadhaar or 5-20 char ID",
     });
     idFieldsWrap.append(fIdType, fIdNumber);
@@ -142,10 +170,11 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
     const guardianBlock = el("div", { class: "soft-panel hidden stack-gap" }, [
       el("h3", { class: "section-heading", text: "Guardian details (required under 18)" }),
     ]);
-    const fGuardName = createFormField({ id: "reg-guard-name", label: "Guardian name" });
-    const fGuardPhone = createFormField({ id: "reg-guard-phone", label: "Guardian phone" });
+    const fGuardName = createFormField({ id: "reg-guard-name", fieldName: "guardians.0.name", label: "Guardian name", rule: "person_name" });
+    const fGuardPhone = createFormField({ id: "reg-guard-phone", fieldName: "guardians.0.phone", label: "Guardian phone", rule: "phone_person" });
     const fGuardRel = createFormField({
       id: "reg-guard-rel",
+      fieldName: "guardians.0.relationship_value",
       label: "Relationship",
       type: "select",
       options: [{ value: "", label: "Select relationship" }, ...(options.guardian_relationships || [])],
@@ -154,20 +183,30 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
 
     const fRefSource = createFormField({
       id: "reg-ref-source",
+      fieldName: "referral_source_value",
       label: "Referral source",
       type: "select",
       value: prefill?.referral_source_value || "",
       options: [{ value: "", label: "Select referral source" }, ...(options.referral_sources || [])],
     });
-    const fReferredBy = createFormField({ id: "reg-referred-by", label: "Referred by" });
+    const fReferredBy = createFormField({ id: "reg-referred-by", fieldName: "referred_by", label: "Referred by", rule: "short_text" });
 
     // Optional allergies list
     const allergyRowsHost = el("div", { class: "stack-gap" });
     const allergyRows = [];
 
     function addAllergyRow() {
-      const subIn = el("input", { type: "text", class: "form-control", placeholder: "Substance" });
-      const reactIn = el("input", { type: "text", class: "form-control", placeholder: "Reaction" });
+      const idx = allergyRows.length;
+      const subIn = createInput({
+        fieldName: `allergies.${idx}.substance`,
+        rule: "short_text",
+        placeholder: "Substance",
+      });
+      const reactIn = createInput({
+        fieldName: `allergies.${idx}.reaction`,
+        rule: "short_text",
+        placeholder: "Reaction",
+      });
       const sevSel = el(
         "select",
         { class: "form-control" },
@@ -179,12 +218,17 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
         class: "btn-link",
         text: "Remove",
         onClick: () => {
-          const idx = allergyRows.indexOf(rowObj);
-          if (idx >= 0) allergyRows.splice(idx, 1);
+          const i = allergyRows.indexOf(rowObj);
+          if (i >= 0) allergyRows.splice(i, 1);
           rowObj.node.remove();
         },
       });
-      rowObj.node = el("div", { class: "form-grid" }, [subIn, reactIn, sevSel, removeBtn]);
+      rowObj.node = el("div", { class: "form-grid" }, [
+        el("div", { class: "form-field" }, [subIn]),
+        el("div", { class: "form-field" }, [reactIn]),
+        sevSel,
+        removeBtn,
+      ]);
       allergyRows.push(rowObj);
       allergyRowsHost.appendChild(rowObj.node);
     }
@@ -214,6 +258,21 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
     const guardPhoneInput = fGuardPhone.querySelector("#reg-guard-phone");
     const guardRelSelect = fGuardRel.querySelector("#reg-guard-rel");
 
+    function syncIdRule() {
+      const idTypeVal = idTypeSelect.value.trim().toLowerCase();
+      if (childNoIdChk.checked || !idTypeVal) {
+        applyRuleAttributes(idNumberInput, "short_text", { required: false });
+        clearFieldError(idNumberInput);
+        return;
+      }
+      const nextRule = idTypeVal === "aadhaar" ? "aadhaar" : "other_id";
+      applyRuleAttributes(idNumberInput, nextRule, { required: true });
+      const ruleObj = getValidationRule(nextRule);
+      if (ruleObj) {
+        idNumberInput.value = normalizeControlValue(idNumberInput.value, ruleObj);
+      }
+    }
+
     function updateDobFromAge() {
       const val = ageInput.value.trim();
       if (!val) {
@@ -222,7 +281,8 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
         return;
       }
       const n = Number(val);
-      if (!Number.isNaN(n) && n >= 0 && n <= 130) {
+      const maxAge = getValidationRule("age_years")?.max ?? 120;
+      if (!Number.isNaN(n) && n >= 0 && n <= maxAge) {
         const birthYear = new Date().getFullYear() - Math.floor(n);
         dobInput.value = `${birthYear}-01-01`;
       }
@@ -253,6 +313,7 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
       } else {
         idFieldsWrap.classList.remove("hidden");
       }
+      syncIdRule();
     }
 
     useAgeChk.addEventListener("change", () => {
@@ -276,17 +337,8 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
     ageInput.addEventListener("input", updateDobFromAge);
     dobInput.addEventListener("change", syncMinorState);
     childNoIdChk.addEventListener("change", syncMinorState);
-
-    idNumberInput.addEventListener("input", () => {
-      if (idTypeSelect.value.trim().toLowerCase() === "aadhaar") {
-        idNumberInput.value = formatAadhaarDigits(idNumberInput.value);
-      }
-    });
-    idTypeSelect.addEventListener("change", () => {
-      if (idTypeSelect.value.trim().toLowerCase() === "aadhaar") {
-        idNumberInput.value = formatAadhaarDigits(idNumberInput.value);
-      }
-    });
+    idTypeSelect.addEventListener("change", syncIdRule);
+    syncIdRule();
 
     function collectPayload(confirmOverride = false) {
       const age = calcAgeOnToday(dobInput.value);
@@ -388,9 +440,10 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
     const saveBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save patient" });
     const formEl = el("form", {
       class: "stack-gap single-col-form",
+      noValidate: true,
       onSubmit: async (ev) => {
         ev.preventDefault();
-        errorBox.classList.add("hidden");
+        if (!validateForm(formEl, errorBox)) return;
         const payload = collectPayload(false);
         await submitPatient(payload);
       },
@@ -426,8 +479,7 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
           renderPossibleDuplicateView(err.details.candidates, payload);
           return;
         }
-        errorBox.textContent = err.message || "Could not register patient.";
-        errorBox.classList.remove("hidden");
+        applyFormApiErrors(formEl, err, errorBox);
       } finally {
         saveBtn.disabled = false;
       }
@@ -518,8 +570,7 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
               return;
             }
             renderFormHolder();
-            errorBox.textContent = err.message || "Could not complete registration.";
-            errorBox.classList.remove("hidden");
+            applyFormApiErrors(formEl, err, errorBox);
           } finally {
             confirmBtn.disabled = false;
           }
@@ -537,8 +588,8 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
             ...candidates.map((c) =>
               el("div", { class: "record-item-row" }, [
                 el("span", {
-                text: `${c.full_name} (${c.code}, ${c.age}y${c.dob_is_approximate ? " (approximate)" : ""} ${c.sex}, ${c.masked_phone})`,
-              }),
+                  text: `${c.full_name} (${c.code}, ${c.age}y${c.dob_is_approximate ? " (approximate)" : ""} ${c.sex}, ${c.masked_phone})`,
+                }),
                 el("button", {
                   type: "button",
                   class: "btn-link",
