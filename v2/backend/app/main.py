@@ -4,17 +4,18 @@ from __future__ import annotations
 import mimetypes
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
 from fastapi.staticfiles import StaticFiles
 
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
 
 from app.core.config import FRONTEND_ROOT
-from app.core.errors import register_exception_handlers
+from app.core.errors import error_response, register_exception_handlers
+from app.core.validation import MAX_REQUEST_BODY_BYTES
 from app.db.alembic_guard import verify_database_at_head
 from app.db.session import create_db_engine, create_session_factory
-from app.routers import admin_catalogues, admin_roles, admin_staff, audit, auth, enquiries, patients, settings
+from app.routers import admin_catalogues, admin_roles, admin_staff, audit, auth, enquiries, patients, settings, validation
 
 
 def create_app(database_url: str | None = None) -> FastAPI:
@@ -34,11 +35,44 @@ def create_app(database_url: str | None = None) -> FastAPI:
     application = FastAPI(title="HosPAI Rehab v2", version="2.0.0", lifespan=lifespan)
     register_exception_handlers(application)
 
+    @application.middleware("http")
+    async def _enforce_max_request_body(request: Request, call_next):
+        content_len = request.headers.get("content-length")
+        if content_len is not None:
+            try:
+                if int(content_len) > MAX_REQUEST_BODY_BYTES:
+                    return error_response(
+                        status.HTTP_413_CONTENT_TOO_LARGE,
+                        "PAYLOAD_TOO_LARGE",
+                        "Request body exceeds 1 MB limit.",
+                    )
+            except ValueError:
+                return error_response(
+                    status.HTTP_400_BAD_REQUEST,
+                    "INVALID_CONTENT_LENGTH",
+                    "Invalid Content-Length header.",
+                )
+        if request.method in {"POST", "PUT", "PATCH"}:
+            total_bytes = 0
+            chunks: list[bytes] = []
+            async for chunk in request.stream():
+                total_bytes += len(chunk)
+                if total_bytes > MAX_REQUEST_BODY_BYTES:
+                    return error_response(
+                        status.HTTP_413_CONTENT_TOO_LARGE,
+                        "PAYLOAD_TOO_LARGE",
+                        "Request body exceeds 1 MB limit.",
+                    )
+                chunks.append(chunk)
+            request._body = b"".join(chunks)
+        return await call_next(request)
+
     @application.get("/api/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
     application.include_router(auth.router)
+    application.include_router(validation.router)
     application.include_router(audit.router)
     application.include_router(settings.router)
     application.include_router(admin_staff.router)

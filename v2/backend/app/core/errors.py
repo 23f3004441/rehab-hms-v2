@@ -43,6 +43,34 @@ def error_response(
     )
 
 
+def _humanize_pydantic_error(err: dict[str, Any]) -> str:
+    err_type = str(err.get("type", ""))
+    raw_msg = str(err.get("msg", "Invalid value"))
+    if raw_msg.startswith("Value error, "):
+        return raw_msg[len("Value error, "):]
+    if err_type == "missing":
+        return "This field is required."
+    if err_type == "extra_forbidden":
+        return "Unexpected field is not allowed."
+    if "int" in err_type:
+        return "Enter a valid whole number."
+    if "date" in err_type:
+        return "Enter a valid calendar date (YYYY-MM-DD)."
+    if "decimal" in err_type or "float" in err_type:
+        return "Enter a valid number."
+    if "enum" in err_type:
+        return "Select one of the allowed options."
+    if err_type == "string_too_short":
+        return "Value is too short."
+    if err_type == "string_too_long":
+        return "Value is too long."
+    if err_type == "greater_than_equal":
+        return "Value is below the allowed minimum."
+    if err_type == "less_than_equal":
+        return "Value is above the allowed maximum."
+    return raw_msg
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Attach canonical error handlers so all errors return {"error": {"code", "message"}}."""
 
@@ -58,10 +86,15 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _handle_validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
-        parts = []
+        fields: dict[str, str] = {}
         for err in exc.errors():
-            loc = ".".join(str(x) for x in err.get("loc", ()) if x != "body")
-            msg = err.get("msg", "Invalid value")
-            parts.append(f"{loc}: {msg}" if loc else msg)
-        message = "; ".join(parts) if parts else "Validation error"
-        return error_response(status.HTTP_422_UNPROCESSABLE_CONTENT, "VALIDATION_ERROR", message)
+            loc_parts = [str(x) for x in err.get("loc", ()) if x not in ("body", "query", "path")]
+            key = ".".join(loc_parts) if loc_parts else "request"
+            if key not in fields:
+                fields[key] = _humanize_pydantic_error(err)
+        return error_response(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "VALIDATION_ERROR",
+            "Please correct the highlighted fields.",
+            extra={"fields": fields},
+        )
