@@ -39,6 +39,17 @@
 21. **Guardian soft deactivation via `is_active` (Migration 0011)**: Added `patient_guardian.is_active` (`BOOLEAN NOT NULL DEFAULT true`), `deactivated_at`, and `deactivated_by_staff_id` plus `patient.dob_is_approximate` (`BOOLEAN NOT NULL DEFAULT false`) in `0011_patient_dob_approx_guardian_active`. Removing a guardian clears `is_primary = False`, sets `is_active = False` with actor and timestamp, promotes the earliest active remaining guardian to primary if needed (auditing both actions), excludes inactive guardians by default (`include_inactive_guardians=true` shows them), and blocks removing the last active guardian for patients under 18 (`409`).
 22. **Patient UI hash sub-routes**: Patient screens route via `#/patients`, `#/patients/register`, and `#/patients/{id}` inside the existing `StaticFiles` SPA shell (`shell.js`) so refreshes work cleanly without wildcard catch-all HTML routes masking API 404 errors.
 
+## Phase V-1 Assumptions
+
+23. **Unicode combining marks in person names**: Indian scripts (Devanagari, Telugu, Tamil, etc.) represent vowel signs and virama using Unicode combining marks (`Mn` and `Mc` categories, e.g. `शर्मा`, `శ్రీనివాస్`). `validate_person_name` accepts Unicode letters (`L*`) plus `Mn`/`Mc` marks alongside spaces, `.`, `-`, and `'`, while enforcing `>= 2` base letters (`L*`) and rejecting all digits, emoji, and other punctuation.
+24. **ASCII `[0-9]` enforcement**: Python `\d` without `re.ASCII` matches Arabic-Indic and full-width digits. All numeric regexes in `v2/backend/app/core/validation.py` use `[0-9]` with `re.ASCII` so non-ASCII digits are always rejected on both server and client.
+25. **Pre-login rules on `login.js`**: `GET /api/validation-rules` requires an authenticated session (`get_current_user_allow_pw_change`) so rule metadata is not leaked pre-auth; `login.js` enforces non-empty and control-character checks via `validate.js` before sign-in, and `shell.js` loads `/api/validation-rules` immediately on workspace boot.
+26. **Audit date range pickers**: In `admin_audit.js`, `date_from` and `date_to` filter inputs use `rule: "due_date"` (real calendar date `2000-01-01 .. 2100-12-31`) rather than restricting audit queries to `holiday_date` (+-5 years) or `dob` (max today).
+
 ## Schema change requests
 
-- None remaining for Phase P-1 / P-1b (the `dob_is_approximate` and `patient_guardian.is_active` requests from P-1 were resolved in migration `0011_patient_dob_approx_guardian_active`).
+- **(Phase V-1 optional DB hardening, no migration added in V-1)**: When scheduling the next schema migration batch, consider adding portable `CHECK` constraints for defense-in-depth at the database layer:
+  1. `patient.phone` and `patient_guardian.phone`: 10 ASCII digits starting `6..9` (`length(phone) = 10` and `substr(phone, 1, 1) IN ('6','7','8','9')` and digits-only via portable ANSI `substr` checks).
+  2. `patient.pincode`: `pincode IS NULL OR (length(pincode) = 6 AND substr(pincode, 1, 1) BETWEEN '1' AND '9' ...)`.
+  3. `staff.phone` and `supplier.phone`: ASCII digits only, length `8..12`.
+  4. `service_item`, `package`, `lab_test`: `tax_basis_points BETWEEN 0 AND 10000` and `price_paise BETWEEN 0 AND 999999999`.

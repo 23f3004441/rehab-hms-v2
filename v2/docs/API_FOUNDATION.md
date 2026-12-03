@@ -1,8 +1,8 @@
-# HosPAI Rehab v2 Foundation & Module API (`94` Endpoints)
+# HosPAI Rehab v2 Foundation & Module API (`95` Endpoints)
 
-All state-changing routes (`POST`, `PUT`, `PATCH`, `DELETE`) require header `X-Requested-With: hospai` and a same-origin `Origin` or `Referer`. All error responses follow `{"error": {"code": "...", "message": "..."}}`.
+All state-changing routes (`POST`, `PUT`, `PATCH`, `DELETE`) require header `X-Requested-With: hospai` and a same-origin `Origin` or `Referer`. Request bodies larger than `1 MB` (`1,048,576` bytes) are rejected with `413 PAYLOAD_TOO_LARGE`. All error responses follow `{"error": {"code": "...", "message": "..."}}`, and `422 VALIDATION_ERROR` responses include a `"fields": {"<field>": "<message>"}` map for inline highlighting.
 
-## 1. Health, Auth, Context & Break-Glass (`7` endpoints)
+## 1. Health, Auth, Context & Break-Glass (`8` endpoints)
 
 | Method | Path | Permission Needed | Audited | Notes |
 |---|---|---|---|---|
@@ -12,6 +12,7 @@ All state-changing routes (`POST`, `PUT`, `PATCH`, `DELETE`) require header `X-R
 | `POST` | `/api/auth/logout-all` | Authenticated (allows `must_change_password`) | Yes | Revokes all active `auth_session` rows of user |
 | `POST` | `/api/auth/change-password` | Authenticated (allows `must_change_password`) | Yes | Min 8 chars, not equal username, clears `must_change_password` |
 | `GET` | `/api/me` | Authenticated (allows `must_change_password`) | No | Returns profile, active roles, effective permissions, and 9-item menu |
+| `GET` | `/api/validation-rules` | Authenticated (allows `must_change_password`) | No | Returns canonical 40-rule client validation catalogue and `max_body_bytes` |
 | `POST` | `/api/patients/{patient_id}/break-glass` | Scope: `patients.break_glass` | Yes | Mandatory reason (>= 10 chars), grants 30-min patient scope via `audit_log` |
 
 ## 2. Audit Log (`1` endpoint)
