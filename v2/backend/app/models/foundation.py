@@ -219,8 +219,16 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(Text, nullable=False)
     entity_type: Mapped[str] = mapped_column(Text, nullable=False)
     entity_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    patient_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    episode_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    patient_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("patient.id", ondelete="RESTRICT", use_alter=True, name="fk_audit_log_patient_id_patient"),
+        nullable=True,
+    )
+    episode_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("episode.id", ondelete="RESTRICT", use_alter=True, name="fk_audit_log_episode_id_episode"),
+        nullable=True,
+    )
     before_json: Mapped[Any | None] = mapped_column(JSON, nullable=True)
     after_json: Mapped[Any | None] = mapped_column(JSON, nullable=True)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -296,8 +304,18 @@ class Document(FullAuditMixin, Base):
     __tablename__ = "document"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    patient_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
-    episode_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    patient_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("patient.id", ondelete="RESTRICT", use_alter=True, name="fk_document_patient_id_patient"),
+        nullable=True,
+        index=True,
+    )
+    episode_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("episode.id", ondelete="RESTRICT", use_alter=True, name="fk_document_episode_id_episode"),
+        nullable=True,
+        index=True,
+    )
     kind: Mapped[str] = mapped_column(Text, nullable=False)
     filename: Mapped[str] = mapped_column(Text, nullable=False)
     mime: Mapped[str] = mapped_column(Text, nullable=False)
