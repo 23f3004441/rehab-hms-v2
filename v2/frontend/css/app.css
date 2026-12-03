@@ -791,3 +791,14 @@ textarea {
   border-radius: var(--radius-md);
   background: var(--bg);
 }
+
+.input-invalid {
+  border-color: var(--danger-text);
+  background: var(--danger-bg);
+}
+
+.field-error {
+  color: var(--danger-text);
+  font-size: 13px;
+  font-weight: 600;
+}

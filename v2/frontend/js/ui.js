@@ -1,3 +1,5 @@
+import { applyRuleAttributes, validateControl } from "./validate.js";
+
 export function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -97,12 +99,102 @@ export function createTable({ columns, rows, onRowClick = null, selectedId = nul
   return el("div", { class: "table-wrap" }, [el("table", { class: "data-table" }, [thead, tbody])]);
 }
 
-export function createFormField({ id, label, type = "text", value = "", required = false, options = [], help = "", disabled = false, step = null, placeholder = "" }) {
+function defaultRuleForType(type) {
+  if (type === "email") return "email";
+  if (type === "search") return "search_query";
+  if (type === "password") return "password";
+  if (type === "textarea") return "long_text";
+  return "short_text";
+}
+
+export function createInput({
+  id = null,
+  name = null,
+  fieldName = null,
+  type = "text",
+  value = "",
+  required = false,
+  disabled = false,
+  step = null,
+  placeholder = "",
+  rule = null,
+  className = "form-control",
+  onInput = null,
+  onChange = null,
+  onBlur = null,
+  onKeydown = null,
+} = {}) {
+  const attrs = {
+    id,
+    name: name || id,
+    class: className,
+    type,
+    value: value ?? "",
+    required,
+    disabled,
+    step,
+    placeholder,
+    onInput,
+    onChange,
+    onBlur,
+    onKeydown,
+  };
+  if (fieldName) attrs["data-field-name"] = fieldName;
+  const input = el("input", attrs);
+  applyRuleAttributes(input, rule || defaultRuleForType(type), { required });
+  return input;
+}
+
+export function createTextarea({
+  id = null,
+  name = null,
+  fieldName = null,
+  value = "",
+  required = false,
+  disabled = false,
+  placeholder = "",
+  rows = "3",
+  rule = "long_text",
+  className = "form-control",
+  onInput = null,
+} = {}) {
+  const attrs = {
+    id,
+    name: name || id,
+    class: className,
+    rows,
+    required,
+    disabled,
+    placeholder,
+    onInput,
+  };
+  if (fieldName) attrs["data-field-name"] = fieldName;
+  const ta = el("textarea", attrs, [value ?? ""]);
+  applyRuleAttributes(ta, rule || "long_text", { required });
+  return ta;
+}
+
+export function createFormField({
+  id,
+  label,
+  type = "text",
+  value = "",
+  required = false,
+  options = [],
+  help = "",
+  disabled = false,
+  step = null,
+  placeholder = "",
+  rule = null,
+  fieldName = null,
+}) {
   let control;
   if (type === "select") {
+    const selAttrs = { id, name: id, class: "form-control", required, disabled };
+    if (fieldName) selAttrs["data-field-name"] = fieldName;
     control = el(
       "select",
-      { id, name: id, class: "form-control", required, disabled },
+      selAttrs,
       options.map((opt) =>
         el("option", {
           value: opt.value,
@@ -112,7 +204,15 @@ export function createFormField({ id, label, type = "text", value = "", required
       )
     );
   } else if (type === "textarea") {
-    control = el("textarea", { id, name: id, class: "form-control", rows: "3", required, disabled, placeholder }, [value ?? ""]);
+    control = createTextarea({
+      id,
+      fieldName,
+      value,
+      required,
+      disabled,
+      placeholder,
+      rule: rule || "long_text",
+    });
   } else if (type === "checkbox") {
     control = el("label", { class: "checkbox-row" }, [
       el("input", { id, name: id, type: "checkbox", checked: Boolean(value), disabled }),
@@ -120,22 +220,23 @@ export function createFormField({ id, label, type = "text", value = "", required
     ]);
     return el("div", { class: "form-field" }, [control, help ? el("span", { class: "form-help", text: help }) : null]);
   } else {
-    control = el("input", {
+    control = createInput({
       id,
-      name: id,
-      class: "form-control",
+      fieldName,
       type,
-      value: value ?? "",
+      value,
       required,
       disabled,
       step,
       placeholder,
+      rule,
     });
   }
   return el("div", { class: "form-field" }, [
     el("label", { for: id, text: required ? `${label} *` : label }),
     control,
     help ? el("span", { class: "form-help", text: help }) : null,
+    el("div", { class: "field-error hidden", role: "alert" }),
   ]);
 }
 
@@ -219,7 +320,14 @@ export function openModal({ title, body, onClose = null }) {
   return { close };
 }
 
-export function confirmDialog({ title, message, confirmLabel = "Confirm", danger = false, requireReason = false }) {
+export function confirmDialog({
+  title,
+  message,
+  confirmLabel = "Confirm",
+  danger = false,
+  requireReason = false,
+  reasonRule = "reason_short",
+}) {
   return new Promise((resolve) => {
     let reasonInput = null;
     const errorEl = el("div", { class: "error-box hidden" });
@@ -228,7 +336,14 @@ export function confirmDialog({ title, message, confirmLabel = "Confirm", danger
       errorEl,
       requireReason
         ? (() => {
-            const field = createFormField({ id: "confirm-reason", label: "Reason", type: "textarea", required: true });
+            const field = createFormField({
+              id: "confirm-reason",
+              fieldName: "reason",
+              label: "Reason",
+              type: "textarea",
+              rule: reasonRule,
+              required: true,
+            });
             reasonInput = field.querySelector("#confirm-reason");
             return field;
           })()
@@ -239,12 +354,11 @@ export function confirmDialog({ title, message, confirmLabel = "Confirm", danger
           class: `btn ${danger ? "btn-danger" : "btn-primary"}`,
           text: confirmLabel,
           onClick: () => {
-            const reason = reasonInput ? reasonInput.value.trim() : null;
-            if (requireReason && (!reason || reason.length < 3)) {
-              errorEl.textContent = "Please enter a reason (at least 3 characters).";
-              errorEl.classList.remove("hidden");
+            if (requireReason && reasonInput && !validateControl(reasonInput)) {
+              reasonInput.focus();
               return;
             }
+            const reason = reasonInput ? reasonInput.value.trim() : null;
             close();
             resolve({ confirmed: true, reason });
           },

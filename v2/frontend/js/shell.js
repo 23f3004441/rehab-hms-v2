@@ -1,5 +1,6 @@
 import { apiRequest } from "./api.js";
 import { clear, closeDrawer, el, showToast } from "./ui.js";
+import { setValidationCatalogue } from "./validate.js";
 import { renderHomeScreen } from "./screens/home.js";
 import { renderPlaceholderScreen } from "./screens/placeholder.js";
 import { renderChangePasswordScreen } from "./screens/change_password.js";
@@ -131,8 +132,13 @@ function applyHashRoute() {
 async function bootWorkspace() {
   const root = document.getElementById("page-root");
   try {
-    const me = await apiRequest("/api/me");
+    const [me, rules] = await Promise.all([
+      apiRequest("/api/me"),
+      apiRequest("/api/validation-rules"),
+    ]);
+    setValidationCatalogue(rules);
     state.me = me;
+    state.validationRules = rules;
     applyHashRoute();
     renderTopbar(me);
     renderActiveScreen();
