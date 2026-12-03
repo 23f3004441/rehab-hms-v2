@@ -1,6 +1,63 @@
 """SQLAlchemy models package exporting all canonical tables for Alembic."""
 from __future__ import annotations
 
+from app.models.billing import (  # noqa: F401
+    CreditApplication,
+    DayClose,
+    Invoice,
+    InvoiceLine,
+    Payment,
+    PaymentAllocation,
+    Refund,
+    SaleReturn,
+)
+from app.models.care_plan import (  # noqa: F401
+    CarePlan,
+    CarePlanVersion,
+    Discharge,
+    DischargeExercise,
+    DuesWaiver,
+    Followup,
+    FollowupReminder,
+    ProgressReview,
+    ProgressReviewGoal,
+    Quotation,
+    QuotationLine,
+    SessionAmendment,
+    SessionExercise,
+    SessionRecord,
+    SessionSupply,
+)
+from app.models.catalogues import (  # noqa: F401
+    Diagnosis,
+    DiagnosisMeasure,
+    Exercise,
+    InventoryItem,
+    LabTest,
+    LabTestParameter,
+    OutcomeMeasure,
+    Package,
+    ServiceItem,
+    Supplier,
+    VitalRange,
+)
+from app.models.clinical import (  # noqa: F401
+    AdmissionAdvice,
+    Appointment,
+    Assessment,
+    AssessmentAmendment,
+    AssessmentFinding,
+    Consent,
+    Episode,
+    EpisodeClinician,
+    EpisodeEvent,
+    EpisodeMeasure,
+    Goal,
+    MeasureReading,
+    MeasureSuggestionDismissal,
+    Referral,
+    Vitals,
+)
 from app.models.foundation import (  # noqa: F401
     AuditLog,
     AuthSession,
@@ -19,4 +76,47 @@ from app.models.foundation import (  # noqa: F401
     StaffBranch,
     StaffRole,
     UserAccount,
+)
+from app.models.inpatient import (  # noqa: F401
+    Admission,
+    Bed,
+    BedAssignment,
+    NursingTask,
+    Room,
+    ShiftHandover,
+    StaffWard,
+    Ward,
+)
+from app.models.patients import (  # noqa: F401
+    Enquiry,
+    EnquiryFollowup,
+    Patient,
+    PatientAllergy,
+    PatientGuardian,
+)
+from app.models.pharmacy_lab import (  # noqa: F401
+    Dispense,
+    ExternalReferral,
+    GoodsReceipt,
+    LabRequest,
+    LabRequestTest,
+    LabResult,
+    POLine,
+    Prescription,
+    PrescriptionItem,
+    PurchaseOrder,
+    StockBatch,
+    StockMovement,
+)
+from app.models.staff_ops import (  # noqa: F401
+    Attendance,
+    LeaveRequest,
+    PayrollRun,
+    Payslip,
+    PayslipLine,
+    PerformanceReview,
+    SalaryStructure,
+    Training,
+    TrainingAttendee,
+    WorkingHours,
 )
