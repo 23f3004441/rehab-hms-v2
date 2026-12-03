@@ -18,6 +18,16 @@ from app.core.errors import AppError
 from app.core.permissions import CurrentUser
 from app.core.scope import visible_patient_filter
 from app.core.settings_registry import get_setting
+from app.core.validation import (
+    FieldValidationError,
+    escape_like,
+    validate_aadhaar,
+    validate_dob,
+    validate_other_id,
+    validate_phone_person,
+    validate_reason,
+    validate_search_query,
+)
 from app.db.codes import CODE_PREFIXES, next_code
 from app.models.clinical import Appointment, Episode
 from app.models.enums import (
@@ -64,19 +74,9 @@ def calculate_age(dob: date, on_date: date) -> int:
 
 
 def age_to_approx_dob(age_years: int, on_date: date) -> date:
-    if age_years < 0 or age_years > 130:
-        raise AppError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "INVALID_AGE",
-            "Age must be between 0 and 130 years",
-        )
-    birth_year = on_date.year - age_years
-    if birth_year < 1900:
-        raise AppError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "INVALID_DATE_OF_BIRTH",
-            "Resulting birth year is out of range",
-        )
+    if age_years < 0 or age_years > 120:
+        raise FieldValidationError({"age_years": "Age must be between 0 and 120 years."})
+    birth_year = max(1900, on_date.year - age_years)
     return date(birth_year, 1, 1)
 
 
@@ -87,40 +87,20 @@ def resolve_dob(
 ) -> date:
     if dob is None:
         if age_years is None:
-            raise AppError(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                "DOB_REQUIRED",
-                "Date of birth or approximate age is required",
-            )
+            raise FieldValidationError({"date_of_birth": "Date of birth or approximate age is required."})
         dob = age_to_approx_dob(age_years, on_date)
-    if dob > on_date or dob.year < 1900:
-        raise AppError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "INVALID_DATE_OF_BIRTH",
-            "Date of birth cannot be in the future or before 1900",
-        )
-    return dob
+    try:
+        return validate_dob(dob, on_date=on_date)
+    except ValueError as exc:
+        raise FieldValidationError({"date_of_birth": str(exc)}) from exc
 
 
 def normalize_phone(raw: str | None) -> str:
-    """Normalize Indian mobile number to 10 digits after stripping +91, spaces, and dashes."""
-    if raw is None:
-        raise AppError(status.HTTP_422_UNPROCESSABLE_CONTENT, "INVALID_PHONE", "Phone number is required")
-    text = raw.strip()
-    if text.startswith("+91"):
-        text = text[3:]
-    cleaned = re.sub(r"[\s\-()]+", "", text)
-    if len(cleaned) == 12 and cleaned.startswith("91"):
-        cleaned = cleaned[2:]
-    elif len(cleaned) == 11 and cleaned.startswith("0"):
-        cleaned = cleaned[1:]
-    if not _RE_10_DIGITS.match(cleaned):
-        raise AppError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "INVALID_PHONE",
-            "Phone number must be a valid 10-digit Indian mobile number",
-        )
-    return cleaned
+    """Normalize Indian mobile number to 10 digits using central phone rules."""
+    try:
+        return validate_phone_person(raw)
+    except ValueError as exc:
+        raise FieldValidationError({"phone": str(exc)}) from exc
 
 
 def mask_phone(phone: str | None) -> str:
@@ -262,22 +242,13 @@ def normalize_identity(
         )
 
     canonical_type = _resolve_ref_value(db, RefListKey.ID_TYPE.value, clean_type, field_label="ID type")
-    if canonical_type.lower() == "aadhaar":
-        norm = re.sub(r"[\s-]+", "", clean_num)
-        if not _RE_12_DIGITS.match(norm):
-            raise AppError(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                "INVALID_AADHAAR",
-                "Aadhaar number must be exactly 12 digits",
-            )
-    else:
-        if any(ch.isspace() for ch in clean_num) or not _RE_NON_ALNUM_STRICT.match(clean_num):
-            raise AppError(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                "INVALID_ID_NUMBER",
-                f"{canonical_type} ID must be 5 to 20 letters/digits with no spaces",
-            )
-        norm = clean_num.upper()
+    try:
+        if canonical_type.lower() == "aadhaar":
+            clean_num, norm = validate_aadhaar(clean_num)
+        else:
+            clean_num, norm = validate_other_id(clean_num)
+    except ValueError as exc:
+        raise FieldValidationError({"id_number": str(exc)}) from exc
 
     return canonical_type, clean_num, norm, None, None
 
@@ -444,18 +415,13 @@ def check_patient_duplicates(
                 db, RefListKey.ID_TYPE.value, payload.id_type_value, field_label="ID type"
             )
             if ref_type.lower() == "aadhaar":
-                norm = re.sub(r"[\s-]+", "", payload.id_number.strip())
-                if _RE_12_DIGITS.match(norm):
-                    existing = _find_exact_existing_patient(
-                        db, id_type_value=ref_type, id_number_norm=norm, dedupe_key=None
-                    )
+                _, norm = validate_aadhaar(payload.id_number)
             else:
-                raw = payload.id_number.strip()
-                if not any(ch.isspace() for ch in raw) and _RE_NON_ALNUM_STRICT.match(raw):
-                    existing = _find_exact_existing_patient(
-                        db, id_type_value=ref_type, id_number_norm=raw.upper(), dedupe_key=None
-                    )
-        except AppError:
+                _, norm = validate_other_id(payload.id_number)
+            existing = _find_exact_existing_patient(
+                db, id_type_value=ref_type, id_number_norm=norm, dedupe_key=None
+            )
+        except (AppError, ValueError):
             pass
 
     if existing is None and payload.full_name and (payload.date_of_birth or payload.age_years is not None) and payload.guardians:
@@ -847,19 +813,20 @@ def list_patients(
     if not_yet_booked:
         filters.append(nyb_expr)
 
-    if q and q.strip():
-        raw_q = q.strip()
-        pattern = f"%{raw_q}%"
+    clean_q = validate_search_query(q)
+    if clean_q:
+        esc = escape_like(clean_q)
+        pattern = f"%{esc}%"
         search_terms = [
-            Patient.full_name.ilike(pattern),
-            Patient.code.ilike(pattern),
+            Patient.full_name.ilike(pattern, escape="\\"),
+            Patient.code.ilike(pattern, escape="\\"),
         ]
-        digits = re.sub(r"\D+", "", raw_q)
+        digits = re.sub(r"\D+", "", clean_q)
         if digits:
-            search_terms.append(Patient.phone.ilike(f"%{digits}%"))
-        alnum = re.sub(r"[\s-]+", "", raw_q).upper()
+            search_terms.append(Patient.phone.ilike(f"%{digits}%", escape="\\"))
+        alnum = re.sub(r"[\s-]+", "", clean_q).upper()
         if alnum:
-            search_terms.append(Patient.id_number_norm.ilike(f"%{alnum}"))
+            search_terms.append(Patient.id_number_norm.ilike(f"%{escape_like(alnum)}", escape="\\"))
         filters.append(or_(*search_terms))
 
     total = int(db.scalar(select(func.count(Patient.id)).where(*filters)) or 0)
@@ -1065,12 +1032,11 @@ def update_patient(
         or id_num_raw != patient.id_number
     )
     clean_reason = payload.reason.strip() if payload.reason else None
-    if id_or_dob_changed and (not clean_reason or len(clean_reason) < 10):
-        raise AppError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "REASON_REQUIRED",
-            "Changing ID type, ID number, or date of birth requires a reason of at least 10 characters",
-        )
+    if id_or_dob_changed:
+        try:
+            clean_reason = validate_reason(payload.reason, min_length=10, max_length=2000, required=True)
+        except ValueError as exc:
+            raise FieldValidationError({"reason": str(exc)}) from exc
 
     existing = _find_exact_existing_patient(
         db,

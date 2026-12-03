@@ -9,6 +9,7 @@ from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.permissions import CurrentUser, require_permission
+from app.core.validation import MAX_POSITIVE_ID, escape_like, validate_search_query
 from app.db.deps import get_db
 from app.models.foundation import AuditLog, Staff
 from app.schemas.audit import AuditEntryOut, AuditPageOut
@@ -20,12 +21,12 @@ router = APIRouter()
 def list_audit_log(
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
-    staff_id: int | None = Query(default=None),
-    entity_type: str | None = Query(default=None),
-    patient_id: int | None = Query(default=None),
-    action: str | None = Query(default=None),
-    q: str | None = Query(default=None),
-    page: int = Query(default=1, ge=1),
+    staff_id: int | None = Query(default=None, ge=1, le=MAX_POSITIVE_ID),
+    entity_type: str | None = Query(default=None, max_length=100),
+    patient_id: int | None = Query(default=None, ge=1, le=MAX_POSITIVE_ID),
+    action: str | None = Query(default=None, max_length=100),
+    q: str | None = Query(default=None, max_length=100),
+    page: int = Query(default=1, ge=1, le=1_000_000),
     page_size: int = Query(default=50, ge=1, le=50),
     ctx: CurrentUser = Depends(require_permission("admin", "view")),
     db: Session = Depends(get_db),
@@ -44,22 +45,25 @@ def list_audit_log(
         filters.append(AuditLog.at <= end_utc)
     if staff_id is not None:
         filters.append(AuditLog.staff_id == staff_id)
-    if entity_type:
-        filters.append(AuditLog.entity_type == entity_type.strip())
+    clean_entity = validate_search_query(entity_type)
+    if clean_entity:
+        filters.append(AuditLog.entity_type == clean_entity)
     if patient_id is not None:
         filters.append(AuditLog.patient_id == patient_id)
-    if action:
-        filters.append(AuditLog.action.ilike(f"%{action.strip()}%"))
-    if q:
-        pattern = f"%{q.strip()}%"
+    clean_action = validate_search_query(action)
+    if clean_action:
+        filters.append(AuditLog.action.ilike(f"%{escape_like(clean_action)}%", escape="\\"))
+    clean_q = validate_search_query(q)
+    if clean_q:
+        pattern = f"%{escape_like(clean_q)}%"
         filters.append(
             or_(
-                AuditLog.action.ilike(pattern),
-                AuditLog.entity_type.ilike(pattern),
-                AuditLog.reason.ilike(pattern),
-                Staff.full_name.ilike(pattern),
-                cast(AuditLog.before_json, String).ilike(pattern),
-                cast(AuditLog.after_json, String).ilike(pattern),
+                AuditLog.action.ilike(pattern, escape="\\"),
+                AuditLog.entity_type.ilike(pattern, escape="\\"),
+                AuditLog.reason.ilike(pattern, escape="\\"),
+                Staff.full_name.ilike(pattern, escape="\\"),
+                cast(AuditLog.before_json, String).ilike(pattern, escape="\\"),
+                cast(AuditLog.after_json, String).ilike(pattern, escape="\\"),
             )
         )
 

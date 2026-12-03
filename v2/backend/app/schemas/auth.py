@@ -3,17 +3,46 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, field_validator
+
+from app.core.validation import (
+    StrictRequestModel,
+    clean_text,
+    validate_password_text,
+    validate_reason,
+)
 
 
-class LoginRequest(BaseModel):
-    username: str = Field(min_length=1, max_length=120)
-    password: str = Field(min_length=1, max_length=256)
+class LoginRequest(StrictRequestModel):
+    username: str
+    password: str
+
+    @field_validator("username")
+    @classmethod
+    def _v_username(cls, v: str) -> str:
+        val = clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=True, field_label="Username")
+        assert val is not None
+        return val
+
+    @field_validator("password")
+    @classmethod
+    def _v_password(cls, v: str) -> str:
+        return validate_password_text(v, min_length=1)
 
 
-class ChangePasswordRequest(BaseModel):
-    current_password: str = Field(min_length=1, max_length=256)
-    new_password: str = Field(min_length=8, max_length=256)
+class ChangePasswordRequest(StrictRequestModel):
+    current_password: str
+    new_password: str
+
+    @field_validator("current_password")
+    @classmethod
+    def _v_cur(cls, v: str) -> str:
+        return validate_password_text(v, min_length=1)
+
+    @field_validator("new_password")
+    @classmethod
+    def _v_new(cls, v: str) -> str:
+        return validate_password_text(v, min_length=8)
 
 
 class RoleSummaryOut(BaseModel):
@@ -39,8 +68,15 @@ class OkResponse(BaseModel):
     ok: bool = True
 
 
-class BreakGlassRequest(BaseModel):
-    reason: str = Field(min_length=10, max_length=1000)
+class BreakGlassRequest(StrictRequestModel):
+    reason: str
+
+    @field_validator("reason")
+    @classmethod
+    def _v_reason(cls, v: str) -> str:
+        val = validate_reason(v, min_length=10, max_length=2000, required=True)
+        assert val is not None
+        return val
 
 
 class BreakGlassResponse(BaseModel):

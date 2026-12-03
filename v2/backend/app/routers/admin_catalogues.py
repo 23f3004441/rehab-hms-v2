@@ -1,7 +1,9 @@
 """Admin catalogue CRUD endpoints across all 10 domain catalogues (branch-scoped where applicable)."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -10,6 +12,7 @@ from app.core.audit import write_audit
 from app.core.errors import AppError
 from app.core.permissions import CurrentUser, require_permission
 from app.core.security import enforce_csrf
+from app.core.validation import MAX_POSITIVE_ID, FieldValidationError, escape_like, validate_search_query
 from app.db.codes import CODE_PREFIXES, next_code
 from app.db.deps import get_db
 from app.models.catalogues import (
@@ -74,11 +77,22 @@ from app.schemas.admin import (
 router = APIRouter(prefix="/api/catalogues", dependencies=[Depends(enforce_csrf)])
 
 
+PositiveId = Annotated[int, Path(ge=1, le=MAX_POSITIVE_ID)]
+
+
+def _filter_name_q(stmt, col, q: str | None):
+    clean = validate_search_query(q)
+    if clean:
+        return stmt.where(col.ilike(f"%{escape_like(clean)}%", escape="\\"))
+    return stmt
+
+
 def _safe_resolve_paise(*, paise, rupees, label: str, required: bool) -> int | None:
     try:
         return resolve_paise(paise=paise, rupees=rupees, field_label=label, required=required)
     except ValueError as exc:
-        raise AppError(status.HTTP_422_UNPROCESSABLE_CONTENT, "INVALID_MONEY", str(exc)) from exc
+        field_key = f"{label}_rupees" if rupees is not None else f"{label}_paise"
+        raise FieldValidationError({field_key: str(exc)}) from exc
 
 
 @router.get("/options")
@@ -125,7 +139,7 @@ def _service_snap(row: ServiceItem) -> dict:
 
 @router.get("/services", response_model=list[ServiceItemOut])
 def list_services(
-    q: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=100),
     include_inactive: bool = Query(default=True),
     ctx: CurrentUser = Depends(require_permission("admin", "view")),
     db: Session = Depends(get_db),
@@ -133,8 +147,7 @@ def list_services(
     stmt = select(ServiceItem).where(ServiceItem.branch_id == ctx.branch_id)
     if not include_inactive:
         stmt = stmt.where(ServiceItem.is_active.is_(True))
-    if q and q.strip():
-        stmt = stmt.where(ServiceItem.name.ilike(f"%{q.strip()}%"))
+    stmt = _filter_name_q(stmt, ServiceItem.name, q)
     return [_service_out(r) for r in db.scalars(stmt.order_by(ServiceItem.id.asc())).all()]
 
 
@@ -185,7 +198,7 @@ def create_service(
 
 @router.put("/services/{item_id}", response_model=ServiceItemOut)
 def update_service(
-    item_id: int,
+    item_id: PositiveId,
     payload: ServiceItemUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -237,7 +250,7 @@ def update_service(
 
 @router.post("/services/{item_id}/deactivate", response_model=ServiceItemOut)
 def deactivate_service(
-    item_id: int,
+    item_id: PositiveId,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
 ) -> ServiceItemOut:
@@ -273,13 +286,12 @@ def _package_out(row: Package) -> PackageOut:
 
 @router.get("/packages", response_model=list[PackageOut])
 def list_packages(
-    q: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=100),
     ctx: CurrentUser = Depends(require_permission("admin", "view")),
     db: Session = Depends(get_db),
 ) -> list[PackageOut]:
     stmt = select(Package).where(Package.branch_id == ctx.branch_id)
-    if q and q.strip():
-        stmt = stmt.where(Package.name.ilike(f"%{q.strip()}%"))
+    stmt = _filter_name_q(stmt, Package.name, q)
     return [_package_out(r) for r in db.scalars(stmt.order_by(Package.id.asc())).all()]
 
 
@@ -313,7 +325,7 @@ def create_package(
 
 @router.put("/packages/{pkg_id}", response_model=PackageOut)
 def update_package(
-    pkg_id: int,
+    pkg_id: PositiveId,
     payload: PackageUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -347,7 +359,7 @@ def update_package(
 
 @router.post("/packages/{pkg_id}/deactivate", response_model=PackageOut)
 def deactivate_package(
-    pkg_id: int,
+    pkg_id: PositiveId,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
 ) -> PackageOut:
@@ -381,13 +393,12 @@ def _exercise_out(row: Exercise) -> ExerciseOut:
 
 @router.get("/exercises", response_model=list[ExerciseOut])
 def list_exercises(
-    q: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=100),
     ctx: CurrentUser = Depends(require_permission("admin", "view")),
     db: Session = Depends(get_db),
 ) -> list[ExerciseOut]:
     stmt = select(Exercise).where(Exercise.branch_id == ctx.branch_id)
-    if q and q.strip():
-        stmt = stmt.where(Exercise.name.ilike(f"%{q.strip()}%"))
+    stmt = _filter_name_q(stmt, Exercise.name, q)
     return [_exercise_out(r) for r in db.scalars(stmt.order_by(Exercise.id.asc())).all()]
 
 
@@ -418,7 +429,7 @@ def create_exercise(
 
 @router.put("/exercises/{exercise_id}", response_model=ExerciseOut)
 def update_exercise(
-    exercise_id: int,
+    exercise_id: PositiveId,
     payload: ExerciseUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -447,7 +458,7 @@ def update_exercise(
 
 @router.post("/exercises/{exercise_id}/deactivate", response_model=ExerciseOut)
 def deactivate_exercise(
-    exercise_id: int,
+    exercise_id: PositiveId,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
 ) -> ExerciseOut:
@@ -486,13 +497,12 @@ def _inv_out(row: InventoryItem) -> InventoryItemOut:
 
 @router.get("/inventory-items", response_model=list[InventoryItemOut])
 def list_inventory_items(
-    q: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=100),
     ctx: CurrentUser = Depends(require_permission("admin", "view")),
     db: Session = Depends(get_db),
 ) -> list[InventoryItemOut]:
     stmt = select(InventoryItem).where(InventoryItem.branch_id == ctx.branch_id)
-    if q and q.strip():
-        stmt = stmt.where(InventoryItem.name.ilike(f"%{q.strip()}%"))
+    stmt = _filter_name_q(stmt, InventoryItem.name, q)
     return [_inv_out(r) for r in db.scalars(stmt.order_by(InventoryItem.id.asc())).all()]
 
 
@@ -528,7 +538,7 @@ def create_inventory_item(
 
 @router.put("/inventory-items/{item_id}", response_model=InventoryItemOut)
 def update_inventory_item(
-    item_id: int,
+    item_id: PositiveId,
     payload: InventoryItemUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -566,7 +576,7 @@ def update_inventory_item(
 
 @router.post("/inventory-items/{item_id}/deactivate", response_model=InventoryItemOut)
 def deactivate_inventory_item(
-    item_id: int,
+    item_id: PositiveId,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
 ) -> InventoryItemOut:
@@ -599,13 +609,12 @@ def _supplier_out(row: Supplier) -> SupplierOut:
 
 @router.get("/suppliers", response_model=list[SupplierOut])
 def list_suppliers(
-    q: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=100),
     ctx: CurrentUser = Depends(require_permission("admin", "view")),
     db: Session = Depends(get_db),
 ) -> list[SupplierOut]:
     stmt = select(Supplier).where(Supplier.branch_id == ctx.branch_id)
-    if q and q.strip():
-        stmt = stmt.where(Supplier.name.ilike(f"%{q.strip()}%"))
+    stmt = _filter_name_q(stmt, Supplier.name, q)
     return [_supplier_out(r) for r in db.scalars(stmt.order_by(Supplier.id.asc())).all()]
 
 
@@ -635,7 +644,7 @@ def create_supplier(
 
 @router.put("/suppliers/{supplier_id}", response_model=SupplierOut)
 def update_supplier(
-    supplier_id: int,
+    supplier_id: PositiveId,
     payload: SupplierUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -664,7 +673,7 @@ def update_supplier(
 
 @router.post("/suppliers/{supplier_id}/deactivate", response_model=SupplierOut)
 def deactivate_supplier(
-    supplier_id: int,
+    supplier_id: PositiveId,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
 ) -> SupplierOut:
@@ -718,13 +727,12 @@ def _lab_test_out(session: Session, row: LabTest) -> LabTestOut:
 
 @router.get("/lab-tests", response_model=list[LabTestOut])
 def list_lab_tests(
-    q: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=100),
     ctx: CurrentUser = Depends(require_permission("admin", "view")),
     db: Session = Depends(get_db),
 ) -> list[LabTestOut]:
     stmt = select(LabTest).where(LabTest.branch_id == ctx.branch_id)
-    if q and q.strip():
-        stmt = stmt.where(LabTest.name.ilike(f"%{q.strip()}%"))
+    stmt = _filter_name_q(stmt, LabTest.name, q)
     return [_lab_test_out(db, r) for r in db.scalars(stmt.order_by(LabTest.id.asc())).all()]
 
 
@@ -751,6 +759,8 @@ def create_lab_test(
     db.flush()
 
     for idx, p in enumerate(payload.parameters):
+        if p.ref_low is not None and p.ref_high is not None and p.ref_low > p.ref_high:
+            raise FieldValidationError({"parameters": "Lab parameter ref_low must be <= ref_high."})
         db.add(
             LabTestParameter(
                 test_id=row.id,
@@ -773,7 +783,7 @@ def create_lab_test(
 
 @router.put("/lab-tests/{test_id}", response_model=LabTestOut)
 def update_lab_test(
-    test_id: int,
+    test_id: PositiveId,
     payload: LabTestUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -805,6 +815,8 @@ def update_lab_test(
         }
         kept_ids: set[int] = set()
         for idx, pin in enumerate(payload.parameters):
+            if pin.ref_low is not None and pin.ref_high is not None and pin.ref_low > pin.ref_high:
+                raise FieldValidationError({"parameters": "Lab parameter ref_low must be <= ref_high."})
             if pin.id and pin.id in existing:
                 param = existing[pin.id]
                 param.name = pin.name.strip()
@@ -851,7 +863,7 @@ def update_lab_test(
 
 @router.post("/lab-tests/{test_id}/deactivate", response_model=LabTestOut)
 def deactivate_lab_test(
-    test_id: int,
+    test_id: PositiveId,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
 ) -> LabTestOut:
@@ -876,13 +888,12 @@ def _diag_out(row: Diagnosis) -> DiagnosisOut:
 
 @router.get("/diagnoses", response_model=list[DiagnosisOut])
 def list_diagnoses(
-    q: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=100),
     _ctx: CurrentUser = Depends(require_permission("admin", "view")),
     db: Session = Depends(get_db),
 ) -> list[DiagnosisOut]:
     stmt = select(Diagnosis)
-    if q and q.strip():
-        stmt = stmt.where(Diagnosis.name.ilike(f"%{q.strip()}%"))
+    stmt = _filter_name_q(stmt, Diagnosis.name, q)
     return [_diag_out(r) for r in db.scalars(stmt.order_by(Diagnosis.id.asc())).all()]
 
 
@@ -909,7 +920,7 @@ def create_diagnosis(
 
 @router.put("/diagnoses/{diag_id}", response_model=DiagnosisOut)
 def update_diagnosis(
-    diag_id: int,
+    diag_id: PositiveId,
     payload: DiagnosisUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -934,7 +945,7 @@ def update_diagnosis(
 
 @router.post("/diagnoses/{diag_id}/deactivate", response_model=DiagnosisOut)
 def deactivate_diagnosis(
-    diag_id: int,
+    diag_id: PositiveId,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
 ) -> DiagnosisOut:
@@ -992,13 +1003,12 @@ def _sync_diagnosis_links(session: Session, measure_id: int, diagnosis_ids: list
 
 @router.get("/outcome-measures", response_model=list[OutcomeMeasureOut])
 def list_outcome_measures(
-    q: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=100),
     _ctx: CurrentUser = Depends(require_permission("admin", "view")),
     db: Session = Depends(get_db),
 ) -> list[OutcomeMeasureOut]:
     stmt = select(OutcomeMeasure)
-    if q and q.strip():
-        stmt = stmt.where(OutcomeMeasure.name.ilike(f"%{q.strip()}%"))
+    stmt = _filter_name_q(stmt, OutcomeMeasure.name, q)
     return [_measure_out(db, r) for r in db.scalars(stmt.order_by(OutcomeMeasure.id.asc())).all()]
 
 
@@ -1008,8 +1018,8 @@ def create_outcome_measure(
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
 ) -> OutcomeMeasureOut:
-    if payload.scale_min is not None and payload.scale_max is not None and payload.scale_max < payload.scale_min:
-        raise AppError(status.HTTP_422_UNPROCESSABLE_CONTENT, "INVALID_SCALE", "scale_max must be >= scale_min")
+    if payload.scale_min is not None and payload.scale_max is not None and payload.scale_max <= payload.scale_min:
+        raise FieldValidationError({"scale_max": "Scale max must be greater than scale min."})
     row = OutcomeMeasure(
         code=payload.code.strip().upper(),
         name=payload.name.strip(),
@@ -1038,7 +1048,7 @@ def create_outcome_measure(
 
 @router.put("/outcome-measures/{measure_id}", response_model=OutcomeMeasureOut)
 def update_outcome_measure(
-    measure_id: int,
+    measure_id: PositiveId,
     payload: OutcomeMeasureUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -1055,8 +1065,8 @@ def update_outcome_measure(
         row.scale_min = payload.scale_min
     if payload.scale_max is not None:
         row.scale_max = payload.scale_max
-    if row.scale_min is not None and row.scale_max is not None and row.scale_max < row.scale_min:
-        raise AppError(status.HTTP_422_UNPROCESSABLE_CONTENT, "INVALID_SCALE", "scale_max must be >= scale_min")
+    if row.scale_min is not None and row.scale_max is not None and row.scale_max <= row.scale_min:
+        raise FieldValidationError({"scale_max": "Scale max must be greater than scale min."})
     if payload.direction is not None:
         row.direction = payload.direction.value
     if payload.unit is not None:
@@ -1083,7 +1093,7 @@ def update_outcome_measure(
 
 @router.post("/outcome-measures/{measure_id}/deactivate", response_model=OutcomeMeasureOut)
 def deactivate_outcome_measure(
-    measure_id: int,
+    measure_id: PositiveId,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
 ) -> OutcomeMeasureOut:
@@ -1129,9 +1139,9 @@ def create_vital_range(
     db: Session = Depends(get_db),
 ) -> VitalRangeOut:
     if payload.high < payload.low:
-        raise AppError(status.HTTP_422_UNPROCESSABLE_CONTENT, "INVALID_RANGE", "high must be >= low")
+        raise FieldValidationError({"high": "High threshold must be greater than or equal to low threshold."})
     if payload.age_max_years < payload.age_min_years:
-        raise AppError(status.HTTP_422_UNPROCESSABLE_CONTENT, "INVALID_AGE_RANGE", "age_max_years must be >= age_min_years")
+        raise FieldValidationError({"age_max_years": "Max age must be greater than or equal to min age."})
     row = VitalRange(
         vital_key=payload.vital_key.value,
         low=payload.low,
@@ -1151,7 +1161,7 @@ def create_vital_range(
 
 @router.put("/vital-ranges/{range_id}", response_model=VitalRangeOut)
 def update_vital_range(
-    range_id: int,
+    range_id: PositiveId,
     payload: VitalRangeUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -1171,9 +1181,9 @@ def update_vital_range(
     if payload.age_max_years is not None:
         row.age_max_years = payload.age_max_years
     if row.high < row.low:
-        raise AppError(status.HTTP_422_UNPROCESSABLE_CONTENT, "INVALID_RANGE", "high must be >= low")
+        raise FieldValidationError({"high": "High threshold must be greater than or equal to low threshold."})
     if row.age_max_years < row.age_min_years:
-        raise AppError(status.HTTP_422_UNPROCESSABLE_CONTENT, "INVALID_AGE_RANGE", "age_max_years must be >= age_min_years")
+        raise FieldValidationError({"age_max_years": "Max age must be greater than or equal to min age."})
     row.updated_by_staff_id = ctx.staff_id
     db.flush()
     out = _vital_out(row)
@@ -1243,7 +1253,7 @@ def create_ref_item(
 
 @router.put("/ref-items/{item_id}", response_model=RefItemOut)
 def update_ref_item(
-    item_id: int,
+    item_id: PositiveId,
     payload: RefItemUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -1268,7 +1278,7 @@ def update_ref_item(
 
 @router.post("/ref-items/{item_id}/deactivate", response_model=RefItemOut)
 def deactivate_ref_item(
-    item_id: int,
+    item_id: PositiveId,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
 ) -> RefItemOut:

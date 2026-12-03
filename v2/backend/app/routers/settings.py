@@ -1,12 +1,15 @@
 """Branch settings, holidays, and autocorrect configuration APIs."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.audit import write_audit
+from app.core.validation import MAX_POSITIVE_ID
 from app.core.errors import AppError
 from app.core.permissions import CurrentUser, require_permission
 from app.core.security import enforce_csrf
@@ -162,7 +165,7 @@ def create_holiday(
 
 @router.delete("/api/holidays/{holiday_id}", response_model=OkResponse)
 def delete_holiday(
-    holiday_id: int,
+    holiday_id: Annotated[int, Path(ge=1, le=MAX_POSITIVE_ID)],
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
 ) -> OkResponse:
@@ -240,7 +243,7 @@ def create_autocorrect(
 
 @router.put("/api/autocorrect/{entry_id}", response_model=AutocorrectOut)
 def update_autocorrect(
-    entry_id: int,
+    entry_id: Annotated[int, Path(ge=1, le=MAX_POSITIVE_ID)],
     payload: AutocorrectUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -282,7 +285,7 @@ def update_autocorrect(
 
 @router.delete("/api/autocorrect/{entry_id}", response_model=OkResponse)
 def delete_autocorrect(
-    entry_id: int,
+    entry_id: Annotated[int, Path(ge=1, le=MAX_POSITIVE_ID)],
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
 ) -> OkResponse:

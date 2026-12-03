@@ -1,7 +1,9 @@
 """Admin staff management endpoints with last-admin protection and session revocation."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -11,6 +13,9 @@ from app.core.config import utc_now
 from app.core.errors import AppError
 from app.core.permissions import CurrentUser, require_permission
 from app.core.security import enforce_csrf, generate_temporary_password, hash_password
+from app.core.validation import MAX_POSITIVE_ID, escape_like, validate_search_query
+
+PositiveId = Annotated[int, Path(ge=1, le=MAX_POSITIVE_ID)]
 from app.db.codes import CODE_PREFIXES, next_code
 from app.db.deps import get_db
 from app.models.enums import StaffStatus
@@ -218,23 +223,24 @@ def list_branches(
 
 @router.get("/api/staff", response_model=list[StaffOut])
 def list_staff(
-    q: str | None = Query(default=None),
-    status_filter: str | None = Query(default=None, alias="status"),
+    q: str | None = Query(default=None, max_length=100),
+    status_filter: StaffStatus | None = Query(default=None, alias="status"),
     _ctx: CurrentUser = Depends(require_permission("admin", "view")),
     db: Session = Depends(get_db),
 ) -> list[StaffOut]:
     stmt = select(Staff).outerjoin(UserAccount, UserAccount.staff_id == Staff.id)
-    if status_filter in {StaffStatus.ACTIVE.value, StaffStatus.INACTIVE.value}:
-        stmt = stmt.where(Staff.status == status_filter)
-    if q and q.strip():
-        pattern = f"%{q.strip()}%"
+    if status_filter is not None:
+        stmt = stmt.where(Staff.status == status_filter.value)
+    clean_q = validate_search_query(q)
+    if clean_q:
+        pattern = f"%{escape_like(clean_q)}%"
         stmt = stmt.where(
             or_(
-                Staff.full_name.ilike(pattern),
-                Staff.code.ilike(pattern),
-                Staff.phone.ilike(pattern),
-                Staff.email.ilike(pattern),
-                UserAccount.username.ilike(pattern),
+                Staff.full_name.ilike(pattern, escape="\\"),
+                Staff.code.ilike(pattern, escape="\\"),
+                Staff.phone.ilike(pattern, escape="\\"),
+                Staff.email.ilike(pattern, escape="\\"),
+                UserAccount.username.ilike(pattern, escape="\\"),
             )
         )
     rows = db.scalars(stmt.order_by(Staff.id.asc())).all()
@@ -310,7 +316,7 @@ def create_staff(
 
 @router.patch("/api/staff/{staff_id}", response_model=StaffOut)
 def update_staff(
-    staff_id: int,
+    staff_id: PositiveId,
     payload: StaffUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -355,7 +361,7 @@ def update_staff(
 
 @router.put("/api/staff/{staff_id}/roles", response_model=StaffOut)
 def update_staff_roles(
-    staff_id: int,
+    staff_id: PositiveId,
     payload: StaffRolesUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -384,7 +390,7 @@ def update_staff_roles(
 
 @router.put("/api/staff/{staff_id}/branches", response_model=StaffOut)
 def update_staff_branches(
-    staff_id: int,
+    staff_id: PositiveId,
     payload: StaffBranchesUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -413,7 +419,7 @@ def update_staff_branches(
 
 @router.post("/api/staff/{staff_id}/deactivate", response_model=StaffOut)
 def deactivate_staff(
-    staff_id: int,
+    staff_id: PositiveId,
     payload: StaffStatusChangeRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -466,7 +472,7 @@ def deactivate_staff(
 
 @router.post("/api/staff/{staff_id}/reactivate", response_model=StaffOut)
 def reactivate_staff(
-    staff_id: int,
+    staff_id: PositiveId,
     payload: StaffStatusChangeRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -509,7 +515,7 @@ def reactivate_staff(
 
 @router.post("/api/staff/{staff_id}/reset-password", response_model=ResetPasswordResponse)
 def reset_staff_password(
-    staff_id: int,
+    staff_id: PositiveId,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
 ) -> ResetPasswordResponse:

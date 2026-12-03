@@ -12,6 +12,12 @@ from app.core.audit import write_audit
 from app.core.config import utc_now
 from app.core.errors import AppError
 from app.core.permissions import CurrentUser
+from app.core.validation import (
+    FieldValidationError,
+    escape_like,
+    validate_reason,
+    validate_search_query,
+)
 from app.db.codes import CODE_PREFIXES, next_code
 from app.models.enums import EnquiryStatus, RefListKey
 from app.models.foundation import Staff
@@ -104,13 +110,17 @@ def list_enquiries(
     filters: list[Any] = [Enquiry.branch_id == ctx.branch_id]
     if status_filter is not None:
         filters.append(Enquiry.status == status_filter.value)
-    if q and q.strip():
-        raw_q = q.strip()
-        pattern = f"%{raw_q}%"
-        terms = [Enquiry.name.ilike(pattern), Enquiry.code.ilike(pattern)]
-        digits = re.sub(r"\D+", "", raw_q)
+    clean_q = validate_search_query(q)
+    if clean_q:
+        esc = escape_like(clean_q)
+        pattern = f"%{esc}%"
+        terms = [
+            Enquiry.name.ilike(pattern, escape="\\"),
+            Enquiry.code.ilike(pattern, escape="\\"),
+        ]
+        digits = re.sub(r"\D+", "", clean_q)
         if digits:
-            terms.append(Enquiry.phone.ilike(f"%{digits}%"))
+            terms.append(Enquiry.phone.ilike(f"%{digits}%", escape="\\"))
         filters.append(or_(*terms))
 
     total = int(db.scalar(select(func.count(Enquiry.id)).where(*filters)) or 0)
@@ -309,13 +319,11 @@ def mark_enquiry_lost(
     enquiry_id: int,
     reason: str,
 ) -> EnquiryDetailOut:
-    clean_reason = reason.strip()
-    if len(clean_reason) < 3:
-        raise AppError(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "REASON_REQUIRED",
-            "Reason is required to mark an enquiry lost (at least 3 characters)",
-        )
+    try:
+        clean_reason = validate_reason(reason, min_length=3, max_length=2000, required=True)
+    except ValueError as exc:
+        raise FieldValidationError({"reason": str(exc)}) from exc
+    assert clean_reason is not None
     enq = _get_branch_enquiry(db, ctx, enquiry_id)
     if enq.status == EnquiryStatus.CONVERTED.value:
         raise AppError(

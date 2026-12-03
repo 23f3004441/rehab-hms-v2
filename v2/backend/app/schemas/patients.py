@@ -3,8 +3,18 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
+from app.core.validation import (
+    StrictRequestModel,
+    clean_text,
+    validate_dob,
+    validate_person_name,
+    validate_phone_person,
+    validate_pincode,
+    validate_reason,
+    validate_whole_int,
+)
 from app.models.enums import AllergySeverity, PatientStatus, Sex
 
 
@@ -23,29 +33,65 @@ class PatientOptionsOut(BaseModel):
     patient_statuses: list[OptionItemOut]
 
 
-class GuardianInput(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
-    phone: str = Field(min_length=1, max_length=40)
-    relationship_value: str = Field(min_length=1, max_length=100)
+class GuardianInput(StrictRequestModel):
+    name: str
+    phone: str
+    relationship_value: str
     is_primary: bool = True
 
+    @field_validator("name")
+    @classmethod
+    def _v_name(cls, v: str) -> str:
+        return validate_person_name(v)
 
-class GuardianCreateRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
-    phone: str = Field(min_length=1, max_length=40)
-    relationship_value: str = Field(min_length=1, max_length=100)
+    @field_validator("phone")
+    @classmethod
+    def _v_phone(cls, v: str) -> str:
+        return validate_phone_person(v)
+
+    @field_validator("relationship_value")
+    @classmethod
+    def _v_rel(cls, v: str) -> str:
+        val = clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=True, field_label="Relationship")
+        assert val is not None
+        return val
+
+
+class GuardianCreateRequest(GuardianInput):
     is_primary: bool = False
 
 
-class GuardianUpdateRequest(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=200)
-    phone: str | None = Field(default=None, min_length=1, max_length=40)
-    relationship_value: str | None = Field(default=None, min_length=1, max_length=100)
+class GuardianUpdateRequest(StrictRequestModel):
+    name: str | None = None
+    phone: str | None = None
+    relationship_value: str | None = None
     is_primary: bool | None = None
 
+    @field_validator("name")
+    @classmethod
+    def _v_name(cls, v: str | None) -> str | None:
+        return validate_person_name(v) if v is not None else None
 
-class GuardianDeactivateRequest(BaseModel):
-    reason: str | None = Field(default=None, max_length=500)
+    @field_validator("phone")
+    @classmethod
+    def _v_phone(cls, v: str | None) -> str | None:
+        return validate_phone_person(v) if v is not None else None
+
+    @field_validator("relationship_value")
+    @classmethod
+    def _v_rel(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=True, field_label="Relationship")
+
+
+class GuardianDeactivateRequest(StrictRequestModel):
+    reason: str | None = None
+
+    @field_validator("reason")
+    @classmethod
+    def _v_reason(cls, v: str | None) -> str | None:
+        return validate_reason(v, min_length=3, max_length=2000, required=False)
 
 
 class GuardianOut(BaseModel):
@@ -60,17 +106,41 @@ class GuardianOut(BaseModel):
     deactivated_by_staff_id: int | None = None
 
 
-class AllergyInput(BaseModel):
-    substance: str = Field(min_length=1, max_length=200)
-    reaction: str | None = Field(default=None, max_length=500)
+class AllergyInput(StrictRequestModel):
+    substance: str
+    reaction: str | None = None
     severity: AllergySeverity
 
+    @field_validator("substance")
+    @classmethod
+    def _v_sub(cls, v: str) -> str:
+        val = clean_text(v, min_length=1, max_length=200, allow_newlines=False, required=True, field_label="Substance")
+        assert val is not None
+        return val
 
-class AllergyUpdateRequest(BaseModel):
-    substance: str | None = Field(default=None, min_length=1, max_length=200)
-    reaction: str | None = Field(default=None, max_length=500)
+    @field_validator("reaction")
+    @classmethod
+    def _v_react(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=2000, allow_newlines=True, required=False, field_label="Reaction")
+
+
+class AllergyUpdateRequest(StrictRequestModel):
+    substance: str | None = None
+    reaction: str | None = None
     severity: AllergySeverity | None = None
     is_active: bool | None = None
+
+    @field_validator("substance")
+    @classmethod
+    def _v_sub(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return clean_text(v, min_length=1, max_length=200, allow_newlines=False, required=True, field_label="Substance")
+
+    @field_validator("reaction")
+    @classmethod
+    def _v_react(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=2000, allow_newlines=True, required=False, field_label="Reaction")
 
 
 class AllergyOut(BaseModel):
@@ -83,36 +153,131 @@ class AllergyOut(BaseModel):
     is_active: bool
 
 
-class PatientCreateRequest(BaseModel):
-    full_name: str = Field(min_length=1, max_length=200)
+class PatientCreateRequest(StrictRequestModel):
+    full_name: str
     date_of_birth: date | None = None
     dob_is_approximate: bool = False
-    age_years: int | None = Field(default=None, ge=0, le=130)
+    age_years: int | None = None
     sex: Sex
-    phone: str = Field(min_length=1, max_length=40)
-    address_line: str = Field(min_length=1, max_length=500)
-    city: str = Field(min_length=1, max_length=120)
-    state: str | None = Field(default=None, max_length=120)
-    pincode: str | None = Field(default=None, max_length=20)
-    id_type_value: str | None = Field(default=None, max_length=100)
-    id_number: str | None = Field(default=None, max_length=100)
-    no_id_basis: str | None = Field(default=None, max_length=100)
-    referral_source_value: str | None = Field(default=None, max_length=100)
-    referred_by: str | None = Field(default=None, max_length=200)
-    guardians: list[GuardianInput] = Field(default_factory=list)
-    allergies: list[AllergyInput] = Field(default_factory=list)
+    phone: str
+    address_line: str
+    city: str
+    state: str | None = None
+    pincode: str | None = None
+    id_type_value: str | None = None
+    id_number: str | None = None
+    no_id_basis: str | None = None
+    referral_source_value: str | None = None
+    referred_by: str | None = None
+    guardians: list[GuardianInput] = Field(default_factory=list, max_length=10)
+    allergies: list[AllergyInput] = Field(default_factory=list, max_length=30)
     confirm_not_duplicate: bool = False
     enquiry_id: int | None = None
 
+    @field_validator("full_name")
+    @classmethod
+    def _v_name(cls, v: str) -> str:
+        return validate_person_name(v)
 
-class PatientDuplicateCheckRequest(BaseModel):
+    @field_validator("date_of_birth")
+    @classmethod
+    def _v_dob(cls, v: date | None) -> date | None:
+        return validate_dob(v) if v is not None else None
+
+    @field_validator("age_years", mode="before")
+    @classmethod
+    def _v_age(cls, v: int | None) -> int | None:
+        if v is None:
+            return None
+        return validate_whole_int(v, minimum=0, maximum=120, field_label="Age")
+
+    @field_validator("phone")
+    @classmethod
+    def _v_phone(cls, v: str) -> str:
+        return validate_phone_person(v)
+
+    @field_validator("address_line")
+    @classmethod
+    def _v_addr(cls, v: str) -> str:
+        val = clean_text(v, min_length=1, max_length=2000, allow_newlines=True, required=True, field_label="Address line")
+        assert val is not None
+        return val
+
+    @field_validator("city")
+    @classmethod
+    def _v_city(cls, v: str) -> str:
+        val = clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=True, field_label="City")
+        assert val is not None
+        return val
+
+    @field_validator("state")
+    @classmethod
+    def _v_state(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=False, field_label="State")
+
+    @field_validator("pincode")
+    @classmethod
+    def _v_pin(cls, v: str | None) -> str | None:
+        return validate_pincode(v, required=False)
+
+    @field_validator("id_type_value")
+    @classmethod
+    def _v_id_type(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=False, field_label="ID type")
+
+    @field_validator("id_number")
+    @classmethod
+    def _v_id_num(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=40, allow_newlines=False, required=False, field_label="ID number")
+
+    @field_validator("no_id_basis")
+    @classmethod
+    def _v_basis(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=False, field_label="No ID basis")
+
+    @field_validator("referral_source_value")
+    @classmethod
+    def _v_ref_src(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=False, field_label="Referral source")
+
+    @field_validator("referred_by")
+    @classmethod
+    def _v_ref_by(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=200, allow_newlines=False, required=False, field_label="Referred by")
+
+    @field_validator("enquiry_id", mode="before")
+    @classmethod
+    def _v_enq_id(cls, v: int | None) -> int | None:
+        if v is None:
+            return None
+        return validate_whole_int(v, minimum=1, field_label="Enquiry ID")
+
+
+class PatientDuplicateCheckGuardian(StrictRequestModel):
+    name: str | None = None
+    phone: str | None = None
+    relationship_value: str | None = None
+    is_primary: bool = True
+
+    @field_validator("name", "phone", "relationship_value")
+    @classmethod
+    def _v_opt(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=False, field_label="Guardian field")
+
+
+class PatientDuplicateCheckRequest(StrictRequestModel):
     full_name: str | None = None
     date_of_birth: date | None = None
     age_years: int | None = None
     phone: str | None = None
     id_type_value: str | None = None
     id_number: str | None = None
-    guardians: list[GuardianInput] = Field(default_factory=list)
+    guardians: list[PatientDuplicateCheckGuardian] = Field(default_factory=list, max_length=10)
+
+    @field_validator("full_name", "phone", "id_type_value", "id_number")
+    @classmethod
+    def _v_clean(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=False, field_label="Field")
 
 
 class PatientDuplicateCandidateOut(BaseModel):
@@ -131,25 +296,86 @@ class PatientDuplicateCheckResponse(BaseModel):
     possible_duplicates: list[PatientDuplicateCandidateOut] = Field(default_factory=list)
 
 
-class PatientUpdateRequest(BaseModel):
-    full_name: str | None = Field(default=None, min_length=1, max_length=200)
+class PatientUpdateRequest(StrictRequestModel):
+    full_name: str | None = None
     date_of_birth: date | None = None
     dob_is_approximate: bool | None = None
     sex: Sex | None = None
-    phone: str | None = Field(default=None, min_length=1, max_length=40)
-    address_line: str | None = Field(default=None, min_length=1, max_length=500)
-    city: str | None = Field(default=None, min_length=1, max_length=120)
-    state: str | None = Field(default=None, max_length=120)
-    pincode: str | None = Field(default=None, max_length=20)
-    id_type_value: str | None = Field(default=None, max_length=100)
-    id_number: str | None = Field(default=None, max_length=100)
-    referral_source_value: str | None = Field(default=None, max_length=100)
-    referred_by: str | None = Field(default=None, max_length=200)
-    reason: str | None = Field(default=None, max_length=500)
+    phone: str | None = None
+    address_line: str | None = None
+    city: str | None = None
+    state: str | None = None
+    pincode: str | None = None
+    id_type_value: str | None = None
+    id_number: str | None = None
+    referral_source_value: str | None = None
+    referred_by: str | None = None
+    reason: str | None = None
+
+    @field_validator("full_name")
+    @classmethod
+    def _v_name(cls, v: str | None) -> str | None:
+        return validate_person_name(v) if v is not None else None
+
+    @field_validator("date_of_birth")
+    @classmethod
+    def _v_dob(cls, v: date | None) -> date | None:
+        return validate_dob(v) if v is not None else None
+
+    @field_validator("phone")
+    @classmethod
+    def _v_phone(cls, v: str | None) -> str | None:
+        return validate_phone_person(v) if v is not None else None
+
+    @field_validator("address_line")
+    @classmethod
+    def _v_addr(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return clean_text(v, min_length=1, max_length=2000, allow_newlines=True, required=True, field_label="Address line")
+
+    @field_validator("city")
+    @classmethod
+    def _v_city(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=True, field_label="City")
+
+    @field_validator("state")
+    @classmethod
+    def _v_state(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=False, field_label="State")
+
+    @field_validator("pincode")
+    @classmethod
+    def _v_pin(cls, v: str | None) -> str | None:
+        return validate_pincode(v, required=False)
+
+    @field_validator("id_type_value", "id_number", "referral_source_value")
+    @classmethod
+    def _v_opt_id(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=False, field_label="Identity or source")
+
+    @field_validator("referred_by")
+    @classmethod
+    def _v_ref_by(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=200, allow_newlines=False, required=False, field_label="Referred by")
+
+    @field_validator("reason")
+    @classmethod
+    def _v_reason(cls, v: str | None) -> str | None:
+        return validate_reason(v, min_length=3, max_length=2000, required=False)
 
 
-class PatientStatusChangeRequest(BaseModel):
-    reason: str = Field(min_length=1, max_length=500)
+class PatientStatusChangeRequest(StrictRequestModel):
+    reason: str
+
+    @field_validator("reason")
+    @classmethod
+    def _v_reason(cls, v: str) -> str:
+        val = validate_reason(v, min_length=3, max_length=2000, required=True)
+        assert val is not None
+        return val
 
 
 class PatientListItemOut(BaseModel):

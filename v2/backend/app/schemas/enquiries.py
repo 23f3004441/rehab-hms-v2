@@ -3,35 +3,102 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, field_validator
 
+from app.core.validation import (
+    StrictRequestModel,
+    clean_text,
+    validate_person_name,
+    validate_phone_person,
+    validate_reason,
+    validate_whole_int,
+)
 from app.models.enums import EnquiryStatus
 
 
-class EnquiryCreateRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
-    phone: str = Field(min_length=1, max_length=40)
-    source_value: str | None = Field(default=None, max_length=100)
-    need: str | None = Field(default=None, max_length=1000)
+class EnquiryCreateRequest(StrictRequestModel):
+    name: str
+    phone: str
+    source_value: str | None = None
+    need: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _v_name(cls, v: str) -> str:
+        return validate_person_name(v)
+
+    @field_validator("phone")
+    @classmethod
+    def _v_phone(cls, v: str) -> str:
+        return validate_phone_person(v)
+
+    @field_validator("source_value")
+    @classmethod
+    def _v_source(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=False, field_label="Source")
+
+    @field_validator("need")
+    @classmethod
+    def _v_need(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=2000, allow_newlines=True, required=False, field_label="Clinical need")
 
 
-class EnquiryUpdateRequest(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=200)
-    phone: str | None = Field(default=None, min_length=1, max_length=40)
-    source_value: str | None = Field(default=None, max_length=100)
-    need: str | None = Field(default=None, max_length=1000)
+class EnquiryUpdateRequest(StrictRequestModel):
+    name: str | None = None
+    phone: str | None = None
+    source_value: str | None = None
+    need: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _v_name(cls, v: str | None) -> str | None:
+        return validate_person_name(v) if v is not None else None
+
+    @field_validator("phone")
+    @classmethod
+    def _v_phone(cls, v: str | None) -> str | None:
+        return validate_phone_person(v) if v is not None else None
+
+    @field_validator("source_value")
+    @classmethod
+    def _v_source(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=False, field_label="Source")
+
+    @field_validator("need")
+    @classmethod
+    def _v_need(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=2000, allow_newlines=True, required=False, field_label="Clinical need")
 
 
-class EnquiryFollowupCreateRequest(BaseModel):
-    note: str = Field(min_length=1, max_length=2000)
+class EnquiryFollowupCreateRequest(StrictRequestModel):
+    note: str
+
+    @field_validator("note")
+    @classmethod
+    def _v_note(cls, v: str) -> str:
+        val = clean_text(v, min_length=1, max_length=2000, allow_newlines=True, required=True, field_label="Follow-up note")
+        assert val is not None
+        return val
 
 
-class EnquiryLostRequest(BaseModel):
-    reason: str = Field(min_length=1, max_length=500)
+class EnquiryLostRequest(StrictRequestModel):
+    reason: str
+
+    @field_validator("reason")
+    @classmethod
+    def _v_reason(cls, v: str) -> str:
+        val = validate_reason(v, min_length=3, max_length=2000, required=True)
+        assert val is not None
+        return val
 
 
-class EnquiryConvertRequest(BaseModel):
-    patient_id: int = Field(ge=1)
+class EnquiryConvertRequest(StrictRequestModel):
+    patient_id: int
+
+    @field_validator("patient_id", mode="before")
+    @classmethod
+    def _v_pid(cls, v: int) -> int:
+        return validate_whole_int(v, minimum=1, field_label="Patient ID")
 
 
 class EnquiryFollowupOut(BaseModel):
@@ -62,7 +129,7 @@ class EnquiryListItemOut(BaseModel):
 
 
 class EnquiryDetailOut(EnquiryListItemOut):
-    followups: list[EnquiryFollowupOut] = Field(default_factory=list)
+    followups: list[EnquiryFollowupOut] = []
 
 
 class EnquiryPageOut(BaseModel):

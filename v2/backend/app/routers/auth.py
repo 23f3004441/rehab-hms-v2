@@ -3,11 +3,14 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.audit import write_audit
+from app.core.validation import MAX_POSITIVE_ID
 from app.core.config import (
     BREAK_GLASS_MINUTES,
     LOGIN_LOCKOUT_MINUTES,
@@ -344,7 +347,7 @@ def get_me(
 
 @router.post("/api/patients/{patient_id}/break-glass", response_model=BreakGlassResponse)
 def grant_break_glass(
-    patient_id: int,
+    patient_id: Annotated[int, Path(ge=1, le=MAX_POSITIVE_ID)],
     payload: BreakGlassRequest,
     ctx: CurrentUser = Depends(require_scope("patients.break_glass")),
     db: Session = Depends(get_db),

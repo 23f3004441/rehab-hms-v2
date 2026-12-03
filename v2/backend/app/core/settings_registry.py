@@ -6,21 +6,29 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.validation import clean_text, validate_whole_int
 from app.models.foundation import Setting
 
 _TIME_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 
 
 class RefundPolicyValue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     mode: Literal["full", "partial", "none"]
     partial_percent: int = Field(ge=0, le=100)
 
+    @field_validator("partial_percent", mode="before")
+    @classmethod
+    def _v_pct(cls, v: Any) -> int:
+        return validate_whole_int(v, minimum=0, maximum=100, field_label="Partial percent")
+
 
 class DayHoursValue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     open: str | None = None
     close: str | None = None
 
@@ -35,6 +43,7 @@ class DayHoursValue(BaseModel):
 
 
 class CentreHoursValue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     monday: DayHoursValue = Field(default_factory=lambda: DayHoursValue(open="09:00", close="19:00"))
     tuesday: DayHoursValue = Field(default_factory=lambda: DayHoursValue(open="09:00", close="19:00"))
     wednesday: DayHoursValue = Field(default_factory=lambda: DayHoursValue(open="09:00", close="19:00"))
@@ -54,36 +63,36 @@ class SettingDefinition:
     description: str
 
 
-def _validate_non_negative_int(value: Any, *, minimum: int = 0) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
-        raise ValueError(f"Expected integer >= {minimum}, got {value!r}")
-    return value
+def _validate_non_negative_int(value: Any, *, minimum: int = 0, maximum: int = 3650) -> int:
+    return validate_whole_int(value, minimum=minimum, maximum=maximum, field_label="Setting value")
 
 
 def _validate_positive_int_list(value: Any) -> list[int]:
-    if not isinstance(value, list) or not all(isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in value):
-        raise ValueError("Expected list of positive integers")
-    return value
+    if not isinstance(value, list) or len(value) > 20:
+        raise ValueError("Expected list of up to 20 positive integers")
+    return [validate_whole_int(v, minimum=1, maximum=104, field_label="Week") for v in value]
 
 
 def _validate_str_list(value: Any) -> list[str]:
-    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-        raise ValueError("Expected list of strings")
-    return value
+    if not isinstance(value, list) or len(value) > 20:
+        raise ValueError("Expected list of up to 20 text lines")
+    out: list[str] = []
+    for item in value:
+        cleaned = clean_text(item, min_length=1, max_length=200, allow_newlines=False, required=True, field_label="Line")
+        assert cleaned is not None
+        out.append(cleaned)
+    return out
 
 
 def _validate_nullable_int(value: Any) -> int | None:
     if value is None or value == "":
         return None
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise ValueError("Expected positive integer or null")
-    return value
+    return validate_whole_int(value, minimum=1, field_label="Document ID")
 
 
 def _validate_str(value: Any) -> str:
-    if not isinstance(value, str):
-        raise ValueError("Expected string")
-    return value
+    cleaned = clean_text(value, min_length=0, max_length=200, allow_newlines=False, required=False, field_label="Text")
+    return cleaned or ""
 
 
 SETTINGS_REGISTRY: dict[str, SettingDefinition] = {

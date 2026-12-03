@@ -1,12 +1,15 @@
 """Patient directory, registration, duplicate check, guardians, allergies, and status endpoints."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, Query, status
+from typing import Annotated
+
+from fastapi import APIRouter, Body, Depends, Path, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
 from app.core.permissions import CurrentUser, get_current_user, require_permission
 from app.core.security import enforce_csrf
+from app.core.validation import MAX_POSITIVE_ID
 from app.db.deps import get_db
 from app.models.enums import PatientStatus
 from app.schemas.patients import (
@@ -30,6 +33,8 @@ from app.services import patient_service
 
 router = APIRouter(dependencies=[Depends(enforce_csrf)])
 
+PositiveId = Annotated[int, Path(ge=1, le=MAX_POSITIVE_ID)]
+
 
 def _require_patient_access(ctx: CurrentUser = Depends(get_current_user)) -> CurrentUser:
     if not (ctx.has_permission("patients.list", "view") or ctx.has_permission("patients.register", "view")):
@@ -51,10 +56,10 @@ def get_options(
 
 @router.get("/api/patients", response_model=PatientPageOut)
 def list_patients(
-    q: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=100),
     status_filter: PatientStatus | None = Query(default=None, alias="status"),
     not_yet_booked: bool = Query(default=False),
-    page: int = Query(default=1, ge=1),
+    page: int = Query(default=1, ge=1, le=1_000_000),
     page_size: int = Query(default=25, ge=1, le=25),
     ctx: CurrentUser = Depends(require_permission("patients.list", "view")),
     db: Session = Depends(get_db),
@@ -90,7 +95,7 @@ def create_patient(
 
 @router.get("/api/patients/{patient_id}", response_model=PatientDetailOut)
 def get_patient(
-    patient_id: int,
+    patient_id: PositiveId,
     include_inactive_guardians: bool = Query(default=False),
     ctx: CurrentUser = Depends(require_permission("patients.list", "view")),
     db: Session = Depends(get_db),
@@ -105,7 +110,7 @@ def get_patient(
 
 @router.put("/api/patients/{patient_id}", response_model=PatientDetailOut)
 def update_patient(
-    patient_id: int,
+    patient_id: PositiveId,
     payload: PatientUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("patients.register", "edit")),
     db: Session = Depends(get_db),
@@ -119,7 +124,7 @@ def update_patient(
     status_code=status.HTTP_201_CREATED,
 )
 def create_guardian(
-    patient_id: int,
+    patient_id: PositiveId,
     payload: GuardianCreateRequest,
     ctx: CurrentUser = Depends(require_permission("patients.register", "edit")),
     db: Session = Depends(get_db),
@@ -129,8 +134,8 @@ def create_guardian(
 
 @router.put("/api/patients/{patient_id}/guardians/{guardian_id}", response_model=GuardianOut)
 def update_guardian(
-    patient_id: int,
-    guardian_id: int,
+    patient_id: PositiveId,
+    guardian_id: PositiveId,
     payload: GuardianUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("patients.register", "edit")),
     db: Session = Depends(get_db),
@@ -143,8 +148,8 @@ def update_guardian(
     response_model=GuardianOut,
 )
 def deactivate_guardian(
-    patient_id: int,
-    guardian_id: int,
+    patient_id: PositiveId,
+    guardian_id: PositiveId,
     payload: GuardianDeactivateRequest | None = Body(default=None),
     ctx: CurrentUser = Depends(require_permission("patients.register", "edit")),
     db: Session = Depends(get_db),
@@ -164,7 +169,7 @@ def deactivate_guardian(
     status_code=status.HTTP_201_CREATED,
 )
 def create_allergy(
-    patient_id: int,
+    patient_id: PositiveId,
     payload: AllergyInput,
     ctx: CurrentUser = Depends(require_permission("patients.register", "edit")),
     db: Session = Depends(get_db),
@@ -174,8 +179,8 @@ def create_allergy(
 
 @router.put("/api/patients/{patient_id}/allergies/{allergy_id}", response_model=AllergyOut)
 def update_allergy(
-    patient_id: int,
-    allergy_id: int,
+    patient_id: PositiveId,
+    allergy_id: PositiveId,
     payload: AllergyUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("patients.register", "edit")),
     db: Session = Depends(get_db),
@@ -185,7 +190,7 @@ def update_allergy(
 
 @router.post("/api/patients/{patient_id}/deactivate", response_model=PatientDetailOut)
 def deactivate_patient(
-    patient_id: int,
+    patient_id: PositiveId,
     payload: PatientStatusChangeRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -197,7 +202,7 @@ def deactivate_patient(
 
 @router.post("/api/patients/{patient_id}/reactivate", response_model=PatientDetailOut)
 def reactivate_patient(
-    patient_id: int,
+    patient_id: PositiveId,
     payload: PatientStatusChangeRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),

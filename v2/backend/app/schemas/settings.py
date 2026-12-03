@@ -4,7 +4,9 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, field_validator
+
+from app.core.validation import StrictRequestModel, clean_text, validate_holiday_date
 
 
 class SettingItemOut(BaseModel):
@@ -16,13 +18,25 @@ class SettingItemOut(BaseModel):
     help_text: str
 
 
-class SettingUpdateRequest(BaseModel):
+class SettingUpdateRequest(StrictRequestModel):
     value: Any
 
 
-class HolidayCreateRequest(BaseModel):
+class HolidayCreateRequest(StrictRequestModel):
     holiday_date: date
-    name: str = Field(min_length=1, max_length=200)
+    name: str
+
+    @field_validator("holiday_date")
+    @classmethod
+    def _v_date(cls, v: date) -> date:
+        return validate_holiday_date(v)
+
+    @field_validator("name")
+    @classmethod
+    def _v_name(cls, v: str) -> str:
+        val = clean_text(v, min_length=1, max_length=200, allow_newlines=False, required=True, field_label="Holiday name")
+        assert val is not None
+        return val
 
 
 class HolidayOut(BaseModel):
@@ -32,14 +46,42 @@ class HolidayOut(BaseModel):
     name: str
 
 
-class AutocorrectCreateRequest(BaseModel):
-    typed: str = Field(min_length=1, max_length=120)
-    replacement: str = Field(min_length=1, max_length=500)
+class AutocorrectCreateRequest(StrictRequestModel):
+    typed: str
+    replacement: str
+
+    @field_validator("typed")
+    @classmethod
+    def _v_typed(cls, v: str) -> str:
+        val = clean_text(v, min_length=1, max_length=60, allow_newlines=False, required=True, field_label="Shortcut")
+        assert val is not None
+        return val
+
+    @field_validator("replacement")
+    @classmethod
+    def _v_replacement(cls, v: str) -> str:
+        val = clean_text(v, min_length=1, max_length=60, allow_newlines=False, required=True, field_label="Replacement")
+        assert val is not None
+        return val
 
 
-class AutocorrectUpdateRequest(BaseModel):
-    typed: str | None = Field(default=None, min_length=1, max_length=120)
-    replacement: str | None = Field(default=None, min_length=1, max_length=500)
+class AutocorrectUpdateRequest(StrictRequestModel):
+    typed: str | None = None
+    replacement: str | None = None
+
+    @field_validator("typed")
+    @classmethod
+    def _v_typed(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return clean_text(v, min_length=1, max_length=60, allow_newlines=False, required=True, field_label="Shortcut")
+
+    @field_validator("replacement")
+    @classmethod
+    def _v_replacement(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return clean_text(v, min_length=1, max_length=60, allow_newlines=False, required=True, field_label="Replacement")
 
 
 class AutocorrectOut(BaseModel):

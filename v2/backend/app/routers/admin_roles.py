@@ -1,7 +1,9 @@
 """Admin role and permission grid endpoints."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -10,6 +12,9 @@ from app.core.audit import write_audit
 from app.core.errors import AppError
 from app.core.permissions import LEVEL_RANK, CurrentUser, require_permission
 from app.core.security import enforce_csrf
+from app.core.validation import MAX_POSITIVE_ID
+
+PositiveId = Annotated[int, Path(ge=1, le=MAX_POSITIVE_ID)]
 from app.db.deps import get_db
 from app.models.foundation import Permission, Role, RolePermission, StaffRole
 from app.schemas.admin import (
@@ -122,7 +127,7 @@ def create_role(
 
 @router.patch("/api/roles/{role_id}", response_model=RoleOut)
 def update_role(
-    role_id: int,
+    role_id: PositiveId,
     payload: RoleUpdateRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
@@ -166,7 +171,7 @@ def update_role(
 
 @router.post("/api/roles/{role_id}/deactivate", response_model=RoleOut)
 def deactivate_role(
-    role_id: int,
+    role_id: PositiveId,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
 ) -> RoleOut:
@@ -202,7 +207,7 @@ def deactivate_role(
 
 @router.post("/api/roles/{role_id}/reactivate", response_model=RoleOut)
 def reactivate_role(
-    role_id: int,
+    role_id: PositiveId,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
 ) -> RoleOut:
@@ -227,7 +232,7 @@ def reactivate_role(
 
 @router.get("/api/roles/{role_id}/permissions", response_model=RoleGridResponse)
 def get_role_permissions(
-    role_id: int,
+    role_id: PositiveId,
     _ctx: CurrentUser = Depends(require_permission("admin", "view")),
     db: Session = Depends(get_db),
 ) -> RoleGridResponse:
@@ -239,7 +244,7 @@ def get_role_permissions(
 
 @router.put("/api/roles/{role_id}/permissions", response_model=RoleGridResponse)
 def update_role_permissions(
-    role_id: int,
+    role_id: PositiveId,
     payload: RolePermissionsPutRequest,
     ctx: CurrentUser = Depends(require_permission("admin", "edit")),
     db: Session = Depends(get_db),
