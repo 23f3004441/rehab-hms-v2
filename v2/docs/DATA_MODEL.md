@@ -1075,6 +1075,7 @@ erDiagram
         TEXT code
         TEXT full_name
         DATE date_of_birth
+        BOOLEAN dob_is_approximate
         TEXT sex
         TEXT phone
         TEXT address_line
@@ -1119,6 +1120,9 @@ erDiagram
         TEXT phone
         TEXT relationship_value
         BOOLEAN is_primary
+        BOOLEAN is_active
+        DATETIME deactivated_at
+        INTEGER deactivated_by_staff_id FK
         DATETIME updated_at
         INTEGER updated_by_staff_id FK
         DATETIME created_at
@@ -1182,6 +1186,7 @@ erDiagram
 | `code` | `TEXT` | NO | - | - |
 | `full_name` | `TEXT` | NO | - | - |
 | `date_of_birth` | `DATE` | NO | - | - |
+| `dob_is_approximate` | `BOOLEAN` | NO | false | - |
 | `sex` | `TEXT` | NO | - | - |
 | `phone` | `TEXT` | NO | - | - |
 | `address_line` | `TEXT` | YES | - | - |
@@ -1256,6 +1261,9 @@ erDiagram
 | `phone` | `TEXT` | NO | - | - |
 | `relationship_value` | `TEXT` | NO | - | - |
 | `is_primary` | `BOOLEAN` | NO | python_default | - |
+| `is_active` | `BOOLEAN` | NO | true | - |
+| `deactivated_at` | `DATETIME` | YES | - | - |
+| `deactivated_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
 | `updated_at` | `DATETIME` | NO | server_default | - |
 | `updated_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
 | `created_at` | `DATETIME` | NO | server_default | - |
@@ -1264,6 +1272,7 @@ erDiagram
 - **INDEX** `ix_patient_guardian_updated_by_staff_id`: `(patient_guardian.updated_by_staff_id)`
 - **INDEX** `ix_patient_guardian_created_by_staff_id`: `(patient_guardian.created_by_staff_id)`
 - **INDEX** `ix_patient_guardian_patient_id`: `(patient_guardian.patient_id)`
+- **INDEX** `ix_patient_guardian_deactivated_by_staff_id`: `(patient_guardian.deactivated_by_staff_id)`
 
 ## 3D. Episodes & Clinical (15 tables)
 

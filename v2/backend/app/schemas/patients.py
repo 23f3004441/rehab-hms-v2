@@ -56,6 +56,8 @@ class GuardianOut(BaseModel):
     relationship_value: str
     is_primary: bool
     is_active: bool = True
+    deactivated_at: datetime | None = None
+    deactivated_by_staff_id: int | None = None
 
 
 class AllergyInput(BaseModel):
@@ -84,6 +86,7 @@ class AllergyOut(BaseModel):
 class PatientCreateRequest(BaseModel):
     full_name: str = Field(min_length=1, max_length=200)
     date_of_birth: date | None = None
+    dob_is_approximate: bool = False
     age_years: int | None = Field(default=None, ge=0, le=130)
     sex: Sex
     phone: str = Field(min_length=1, max_length=40)
@@ -117,6 +120,7 @@ class PatientDuplicateCandidateOut(BaseModel):
     code: str
     full_name: str
     age: int
+    dob_is_approximate: bool = False
     sex: str
     masked_phone: str
     status: str
@@ -130,6 +134,7 @@ class PatientDuplicateCheckResponse(BaseModel):
 class PatientUpdateRequest(BaseModel):
     full_name: str | None = Field(default=None, min_length=1, max_length=200)
     date_of_birth: date | None = None
+    dob_is_approximate: bool | None = None
     sex: Sex | None = None
     phone: str | None = Field(default=None, min_length=1, max_length=40)
     address_line: str | None = Field(default=None, min_length=1, max_length=500)
@@ -152,6 +157,7 @@ class PatientListItemOut(BaseModel):
     code: str
     full_name: str
     age: int
+    dob_is_approximate: bool = False
     sex: str
     masked_phone: str
     masked_id: str | None
@@ -176,6 +182,7 @@ class PatientDetailOut(BaseModel):
     code: str
     full_name: str
     date_of_birth: date
+    dob_is_approximate: bool = False
     age: int
     sex: str
     phone: str

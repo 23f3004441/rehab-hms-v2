@@ -314,6 +314,7 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
       return {
         full_name: nameInput.value.trim(),
         date_of_birth: dobInput.value || null,
+        dob_is_approximate: Boolean(useAgeChk.checked),
         sex: fSex.querySelector("#reg-sex").value,
         phone: phoneInput.value.trim(),
         address_line: fAddr.querySelector("#reg-addr").value.trim(),
@@ -362,7 +363,9 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
         for (const c of candidates) {
           blurNotice.appendChild(
             el("div", { class: "inline-gap" }, [
-              el("span", { text: `${c.full_name} (${c.code}, ${c.age}y ${c.sex}, ${c.masked_phone})` }),
+              el("span", {
+                text: `${c.full_name} (${c.code}, ${c.age}y${c.dob_is_approximate ? " (approximate)" : ""} ${c.sex}, ${c.masked_phone})`,
+              }),
               el("button", {
                 type: "button",
                 class: "btn-link",
@@ -444,7 +447,9 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
           el("div", { class: "card stack-gap" }, [
             el("h2", { class: "section-heading", text: patient.full_name }),
             el("div", { text: `Code: ${patient.code}` }),
-            el("div", { text: `Age / Sex: ${patient.age}y, ${patient.sex}` }),
+            el("div", {
+              text: `Age / Sex: ${patient.age}y${patient.dob_is_approximate ? " (approximate)" : ""}, ${patient.sex}`,
+            }),
             el("div", { text: `Phone: ${patient.phone}` }),
             el("div", { class: "inline-gap" }, [
               renderPrimaryPostSaveAction(patient, ctx),
@@ -469,7 +474,9 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
           el("div", { class: "card stack-gap" }, [
             el("h2", { class: "section-heading", text: existing.full_name }),
             el("div", { text: `Code: ${existing.code}` }),
-            el("div", { text: `Age / Sex: ${existing.age}y, ${existing.sex}` }),
+            el("div", {
+              text: `Age / Sex: ${existing.age}y${existing.dob_is_approximate ? " (approximate)" : ""}, ${existing.sex}`,
+            }),
             el("div", { text: `Phone: ${existing.masked_phone}` }),
             el("div", { class: "inline-gap" }, [
               el("button", {
@@ -529,7 +536,9 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
           el("div", { class: "card stack-gap" }, [
             ...candidates.map((c) =>
               el("div", { class: "record-item-row" }, [
-                el("span", { text: `${c.full_name} (${c.code}, ${c.age}y ${c.sex}, ${c.masked_phone})` }),
+                el("span", {
+                text: `${c.full_name} (${c.code}, ${c.age}y${c.dob_is_approximate ? " (approximate)" : ""} ${c.sex}, ${c.masked_phone})`,
+              }),
                 el("button", {
                   type: "button",
                   class: "btn-link",

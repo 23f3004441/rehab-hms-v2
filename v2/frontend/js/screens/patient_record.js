@@ -18,6 +18,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
   const isAdminEdit = (perms.admin || "none") === "edit";
   let options = null;
   let patient = null;
+  let showRemovedGuardians = false;
 
   async function ensureOptions() {
     if (options) return options;
@@ -28,7 +29,8 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
   async function loadPatient() {
     renderLoading(container, "Loading patient record...");
     try {
-      patient = await apiRequest(`/api/patients/${patientId}`);
+      const suffix = showRemovedGuardians ? "?include_inactive_guardians=true" : "";
+      patient = await apiRequest(`/api/patients/${patientId}${suffix}`);
       renderRecord();
     } catch (err) {
       if (err.code === "OUT_OF_SCOPE") {
@@ -335,6 +337,13 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
     const moreMenu = createMoreMenu([
       canRegister ? { label: "Add allergy", onClick: openAddAllergyModal } : null,
       canRegister ? { label: "Add guardian", onClick: () => openGuardianModal(null) } : null,
+      {
+        label: showRemovedGuardians ? "Hide removed guardians" : "Show removed guardians",
+        onClick: async () => {
+          showRemovedGuardians = !showRemovedGuardians;
+          await loadPatient();
+        },
+      },
       isAdminEdit
         ? {
             label: patient.status === "active" ? "Deactivate patient" : "Reactivate patient",
@@ -380,7 +389,10 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
               ? el("span", { class: "badge badge-notice", text: `Allergies (${activeAllergies.length})` })
               : null,
         ]),
-        el("div", { class: "muted-text", text: `${patient.age}y, ${patient.sex} | Phone: ${patient.phone}` }),
+        el("div", {
+          class: "muted-text",
+          text: `${patient.age}y${patient.dob_is_approximate ? " (approximate)" : ""}, ${patient.sex} | Phone: ${patient.phone}`,
+        }),
       ]),
       el("div", { class: "inline-gap" }, [
         canRegister
@@ -400,7 +412,9 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
     const demoCard = el("section", { class: "card" }, [
       el("h2", { class: "section-heading", text: "Demographics" }),
       el("ul", { class: "kv-list" }, [
-        el("li", { text: `Date of birth: ${patient.date_of_birth} (${patient.age} years)` }),
+        el("li", {
+          text: `Date of birth: ${patient.date_of_birth} (${patient.age} years${patient.dob_is_approximate ? ", approximate" : ""})`,
+        }),
         el("li", { text: `Sex: ${patient.sex}` }),
         el("li", { text: `Phone: ${patient.phone}` }),
         el("li", { text: `Address: ${[patient.address_line, patient.city, patient.state, patient.pincode].filter(Boolean).join(", ")}` }),

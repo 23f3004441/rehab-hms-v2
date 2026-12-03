@@ -662,10 +662,17 @@ def test_p1_edit_guardians_allergies_and_admin_deactivate_reactivate(api_env) ->
     )
     assert deact_g1.status_code == 200
     assert deact_g1.json()["is_primary"] is False
+    assert deact_g1.json()["is_active"] is False
+    assert deact_g1.json()["deactivated_at"] is not None
+    assert deact_g1.json()["deactivated_by_staff_id"] is not None
     child_refreshed = client.get(f"/api/patients/{child['id']}").json()
-    assert len(child_refreshed["guardians"]) == 2  # Never deleted
-    g2_now = next(g for g in child_refreshed["guardians"] if g["id"] == g2_id)
-    assert g2_now["is_primary"] is True
+    assert len(child_refreshed["guardians"]) == 1  # Active guardians only by default
+    assert child_refreshed["guardians"][0]["id"] == g2_id
+    assert child_refreshed["guardians"][0]["is_primary"] is True
+    child_with_all = client.get(
+        f"/api/patients/{child['id']}?include_inactive_guardians=true"
+    ).json()
+    assert len(child_with_all["guardians"]) == 2  # Never deleted
 
     # Allergies: add, edit, deactivate
     al = client.post(
@@ -789,3 +796,264 @@ def test_p1_static_smoke_and_no_em_dash_in_v2(api_env) -> None:
             checked += 1
             assert em_dash not in content, f"Em dash found in {path}"
     assert checked > 20
+
+
+# ---- Phase P-1b Dedicated Proof Tests (granular per-requirement assertions + step 2 behaviour) ----
+
+
+def test_p1b_approximate_dob_saved_shown_and_cleared_on_exact_edit(api_env) -> None:
+    client, engine, _url = api_env
+    assert api_login(client).status_code == 200
+
+    # Register via "Enter age instead" / dob_is_approximate=True
+    r = client.post(
+        "/api/patients",
+        json={
+            "full_name": "Approx Dob Patient",
+            "date_of_birth": "1986-01-01",
+            "dob_is_approximate": True,
+            "sex": "female",
+            "phone": "+91 98000 11111",
+            "address_line": "8 Church Street",
+            "city": "Bengaluru",
+            "id_type_value": "Aadhaar",
+            "id_number": "121234345656",
+        },
+        headers=CSRF_HEADERS,
+    )
+    assert r.status_code == 201, r.text
+    pt = r.json()
+    assert pt["dob_is_approximate"] is True
+
+    # Verify list API and detail API both carry dob_is_approximate=True
+    lst = client.get(f"/api/patients?q={pt['code']}").json()
+    assert lst["items"][0]["dob_is_approximate"] is True
+    detail = client.get(f"/api/patients/{pt['id']}").json()
+    assert detail["dob_is_approximate"] is True
+
+    # Editing DOB to an exact date (with >=10 char reason) clears dob_is_approximate to False
+    upd = client.put(
+        f"/api/patients/{pt['id']}",
+        json={"date_of_birth": "1986-08-19", "reason": "Obtained exact Aadhaar birth date"},
+        headers=CSRF_HEADERS,
+    )
+    assert upd.status_code == 200, upd.text
+    assert upd.json()["dob_is_approximate"] is False
+    with Session(engine) as session:
+        row = session.get(Patient, pt["id"])
+        assert row is not None and row.dob_is_approximate is False
+        audit_row = session.scalars(
+            select(AuditLog)
+            .where(AuditLog.patient_id == pt["id"], AuditLog.action == "patient.update")
+            .order_by(AuditLog.id.desc())
+        ).first()
+        assert audit_row is not None
+        assert audit_row.before_json["dob_is_approximate"] is True
+        assert audit_row.after_json["dob_is_approximate"] is False
+
+
+def test_p1b_guardian_removal_hidden_default_visible_flag_and_earliest_primary_reassigned(api_env) -> None:
+    client, engine, _url = api_env
+    assert api_login(client).status_code == 200
+
+    child = client.post("/api/patients", json=_child_payload(), headers=CSRF_HEADERS).json()
+    g1_id = child["guardians"][0]["id"]
+    g2 = client.post(
+        f"/api/patients/{child['id']}/guardians",
+        json={"name": "Ramesh Sharma", "phone": "9876500012", "relationship_value": "Father", "is_primary": False},
+        headers=CSRF_HEADERS,
+    ).json()
+    g3 = client.post(
+        f"/api/patients/{child['id']}/guardians",
+        json={"name": "Meena Sharma", "phone": "9876500013", "relationship_value": "Guardian", "is_primary": False},
+        headers=CSRF_HEADERS,
+    ).json()
+
+    # Remove primary guardian g1 -> is_active=False, deactivated_at & deactivated_by_staff_id set, earliest active g2 promoted & audited
+    rem = client.post(
+        f"/api/patients/{child['id']}/guardians/{g1_id}/deactivate",
+        json={"reason": "Primary guardian unavailable"},
+        headers=CSRF_HEADERS,
+    )
+    assert rem.status_code == 200, rem.text
+    rem_data = rem.json()
+    assert rem_data["is_active"] is False
+    assert rem_data["is_primary"] is False
+    assert rem_data["deactivated_at"] is not None
+    assert rem_data["deactivated_by_staff_id"] is not None
+
+    # Default GET omits removed guardian
+    default_rec = client.get(f"/api/patients/{child['id']}").json()
+    assert [g["id"] for g in default_rec["guardians"]] == [g2["id"], g3["id"]]
+    assert default_rec["guardians"][0]["is_primary"] is True
+
+    # Flagged GET includes removed guardian
+    flagged_rec = client.get(f"/api/patients/{child['id']}?include_inactive_guardians=true").json()
+    assert len(flagged_rec["guardians"]) == 3
+    removed = next(g for g in flagged_rec["guardians"] if g["id"] == g1_id)
+    assert removed["is_active"] is False and removed["deactivated_at"] is not None
+
+    # Check dedupe_key updated to active primary g2 and reassignment audit row exists
+    with Session(engine) as session:
+        p_row = session.get(Patient, child["id"])
+        assert p_row is not None and p_row.dedupe_key == "9876500012|aarav sharma|2018-04-10"
+        reassigned_audit = session.scalar(
+            select(AuditLog).where(
+                AuditLog.patient_id == child["id"],
+                AuditLog.entity_id == g2["id"],
+                AuditLog.action == "patient_guardian.primary_reassigned",
+            )
+        )
+        assert reassigned_audit is not None
+        assert reassigned_audit.after_json["is_primary"] is True
+
+
+def test_p1b_last_active_guardian_of_child_cannot_be_removed(api_env) -> None:
+    client, _engine, _url = api_env
+    assert api_login(client).status_code == 200
+
+    child = client.post("/api/patients", json=_child_payload(), headers=CSRF_HEADERS).json()
+    g1_id = child["guardians"][0]["id"]
+    g2 = client.post(
+        f"/api/patients/{child['id']}/guardians",
+        json={"name": "Second Guardian", "phone": "9876500077", "relationship_value": "Father", "is_primary": False},
+        headers=CSRF_HEADERS,
+    ).json()
+
+    assert client.post(
+        f"/api/patients/{child['id']}/guardians/{g1_id}/deactivate",
+        json={"reason": "Replacing guardian"},
+        headers=CSRF_HEADERS,
+    ).status_code == 200
+
+    # Even though g1 still exists in DB (inactive), g2 is the last ACTIVE guardian and cannot be removed
+    blocked = client.post(
+        f"/api/patients/{child['id']}/guardians/{g2['id']}/deactivate",
+        json={"reason": "Attempt remove last active guardian"},
+        headers=CSRF_HEADERS,
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "LAST_GUARDIAN_REQUIRED"
+
+
+def test_adult_aadhaar_and_invalid_aadhaar_rules(api_env) -> None:
+    client, _engine, _url = api_env
+    assert api_login(client).status_code == 200
+    ok = client.post("/api/patients", json=_adult_payload(), headers=CSRF_HEADERS)
+    assert ok.status_code == 201 and ok.json()["id_number_norm"] == "234567890123"
+    bad = client.post(
+        "/api/patients",
+        json=_adult_payload(phone="9876501111", id_number="12345678901"),
+        headers=CSRF_HEADERS,
+    )
+    assert bad.status_code == 422
+
+
+def test_adult_without_id_and_no_id_basis_rejected(api_env) -> None:
+    client, _engine, _url = api_env
+    assert api_login(client).status_code == 200
+    assert (
+        client.post(
+            "/api/patients",
+            json=_adult_payload(id_type_value=None, id_number=None),
+            headers=CSRF_HEADERS,
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/patients",
+            json=_adult_payload(id_type_value=None, id_number=None, no_id_basis="child_with_guardian"),
+            headers=CSRF_HEADERS,
+        ).status_code
+        == 422
+    )
+
+
+def test_passport_uppercased_and_child_rules(api_env) -> None:
+    client, engine, _url = api_env
+    assert api_login(client).status_code == 200
+    pas = client.post(
+        "/api/patients",
+        json=_adult_payload(id_type_value="Passport", id_number="p8899ab"),
+        headers=CSRF_HEADERS,
+    )
+    assert pas.status_code == 201 and pas.json()["id_number_norm"] == "P8899AB"
+    assert (
+        client.post(
+            "/api/patients",
+            json=_child_payload(guardians=[]),
+            headers=CSRF_HEADERS,
+        ).status_code
+        == 422
+    )
+    ch_no_id = client.post("/api/patients", json=_child_payload(), headers=CSRF_HEADERS)
+    assert ch_no_id.status_code == 201 and ch_no_id.json()["no_id_basis"] == "child_with_guardian"
+    ch_with_id = client.post(
+        "/api/patients",
+        json=_child_payload(
+            full_name="Riya Sen",
+            phone="9876500088",
+            id_type_value="Aadhaar",
+            id_number="776655443322",
+        ),
+        headers=CSRF_HEADERS,
+    )
+    assert ch_with_id.status_code == 201 and ch_with_id.json()["id_number_norm"] == "776655443322"
+    with Session(engine) as session:
+        assert session.get(Patient, ch_no_id.json()["id"]).dedupe_key == "9876500001|aarav sharma|2018-04-10"
+
+
+def test_phone_normalisation_age_conversion_and_pt_code_sequence(api_env) -> None:
+    client, _engine, _url = api_env
+    assert api_login(client).status_code == 200
+    r1 = client.post("/api/patients", json=_adult_payload(phone="+91 98765 43210"), headers=CSRF_HEADERS)
+    assert r1.status_code == 201
+    assert r1.json()["phone"] == "9876543210"
+    assert r1.json()["code"] == "PT-000001"
+    r2 = client.post(
+        "/api/patients",
+        json={
+            "full_name": "Age Converted",
+            "age_years": 32,
+            "sex": "female",
+            "phone": "9876501234",
+            "address_line": "7 Palace Rd",
+            "city": "Bengaluru",
+            "id_type_value": "Other",
+            "id_number": "OTH556677",
+        },
+        headers=CSRF_HEADERS,
+    )
+    assert r2.status_code == 201
+    assert r2.json()["code"] == "PT-000002"
+    assert r2.json()["date_of_birth"].endswith("-01-01")
+    assert r2.json()["dob_is_approximate"] is True
+
+
+def test_audit_patient_registered_single_edit_and_no_qr_token_leak(api_env) -> None:
+    client, engine, _url = api_env
+    assert api_login(client).status_code == 200
+    created = client.post("/api/patients", json=_adult_payload(), headers=CSRF_HEADERS).json()
+    assert "qr_token" not in json.dumps(created)
+
+    with Session(engine) as session:
+        reg = session.scalar(
+            select(AuditLog).where(AuditLog.patient_id == created["id"], AuditLog.action == "patient_registered")
+        )
+        assert reg is not None
+        before_cnt = session.scalar(select(func.count(AuditLog.id)))
+
+    upd = client.put(f"/api/patients/{created['id']}", json={"city": "Pune"}, headers=CSRF_HEADERS)
+    assert upd.status_code == 200
+    assert "qr_token" not in json.dumps(upd.json())
+
+    with Session(engine) as session:
+        after_cnt = session.scalar(select(func.count(AuditLog.id)))
+        assert after_cnt - before_cnt == 1
+
+    lst = client.get("/api/patients").json()
+    assert "qr_token" not in json.dumps(lst)
+    det = client.get(f"/api/patients/{created['id']}").json()
+    assert "qr_token" not in json.dumps(det)
+

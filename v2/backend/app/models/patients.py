@@ -12,8 +12,10 @@ from sqlalchemy import (
     Index,
     Integer,
     Text,
+    false as sql_false,
     func,
     text,
+    true as sql_true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -43,6 +45,9 @@ class Patient(FullAuditMixin, Base):
     code: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     full_name: Mapped[str] = mapped_column(Text, nullable=False)
     date_of_birth: Mapped[date] = mapped_column(Date, nullable=False)
+    dob_is_approximate: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=sql_false()
+    )
     sex: Mapped[str] = mapped_column(Text, nullable=False)
     phone: Mapped[str] = mapped_column(Text, nullable=False, index=True)
     address_line: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -109,6 +114,13 @@ class PatientGuardian(FullAuditMixin, Base):
     phone: Mapped[str] = mapped_column(Text, nullable=False)
     relationship_value: Mapped[str] = mapped_column(Text, nullable=False)
     is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=sql_true()
+    )
+    deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deactivated_by_staff_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("staff.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
 
 
 class PatientAllergy(FullAuditMixin, Base):

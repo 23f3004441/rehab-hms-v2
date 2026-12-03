@@ -91,10 +91,16 @@ def create_patient(
 @router.get("/api/patients/{patient_id}", response_model=PatientDetailOut)
 def get_patient(
     patient_id: int,
+    include_inactive_guardians: bool = Query(default=False),
     ctx: CurrentUser = Depends(require_permission("patients.list", "view")),
     db: Session = Depends(get_db),
 ) -> PatientDetailOut:
-    return patient_service.get_patient_detail(db, ctx, patient_id)
+    return patient_service.get_patient_detail(
+        db,
+        ctx,
+        patient_id,
+        include_inactive_guardians=include_inactive_guardians,
+    )
 
 
 @router.put("/api/patients/{patient_id}", response_model=PatientDetailOut)

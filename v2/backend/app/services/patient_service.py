@@ -342,6 +342,7 @@ def _candidate_out(patient: Patient, on_date: date) -> PatientDuplicateCandidate
         code=patient.code,
         full_name=patient.full_name,
         age=calculate_age(patient.date_of_birth, on_date),
+        dob_is_approximate=patient.dob_is_approximate,
         sex=patient.sex,
         masked_phone=mask_phone(patient.phone),
         status=patient.status,
@@ -489,19 +490,7 @@ def check_patient_duplicates(
     )
 
 
-def _deactivated_guardian_ids(db: Session, patient_id: int) -> set[int]:
-    rows = db.scalars(
-        select(AuditLog.entity_id).where(
-            AuditLog.patient_id == patient_id,
-            AuditLog.entity_type == "patient_guardian",
-            AuditLog.action == "patient_guardian.deactivate",
-            AuditLog.entity_id.is_not(None),
-        )
-    ).all()
-    return {int(eid) for eid in rows if eid is not None}
-
-
-def _guardian_out(row: PatientGuardian, *, deactivated_ids: set[int]) -> GuardianOut:
+def _guardian_out(row: PatientGuardian) -> GuardianOut:
     return GuardianOut(
         id=row.id,
         patient_id=row.patient_id,
@@ -509,7 +498,9 @@ def _guardian_out(row: PatientGuardian, *, deactivated_ids: set[int]) -> Guardia
         phone=row.phone,
         relationship_value=row.relationship_value,
         is_primary=row.is_primary,
-        is_active=row.id not in deactivated_ids,
+        is_active=row.is_active,
+        deactivated_at=row.deactivated_at,
+        deactivated_by_staff_id=row.deactivated_by_staff_id,
     )
 
 
@@ -530,6 +521,7 @@ def _patient_snapshot(patient: Patient) -> dict[str, Any]:
         "code": patient.code,
         "full_name": patient.full_name,
         "date_of_birth": patient.date_of_birth.isoformat(),
+        "dob_is_approximate": patient.dob_is_approximate,
         "sex": patient.sex,
         "phone": patient.phone,
         "address_line": patient.address_line,
@@ -548,15 +540,25 @@ def _patient_snapshot(patient: Patient) -> dict[str, Any]:
     }
 
 
-def build_patient_detail(db: Session, patient: Patient, *, branch_timezone: str) -> PatientDetailOut:
+def build_patient_detail(
+    db: Session,
+    patient: Patient,
+    *,
+    branch_timezone: str,
+    include_inactive_guardians: bool = False,
+) -> PatientDetailOut:
     on_date = branch_today(branch_timezone)
     branch = db.get(Branch, patient.home_branch_id)
+    guardian_stmt = select(PatientGuardian).where(PatientGuardian.patient_id == patient.id)
+    if not include_inactive_guardians:
+        guardian_stmt = guardian_stmt.where(PatientGuardian.is_active.is_(True))
     guardians = db.scalars(
-        select(PatientGuardian)
-        .where(PatientGuardian.patient_id == patient.id)
-        .order_by(PatientGuardian.is_primary.desc(), PatientGuardian.id.asc())
+        guardian_stmt.order_by(
+            PatientGuardian.is_active.desc(),
+            PatientGuardian.is_primary.desc(),
+            PatientGuardian.id.asc(),
+        )
     ).all()
-    deactivated_ids = _deactivated_guardian_ids(db, patient.id)
     allergies = db.scalars(
         select(PatientAllergy)
         .where(PatientAllergy.patient_id == patient.id)
@@ -570,6 +572,7 @@ def build_patient_detail(db: Session, patient: Patient, *, branch_timezone: str)
         code=patient.code,
         full_name=patient.full_name,
         date_of_birth=patient.date_of_birth,
+        dob_is_approximate=patient.dob_is_approximate,
         age=calculate_age(patient.date_of_birth, on_date),
         sex=patient.sex,
         phone=patient.phone,
@@ -590,7 +593,7 @@ def build_patient_detail(db: Session, patient: Patient, *, branch_timezone: str)
         registered_at=patient.registered_at,
         registered_by_staff_id=patient.registered_by_staff_id,
         has_severe_allergy=has_severe,
-        guardians=[_guardian_out(g, deactivated_ids=deactivated_ids) for g in guardians],
+        guardians=[_guardian_out(g) for g in guardians],
         allergies=[_allergy_out(a) for a in allergies],
     )
 
@@ -693,10 +696,15 @@ def register_patient(
             )
 
     now = utc_now()
+    is_approx_dob = bool(
+        (payload.date_of_birth is None and payload.age_years is not None)
+        or payload.dob_is_approximate
+    )
     patient = Patient(
         code=next_code(db, CODE_PREFIXES["patient"]),
         full_name=clean_name,
         date_of_birth=dob,
+        dob_is_approximate=is_approx_dob,
         sex=payload.sex.value,
         phone=norm_phone,
         address_line=clean_addr,
@@ -888,6 +896,7 @@ def list_patients(
             code=p.code,
             full_name=p.full_name,
             age=calculate_age(p.date_of_birth, on_date),
+            dob_is_approximate=p.dob_is_approximate,
             sex=p.sex,
             masked_phone=mask_phone(p.phone),
             masked_id=mask_id(p.id_number_norm, p.id_number),
@@ -935,6 +944,8 @@ def get_patient_detail(
     db: Session,
     ctx: CurrentUser,
     patient_id: int,
+    *,
+    include_inactive_guardians: bool = False,
 ) -> PatientDetailOut:
     patient = get_patient_in_scope(db, ctx, patient_id)
 
@@ -958,17 +969,22 @@ def get_patient_detail(
         )
         db.commit()
 
-    return build_patient_detail(db, patient, branch_timezone=ctx.branch_timezone)
+    return build_patient_detail(
+        db,
+        patient,
+        branch_timezone=ctx.branch_timezone,
+        include_inactive_guardians=include_inactive_guardians,
+    )
 
 
 def _active_guardians(db: Session, patient_id: int) -> list[PatientGuardian]:
-    deact = _deactivated_guardian_ids(db, patient_id)
-    rows = db.scalars(
-        select(PatientGuardian)
-        .where(PatientGuardian.patient_id == patient_id)
-        .order_by(PatientGuardian.is_primary.desc(), PatientGuardian.id.asc())
-    ).all()
-    return [r for r in rows if r.id not in deact]
+    return list(
+        db.scalars(
+            select(PatientGuardian)
+            .where(PatientGuardian.patient_id == patient_id, PatientGuardian.is_active.is_(True))
+            .order_by(PatientGuardian.is_primary.desc(), PatientGuardian.id.asc())
+        ).all()
+    )
 
 
 def update_patient(
@@ -1071,8 +1087,16 @@ def update_patient(
             extra={"patient": _candidate_out(existing, on_date).model_dump()},
         )
 
+    if "dob_is_approximate" in fields_set and payload.dob_is_approximate is not None:
+        new_dob_approx = bool(payload.dob_is_approximate)
+    elif "date_of_birth" in fields_set and payload.date_of_birth is not None and payload.date_of_birth != patient.date_of_birth:
+        new_dob_approx = False
+    else:
+        new_dob_approx = patient.dob_is_approximate
+
     patient.full_name = new_name
     patient.date_of_birth = new_dob
+    patient.dob_is_approximate = new_dob_approx
     patient.sex = new_sex
     patient.phone = new_phone
     patient.address_line = new_addr
@@ -1162,6 +1186,7 @@ def add_guardian(
         phone=norm_phone,
         relationship_value=rel,
         is_primary=make_primary,
+        is_active=True,
         created_by_staff_id=ctx.staff_id,
         updated_by_staff_id=ctx.staff_id,
     )
@@ -1179,8 +1204,7 @@ def add_guardian(
             "Updating primary guardian collides with an existing registered child",
         ) from exc
 
-    deact = _deactivated_guardian_ids(db, patient.id)
-    out = _guardian_out(guardian, deactivated_ids=deact)
+    out = _guardian_out(guardian)
     write_audit(
         db,
         ctx,
@@ -1206,11 +1230,10 @@ def update_guardian(
     if guardian is None or guardian.patient_id != patient.id:
         raise AppError(status.HTTP_404_NOT_FOUND, "GUARDIAN_NOT_FOUND", "Guardian not found")
 
-    deact = _deactivated_guardian_ids(db, patient.id)
-    if guardian.id in deact:
+    if not guardian.is_active:
         raise AppError(status.HTTP_409_CONFLICT, "GUARDIAN_INACTIVE", "Deactivated guardian cannot be edited")
 
-    before = _guardian_out(guardian, deactivated_ids=deact).model_dump()
+    before = _guardian_out(guardian).model_dump()
     fields_set = payload.model_fields_set
 
     if "name" in fields_set and payload.name is not None:
@@ -1240,7 +1263,7 @@ def update_guardian(
                     raise AppError(
                         status.HTTP_422_UNPROCESSABLE_CONTENT,
                         "PRIMARY_GUARDIAN_REQUIRED",
-                        "At least one guardian must remain primary",
+                        "At least one active guardian must remain primary",
                     )
                 other_actives[0].is_primary = True
                 other_actives[0].updated_by_staff_id = ctx.staff_id
@@ -1259,7 +1282,7 @@ def update_guardian(
             "Guardian update collides with an existing registered child",
         ) from exc
 
-    after = _guardian_out(guardian, deactivated_ids=deact)
+    after = _guardian_out(guardian)
     write_audit(
         db,
         ctx,
@@ -1286,35 +1309,51 @@ def deactivate_guardian(
     if guardian is None or guardian.patient_id != patient.id:
         raise AppError(status.HTTP_404_NOT_FOUND, "GUARDIAN_NOT_FOUND", "Guardian not found")
 
-    deact = _deactivated_guardian_ids(db, patient.id)
-    if guardian.id in deact:
+    if not guardian.is_active:
         raise AppError(status.HTTP_409_CONFLICT, "ALREADY_INACTIVE", "Guardian is already deactivated")
 
-    actives = _active_guardians(db, patient.id)
-    remaining = [g for g in actives if g.id != guardian.id]
+    remaining = list(
+        db.scalars(
+            select(PatientGuardian)
+            .where(
+                PatientGuardian.patient_id == patient.id,
+                PatientGuardian.is_active.is_(True),
+                PatientGuardian.id != guardian.id,
+            )
+            .order_by(PatientGuardian.id.asc())
+        ).all()
+    )
     is_minor = calculate_age(patient.date_of_birth, branch_today(ctx.branch_timezone)) < 18
     if is_minor and not remaining:
         raise AppError(
             status.HTTP_409_CONFLICT,
             "LAST_GUARDIAN_REQUIRED",
-            "Patients under 18 must keep at least one guardian",
+            "Patients under 18 must keep at least one active guardian",
         )
 
-    before = _guardian_out(guardian, deactivated_ids=deact).model_dump()
+    before = _guardian_out(guardian).model_dump()
     was_primary = guardian.is_primary
+    now = utc_now()
+    guardian.is_active = False
     guardian.is_primary = False
+    guardian.deactivated_at = now
+    guardian.deactivated_by_staff_id = ctx.staff_id
     guardian.updated_by_staff_id = ctx.staff_id
-    if was_primary and remaining:
-        remaining[0].is_primary = True
-        remaining[0].updated_by_staff_id = ctx.staff_id
 
-    deact.add(guardian.id)
+    reassigned_target: PatientGuardian | None = None
+    reassigned_before: dict[str, Any] | None = None
+    if was_primary and remaining:
+        reassigned_target = remaining[0]
+        reassigned_before = _guardian_out(reassigned_target).model_dump()
+        reassigned_target.is_primary = True
+        reassigned_target.updated_by_staff_id = ctx.staff_id
+
     if patient.no_id_basis == NoIdBasis.CHILD_WITH_GUARDIAN.value and remaining:
         primary = next((g for g in remaining if g.is_primary), remaining[0])
         patient.dedupe_key = compute_dedupe_key(primary.phone, patient.full_name, patient.date_of_birth)
 
     db.flush()
-    after = _guardian_out(guardian, deactivated_ids=deact)
+    after = _guardian_out(guardian)
     write_audit(
         db,
         ctx,
@@ -1326,6 +1365,18 @@ def deactivate_guardian(
         patient_id=patient.id,
         reason=reason.strip() if reason else None,
     )
+    if reassigned_target is not None and reassigned_before is not None:
+        write_audit(
+            db,
+            ctx,
+            action="patient_guardian.primary_reassigned",
+            entity_type="patient_guardian",
+            entity_id=reassigned_target.id,
+            before=reassigned_before,
+            after=_guardian_out(reassigned_target).model_dump(),
+            patient_id=patient.id,
+            reason="Primary guardian reassigned after deactivation",
+        )
     db.commit()
     return after
 

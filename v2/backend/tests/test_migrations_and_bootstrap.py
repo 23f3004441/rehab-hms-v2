@@ -21,8 +21,9 @@ from create_admin import create_admin_user
 from tests.conftest import make_alembic_config
 
 
-def test_alembic_check_zero_drift(db_url: str) -> None:
+def test_alembic_check_zero_drift(db_url: str, db_engine) -> None:
     """Running alembic check against the migrated database must detect zero schema differences."""
+    _ = db_engine
     prev = os.environ.get("DATABASE_URL")
     os.environ["DATABASE_URL"] = db_url
     try:
@@ -44,6 +45,8 @@ def test_alembic_upgrade_downgrade_upgrade_cycle(tmp_path: Path) -> None:
     try:
         cfg = make_alembic_config(url)
         command.upgrade(cfg, "head")
+        command.downgrade(cfg, "0010_views_and_triggers")
+        command.upgrade(cfg, "head")
         command.downgrade(cfg, "base")
         command.upgrade(cfg, "head")
         command.check(cfg)
@@ -55,6 +58,10 @@ def test_alembic_upgrade_downgrade_upgrade_cycle(tmp_path: Path) -> None:
             views = set(insp.get_view_names())
             assert len(tables) == 101
             assert len(views) == 7
+            patient_cols = {c["name"] for c in insp.get_columns("patient")}
+            guardian_cols = {c["name"] for c in insp.get_columns("patient_guardian")}
+            assert "dob_is_approximate" in patient_cols
+            assert {"is_active", "deactivated_at", "deactivated_by_staff_id"}.issubset(guardian_cols)
         finally:
             engine.dispose()
     finally:

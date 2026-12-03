@@ -191,7 +191,10 @@ export function renderPatientsScreen(container, ctx) {
             columns: [
               { label: "Code", key: "code" },
               { label: "Name", key: "full_name" },
-              { label: "Age / Sex", render: (r) => `${r.age}y, ${r.sex}` },
+              {
+                label: "Age / Sex",
+                render: (r) => `${r.age}y${r.dob_is_approximate ? " (approximate)" : ""}, ${r.sex}`,
+              },
               { label: "Phone", key: "masked_phone" },
               { label: "Registered", render: (r) => formatShortDate(r.registered_at) },
               {
