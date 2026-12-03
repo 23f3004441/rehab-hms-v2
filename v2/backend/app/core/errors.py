@@ -1,6 +1,8 @@
 """Standardized error responses and FastAPI exception handlers."""
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -9,18 +11,35 @@ from fastapi.responses import JSONResponse
 class AppError(Exception):
     """Domain or HTTP error serialized into the canonical {"error": {...}} body."""
 
-    def __init__(self, status_code: int, code: str, message: str) -> None:
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        *,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
         self.status_code = status_code
         self.code = code
         self.message = message
+        self.extra = extra
         super().__init__(message)
 
 
-def error_response(status_code: int, code: str, message: str) -> JSONResponse:
+def error_response(
+    status_code: int,
+    code: str,
+    message: str,
+    *,
+    extra: dict[str, Any] | None = None,
+) -> JSONResponse:
     """Build standard JSON error response."""
+    body: dict[str, Any] = {"code": code, "message": message}
+    if extra:
+        body.update(extra)
     return JSONResponse(
         status_code=status_code,
-        content={"error": {"code": code, "message": message}},
+        content={"error": body},
     )
 
 
@@ -29,7 +48,7 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(AppError)
     async def _handle_app_error(_request: Request, exc: AppError) -> JSONResponse:
-        return error_response(exc.status_code, exc.code, exc.message)
+        return error_response(exc.status_code, exc.code, exc.message, extra=exc.extra)
 
     @app.exception_handler(HTTPException)
     async def _handle_http_error(_request: Request, exc: HTTPException) -> JSONResponse:
