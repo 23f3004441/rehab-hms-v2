@@ -14,7 +14,7 @@ from app.core.config import FRONTEND_ROOT
 from app.core.errors import register_exception_handlers
 from app.db.alembic_guard import verify_database_at_head
 from app.db.session import create_db_engine, create_session_factory
-from app.routers import admin_catalogues, admin_roles, admin_staff, audit, auth, patients, settings
+from app.routers import admin_catalogues, admin_roles, admin_staff, audit, auth, enquiries, patients, settings
 
 
 def create_app(database_url: str | None = None) -> FastAPI:
@@ -45,6 +45,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
     application.include_router(admin_roles.router)
     application.include_router(admin_catalogues.router)
     application.include_router(patients.router)
+    application.include_router(enquiries.router)
 
     if FRONTEND_ROOT.exists():
         application.mount("/", StaticFiles(directory=str(FRONTEND_ROOT), html=True), name="frontend")
