@@ -1,4 +1,4 @@
-# HosPAI Rehab v2 Foundation API (`74` Endpoints)
+# HosPAI Rehab v2 Foundation & Module API (`94` Endpoints)
 
 All state-changing routes (`POST`, `PUT`, `PATCH`, `DELETE`) require header `X-Requested-With: hospai` and a same-origin `Origin` or `Referer`. All error responses follow `{"error": {"code": "...", "message": "..."}}`.
 
@@ -105,3 +105,33 @@ All state-changing routes (`POST`, `PUT`, `PATCH`, `DELETE`) require header `X-R
 | `POST` | `/api/catalogues/ref-items` | `admin` (`edit`) | Yes | Duplicate `(list_key, value)` -> `409` |
 | `PUT` | `/api/catalogues/ref-items/{item_id}` | `admin` (`edit`) | Yes | Audited before/after |
 | `POST` | `/api/catalogues/ref-items/{item_id}/deactivate` | `admin` (`edit`) | Yes | Soft deactivation |
+
+## 7. Patients, Guardians & Allergies (`13` endpoints)
+
+| Method | Path | Permission Needed | Audited | Notes |
+|---|---|---|---|---|
+| `GET` | `/api/patients/options` | `patients.list` or `patients.register` (`view`) | No | Active ref items (`id_type`, `referral_source`, `guardian_relationship`) and enums (`sex`, `allergy_severity`, `enquiry_status`, `patient_status`) |
+| `GET` | `/api/patients` | `patients.list` (`view`) | No | Search (`q`), `status`, `not_yet_booked` filter using `unattended_registration_flag_days`, newest first, page size `<= 25`, `visible_patient_filter`, masked phone/ID |
+| `POST` | `/api/patients/check-duplicate` | `patients.register` (`edit`) | No | Non-mutating blur check returning `already_registered` and `possible_duplicates` |
+| `POST` | `/api/patients` | `patients.register` (`edit`) | Yes | Normalizes phone/ID, enforces adult ID and minor guardian rules, `409 ALREADY_REGISTERED` / `POSSIBLE_DUPLICATE`, optional `enquiry_id` conversion, audits `patient_registered` (+ `registration_duplicate_override` when overriding) |
+| `GET` | `/api/patients/{patient_id}` | `patients.list` (`view`) | Yes | Full demographics, full ID, guardians, allergies; enforces `visible_patient_filter` (`403 OUT_OF_SCOPE` + `can_break_glass`); throttles `patient_viewed` audit to once per user per patient per 10 min |
+| `PUT` | `/api/patients/{patient_id}` | `patients.register` (`edit`) | Yes | Edits demographics/ID/DOB; changing ID or DOB requires `reason` (`>= 10` chars), re-runs uniqueness, writes before/after |
+| `POST` | `/api/patients/{patient_id}/guardians` | `patients.register` (`edit`) | Yes | Adds guardian, normalizes phone, syncs child `dedupe_key` if primary |
+| `PUT` | `/api/patients/{patient_id}/guardians/{guardian_id}` | `patients.register` (`edit`) | Yes | Edits guardian and primary flag, syncs child `dedupe_key` |
+| `POST` | `/api/patients/{patient_id}/guardians/{guardian_id}/deactivate` | `patients.register` (`edit`) | Yes | Soft deactivation (`is_primary=false`, never deleted); blocks last guardian for patients under 18 (`409`) |
+| `POST` | `/api/patients/{patient_id}/allergies` | `patients.register` (`edit`) | Yes | Records active allergy (`mild`, `moderate`, `severe`) |
+| `PUT` | `/api/patients/{patient_id}/allergies/{allergy_id}` | `patients.register` (`edit`) | Yes | Edits or deactivates (`is_active=false`) allergy |
+| `POST` | `/api/patients/{patient_id}/deactivate` | `admin` (`edit`) | Yes | Requires `reason`, sets status `inactive` (remains searchable) |
+| `POST` | `/api/patients/{patient_id}/reactivate` | `admin` (`edit`) | Yes | Requires `reason`, restores status `active` |
+
+## 8. Enquiries & Follow-ups (`7` endpoints)
+
+| Method | Path | Permission Needed | Audited | Notes |
+|---|---|---|---|---|
+| `GET` | `/api/enquiries` | `patients.list` (`view`) | No | Search (`q`), `status` filter, newest first, page size `<= 25`, latest follow-up summary |
+| `GET` | `/api/enquiries/{enquiry_id}` | `patients.list` (`view`) | No | Full enquiry detail with ordered follow-up notes |
+| `POST` | `/api/enquiries` | `patients.register` (`edit`) | Yes | Generates `ENQ-XXXXXX` code, normalizes phone, validates `referral_source` |
+| `PUT` | `/api/enquiries/{enquiry_id}` | `patients.register` (`edit`) | Yes | Updates enquiry fields before conversion |
+| `POST` | `/api/enquiries/{enquiry_id}/followups` | `patients.register` (`edit`) | Yes | Appends note and moves `open` to `follow_up` |
+| `POST` | `/api/enquiries/{enquiry_id}/lost` | `patients.register` (`edit`) | Yes | Mandatory `reason`, sets status `lost` |
+| `POST` | `/api/enquiries/{enquiry_id}/convert` | `patients.register` (`edit`) | Yes | Marks `converted` and links `converted_patient_id` |
