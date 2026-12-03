@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HosPAI Rehab v2</title>
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div id="app-root" class="app-layout">
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="brand-mark">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span class="brand-title">HosPAI Rehab</span>
+      </div>
+      <nav aria-label="Sections">
+        <ul id="sidebar-nav" class="nav-list"></ul>
+      </nav>
+    </aside>
+
+    <div class="main-column">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span id="branch-badge" class="branch-pill">Loading...</span>
+        </div>
+        <div class="topbar-right">
+          <div class="user-summary">
+            <div id="topbar-user-name" class="user-name"></div>
+            <div id="topbar-user-roles" class="user-roles"></div>
+          </div>
+          <div class="menu-wrap">
+            <button id="user-menu-btn" type="button" class="btn btn-sm" aria-haspopup="true" aria-expanded="false">Account</button>
+            <div id="user-menu-dropdown" class="menu-dropdown hidden" role="menu">
+              <button id="menu-change-pw" type="button" class="menu-dropdown-item" role="menuitem">Change password</button>
+              <button id="menu-logout" type="button" class="menu-dropdown-item danger" role="menuitem">Log out</button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main id="page-root" class="page-content">
+        <div class="card empty-state">Loading workspace...</div>
+      </main>
+    </div>
+  </div>
+
+  <div id="drawer-root"></div>
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-stack" aria-live="polite"></div>
+
+  <script type="module" src="/js/shell.js"></script>
+</body>
+</html>
