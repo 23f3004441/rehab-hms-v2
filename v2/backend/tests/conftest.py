@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import shutil
 import sys
 from collections.abc import Generator
 from datetime import date, datetime, timezone
@@ -11,6 +12,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
@@ -24,8 +26,16 @@ for path in (str(BACKEND_DIR), str(SCRIPTS_DIR)):
 import app.models  # noqa: E402, F401
 from app.db.codes import CODE_PREFIXES, next_code  # noqa: E402
 from app.db.session import create_db_engine  # noqa: E402
+from app.main import create_app  # noqa: E402
 from app.models.foundation import Branch, Staff  # noqa: E402
 from app.models.patients import Patient  # noqa: E402
+from bootstrap import run_bootstrap  # noqa: E402
+from create_admin import create_admin_user  # noqa: E402
+
+CSRF_HEADERS: dict[str, str] = {
+    "X-Requested-With": "hospai",
+    "Origin": "http://testserver",
+}
 
 
 def make_alembic_config(db_url: str) -> Config:
@@ -137,3 +147,54 @@ def create_patient(
     session.add(patient)
     session.flush()
     return patient
+
+
+@pytest.fixture(scope="session")
+def migrated_template_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Create one Alembic-migrated bootstrapped template SQLite file per test session."""
+    tpl_path = tmp_path_factory.mktemp("hospai_v2_tpl") / "template.db"
+    url = f"sqlite:///{tpl_path.as_posix()}"
+    prev = os.environ.get("DATABASE_URL")
+    os.environ["DATABASE_URL"] = url
+    try:
+        cfg = make_alembic_config(url)
+        command.upgrade(cfg, "head")
+        engine = create_db_engine(url)
+        try:
+            with Session(bind=engine) as sess:
+                with sess.begin():
+                    run_bootstrap(sess)
+                    create_admin_user(
+                        sess,
+                        username="admin",
+                        password="AdminPass!123",
+                        full_name="System Admin",
+                    )
+        finally:
+            engine.dispose()
+    finally:
+        if prev is None:
+            os.environ.pop("DATABASE_URL", None)
+        else:
+            os.environ["DATABASE_URL"] = prev
+    return tpl_path
+
+
+@pytest.fixture()
+def api_env(migrated_template_db: Path, tmp_path: Path) -> Generator[tuple[TestClient, Engine, str], None, None]:
+    """Provide an isolated FastAPI TestClient + SQLAlchemy Engine backed by an Alembic-migrated DB copy."""
+    db_file = tmp_path / "api_test.db"
+    shutil.copy2(migrated_template_db, db_file)
+    url = f"sqlite:///{db_file.as_posix()}"
+    app = create_app(url)
+    with TestClient(app) as client:
+        yield client, app.state.engine, url
+
+
+def api_login(client: TestClient, username: str = "admin", password: str = "AdminPass!123"):
+    """Helper to sign into a TestClient using valid CSRF headers."""
+    return client.post(
+        "/api/auth/login",
+        json={"username": username, "password": password},
+        headers=CSRF_HEADERS,
+    )
