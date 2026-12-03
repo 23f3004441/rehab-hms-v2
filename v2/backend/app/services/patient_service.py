@@ -422,6 +422,10 @@ def get_patient_options(db: Session) -> PatientOptionsOut:
             OptionItemOut(value=e.value, label=e.value.replace("_", " ").capitalize())
             for e in EnquiryStatus
         ],
+        patient_statuses=[
+            OptionItemOut(value=s.value, label=s.value.capitalize())
+            for s in PatientStatus
+        ],
     )
 
 

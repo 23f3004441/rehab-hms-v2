@@ -1,0 +1,559 @@
+import { apiRequest } from "../api.js";
+import {
+  clear,
+  createFormField,
+  el,
+  renderError,
+  renderLoading,
+  showToast,
+} from "../ui.js";
+
+function calcAgeOnToday(dobStr) {
+  if (!dobStr) return null;
+  const parts = dobStr.split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+  const [y, m, d] = parts;
+  const today = new Date();
+  let age = today.getFullYear() - y;
+  if (today.getMonth() + 1 < m || (today.getMonth() + 1 === m && today.getDate() < d)) {
+    age -= 1;
+  }
+  return age;
+}
+
+function formatAadhaarDigits(raw) {
+  const digits = String(raw || "").replace(/\D+/g, "").slice(0, 12);
+  return digits.replace(/(\d{4})(?=\d)/g, "$1 ");
+}
+
+export function renderPrimaryPostSaveAction(patient, ctx) {
+  // Single hook point: in Calendar phase, swap this button to "Book assessment".
+  return el("button", {
+    type: "button",
+    class: "btn btn-primary",
+    text: "Open patient",
+    onClick: () => ctx.navigate({ view: "patient-record", patientId: patient.id }),
+  });
+}
+
+export function renderPatientRegisterScreen(container, ctx, prefill = null) {
+  let options = null;
+
+  async function init() {
+    renderLoading(container, "Loading registration form...");
+    try {
+      options = await apiRequest("/api/patients/options");
+      renderForm();
+    } catch (err) {
+      renderError(container, err.message || "Could not load registration options.", init);
+    }
+  }
+
+  function renderForm() {
+    clear(container);
+
+    const header = el("div", { class: "page-header" }, [
+      el("h1", {
+        class: "page-title",
+        text: prefill?.enquiry_code ? `Register patient (from ${prefill.enquiry_code})` : "Register patient",
+      }),
+    ]);
+
+    const errorBox = el("div", { class: "error-box hidden" });
+    const blurNotice = el("div", { class: "notice-box hidden" });
+
+    // Card 1: Who
+    const fName = createFormField({
+      id: "reg-name",
+      label: "Full name",
+      value: prefill?.full_name || "",
+      required: true,
+    });
+    const useAgeChk = el("input", { id: "reg-use-age", type: "checkbox" });
+    const approxBadge = el("span", { class: "badge badge-notice hidden", text: "approximate" });
+    const fDob = createFormField({ id: "reg-dob", label: "Date of birth", type: "date", required: true });
+    const fAge = createFormField({
+      id: "reg-age",
+      label: "Age (years)",
+      type: "number",
+      step: "1",
+      placeholder: "Converts to 1 Jan birth date",
+    });
+    fAge.classList.add("hidden");
+
+    const fSex = createFormField({
+      id: "reg-sex",
+      label: "Sex",
+      type: "select",
+      required: true,
+      options: [{ value: "", label: "Select sex" }, ...(options.sexes || [])],
+    });
+    const fPhone = createFormField({
+      id: "reg-phone",
+      label: "Phone (Indian mobile)",
+      value: prefill?.phone || "",
+      required: true,
+      placeholder: "10 digits (with or without +91)",
+    });
+
+    const cardWho = el("section", { class: "card" }, [
+      el("h2", { class: "section-heading", text: "Who" }),
+      fName,
+      el("div", { class: "inline-gap" }, [
+        el("label", { class: "checkbox-row" }, [useAgeChk, el("span", { text: "Enter age instead" })]),
+        approxBadge,
+      ]),
+      el("div", { class: "form-grid" }, [fDob, fAge, fSex, fPhone]),
+    ]);
+
+    // Card 2: Where
+    const fAddr = createFormField({ id: "reg-addr", label: "Address line", required: true });
+    const fCity = createFormField({ id: "reg-city", label: "City", required: true });
+    const fState = createFormField({ id: "reg-state", label: "State" });
+    const fPincode = createFormField({ id: "reg-pincode", label: "Pincode" });
+
+    const cardWhere = el("section", { class: "card" }, [
+      el("h2", { class: "section-heading", text: "Where" }),
+      fAddr,
+      el("div", { class: "form-grid" }, [fCity, fState, fPincode]),
+    ]);
+
+    // Card 3: Identity and guardian
+    const childNoIdWrap = el("div", { class: "form-field hidden" });
+    const childNoIdChk = el("input", { id: "reg-child-no-id", type: "checkbox" });
+    childNoIdWrap.appendChild(
+      el("label", { class: "checkbox-row" }, [childNoIdChk, el("span", { text: "Child without ID" })])
+    );
+
+    const idFieldsWrap = el("div", { class: "form-grid" });
+    const fIdType = createFormField({
+      id: "reg-id-type",
+      label: "ID type",
+      type: "select",
+      options: [{ value: "", label: "Select ID type" }, ...(options.id_types || [])],
+    });
+    const fIdNumber = createFormField({
+      id: "reg-id-number",
+      label: "ID number",
+      placeholder: "12-digit Aadhaar or 5-20 char ID",
+    });
+    idFieldsWrap.append(fIdType, fIdNumber);
+
+    const guardianBlock = el("div", { class: "soft-panel hidden stack-gap" }, [
+      el("h3", { class: "section-heading", text: "Guardian details (required under 18)" }),
+    ]);
+    const fGuardName = createFormField({ id: "reg-guard-name", label: "Guardian name" });
+    const fGuardPhone = createFormField({ id: "reg-guard-phone", label: "Guardian phone" });
+    const fGuardRel = createFormField({
+      id: "reg-guard-rel",
+      label: "Relationship",
+      type: "select",
+      options: [{ value: "", label: "Select relationship" }, ...(options.guardian_relationships || [])],
+    });
+    guardianBlock.appendChild(el("div", { class: "form-grid" }, [fGuardName, fGuardPhone, fGuardRel]));
+
+    const fRefSource = createFormField({
+      id: "reg-ref-source",
+      label: "Referral source",
+      type: "select",
+      value: prefill?.referral_source_value || "",
+      options: [{ value: "", label: "Select referral source" }, ...(options.referral_sources || [])],
+    });
+    const fReferredBy = createFormField({ id: "reg-referred-by", label: "Referred by" });
+
+    // Optional allergies list
+    const allergyRowsHost = el("div", { class: "stack-gap" });
+    const allergyRows = [];
+
+    function addAllergyRow() {
+      const subIn = el("input", { type: "text", class: "form-control", placeholder: "Substance" });
+      const reactIn = el("input", { type: "text", class: "form-control", placeholder: "Reaction" });
+      const sevSel = el(
+        "select",
+        { class: "form-control" },
+        (options.allergy_severities || []).map((s) => el("option", { value: s.value, text: s.label }))
+      );
+      const rowObj = { subIn, reactIn, sevSel, node: null };
+      const removeBtn = el("button", {
+        type: "button",
+        class: "btn-link",
+        text: "Remove",
+        onClick: () => {
+          const idx = allergyRows.indexOf(rowObj);
+          if (idx >= 0) allergyRows.splice(idx, 1);
+          rowObj.node.remove();
+        },
+      });
+      rowObj.node = el("div", { class: "form-grid" }, [subIn, reactIn, sevSel, removeBtn]);
+      allergyRows.push(rowObj);
+      allergyRowsHost.appendChild(rowObj.node);
+    }
+
+    const cardIdentity = el("section", { class: "card stack-gap" }, [
+      el("h2", { class: "section-heading", text: "Identity and guardian" }),
+      childNoIdWrap,
+      idFieldsWrap,
+      guardianBlock,
+      el("div", { class: "form-grid" }, [fRefSource, fReferredBy]),
+      el("div", { class: "stack-gap" }, [
+        el("div", { class: "inline-gap" }, [
+          el("strong", { text: "Allergies (optional)" }),
+          el("button", { type: "button", class: "btn-link", text: "Add allergy", onClick: addAllergyRow }),
+        ]),
+        allergyRowsHost,
+      ]),
+    ]);
+
+    const dobInput = fDob.querySelector("#reg-dob");
+    const ageInput = fAge.querySelector("#reg-age");
+    const nameInput = fName.querySelector("#reg-name");
+    const phoneInput = fPhone.querySelector("#reg-phone");
+    const idTypeSelect = fIdType.querySelector("#reg-id-type");
+    const idNumberInput = fIdNumber.querySelector("#reg-id-number");
+    const guardNameInput = fGuardName.querySelector("#reg-guard-name");
+    const guardPhoneInput = fGuardPhone.querySelector("#reg-guard-phone");
+    const guardRelSelect = fGuardRel.querySelector("#reg-guard-rel");
+
+    function updateDobFromAge() {
+      const val = ageInput.value.trim();
+      if (!val) {
+        dobInput.value = "";
+        syncMinorState();
+        return;
+      }
+      const n = Number(val);
+      if (!Number.isNaN(n) && n >= 0 && n <= 130) {
+        const birthYear = new Date().getFullYear() - Math.floor(n);
+        dobInput.value = `${birthYear}-01-01`;
+      }
+      syncMinorState();
+    }
+
+    function syncMinorState() {
+      const age = calcAgeOnToday(dobInput.value);
+      const isMinor = age !== null && age < 18;
+      if (isMinor) {
+        childNoIdWrap.classList.remove("hidden");
+        guardianBlock.classList.remove("hidden");
+        guardNameInput.required = true;
+        guardPhoneInput.required = true;
+        guardRelSelect.required = true;
+      } else {
+        childNoIdChk.checked = false;
+        childNoIdWrap.classList.add("hidden");
+        guardianBlock.classList.add("hidden");
+        guardNameInput.required = false;
+        guardPhoneInput.required = false;
+        guardRelSelect.required = false;
+      }
+      if (childNoIdChk.checked && isMinor) {
+        idFieldsWrap.classList.add("hidden");
+        idTypeSelect.value = "";
+        idNumberInput.value = "";
+      } else {
+        idFieldsWrap.classList.remove("hidden");
+      }
+    }
+
+    useAgeChk.addEventListener("change", () => {
+      if (useAgeChk.checked) {
+        fDob.classList.add("hidden");
+        dobInput.required = false;
+        fAge.classList.remove("hidden");
+        ageInput.required = true;
+        approxBadge.classList.remove("hidden");
+        updateDobFromAge();
+      } else {
+        fAge.classList.add("hidden");
+        ageInput.required = false;
+        fDob.classList.remove("hidden");
+        dobInput.required = true;
+        approxBadge.classList.add("hidden");
+        syncMinorState();
+      }
+    });
+
+    ageInput.addEventListener("input", updateDobFromAge);
+    dobInput.addEventListener("change", syncMinorState);
+    childNoIdChk.addEventListener("change", syncMinorState);
+
+    idNumberInput.addEventListener("input", () => {
+      if (idTypeSelect.value.trim().toLowerCase() === "aadhaar") {
+        idNumberInput.value = formatAadhaarDigits(idNumberInput.value);
+      }
+    });
+    idTypeSelect.addEventListener("change", () => {
+      if (idTypeSelect.value.trim().toLowerCase() === "aadhaar") {
+        idNumberInput.value = formatAadhaarDigits(idNumberInput.value);
+      }
+    });
+
+    function collectPayload(confirmOverride = false) {
+      const age = calcAgeOnToday(dobInput.value);
+      const isMinor = age !== null && age < 18;
+      const guardians = [];
+      if (isMinor && (guardNameInput.value.trim() || guardPhoneInput.value.trim() || guardRelSelect.value)) {
+        guardians.push({
+          name: guardNameInput.value.trim(),
+          phone: guardPhoneInput.value.trim(),
+          relationship_value: guardRelSelect.value,
+          is_primary: true,
+        });
+      }
+      const allergies = [];
+      for (const r of allergyRows) {
+        const sub = r.subIn.value.trim();
+        if (sub) {
+          allergies.push({
+            substance: sub,
+            reaction: r.reactIn.value.trim() || null,
+            severity: r.sevSel.value,
+          });
+        }
+      }
+      return {
+        full_name: nameInput.value.trim(),
+        date_of_birth: dobInput.value || null,
+        sex: fSex.querySelector("#reg-sex").value,
+        phone: phoneInput.value.trim(),
+        address_line: fAddr.querySelector("#reg-addr").value.trim(),
+        city: fCity.querySelector("#reg-city").value.trim(),
+        state: fState.querySelector("#reg-state").value.trim() || null,
+        pincode: fPincode.querySelector("#reg-pincode").value.trim() || null,
+        id_type_value: childNoIdChk.checked ? null : (idTypeSelect.value || null),
+        id_number: childNoIdChk.checked ? null : (idNumberInput.value.trim() || null),
+        no_id_basis: isMinor && childNoIdChk.checked ? "child_with_guardian" : null,
+        referral_source_value: fRefSource.querySelector("#reg-ref-source").value || null,
+        referred_by: fReferredBy.querySelector("#reg-referred-by").value.trim() || null,
+        guardians,
+        allergies,
+        confirm_not_duplicate: confirmOverride,
+        enquiry_id: prefill?.enquiry_id || null,
+      };
+    }
+
+    async function runBlurCheck() {
+      const payload = collectPayload(false);
+      if (!payload.phone && !payload.id_number) return;
+      try {
+        const res = await apiRequest("/api/patients/check-duplicate", {
+          method: "POST",
+          body: {
+            full_name: payload.full_name || null,
+            date_of_birth: payload.date_of_birth || null,
+            phone: payload.phone || null,
+            id_type_value: payload.id_type_value || null,
+            id_number: payload.id_number || null,
+            guardians: payload.guardians || [],
+          },
+        });
+        const candidates = [];
+        if (res.already_registered) candidates.push(res.already_registered);
+        for (const p of res.possible_duplicates || []) {
+          if (!candidates.some((c) => c.id === p.id)) candidates.push(p);
+        }
+        if (candidates.length === 0) {
+          blurNotice.classList.add("hidden");
+          clear(blurNotice);
+          return;
+        }
+        clear(blurNotice);
+        blurNotice.appendChild(el("strong", { text: "This patient may already be registered" }));
+        for (const c of candidates) {
+          blurNotice.appendChild(
+            el("div", { class: "inline-gap" }, [
+              el("span", { text: `${c.full_name} (${c.code}, ${c.age}y ${c.sex}, ${c.masked_phone})` }),
+              el("button", {
+                type: "button",
+                class: "btn-link",
+                text: "Open patient",
+                onClick: () => ctx.navigate({ view: "patient-record", patientId: c.id }),
+              }),
+            ])
+          );
+        }
+        blurNotice.classList.remove("hidden");
+      } catch (_err) {
+        // Silent best-effort on blur
+      }
+    }
+
+    phoneInput.addEventListener("blur", runBlurCheck);
+    idNumberInput.addEventListener("blur", runBlurCheck);
+    guardPhoneInput.addEventListener("blur", runBlurCheck);
+
+    const saveBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save patient" });
+    const formEl = el("form", {
+      class: "stack-gap single-col-form",
+      onSubmit: async (ev) => {
+        ev.preventDefault();
+        errorBox.classList.add("hidden");
+        const payload = collectPayload(false);
+        await submitPatient(payload);
+      },
+    }, [
+      errorBox,
+      blurNotice,
+      cardWho,
+      cardWhere,
+      cardIdentity,
+      el("div", { class: "inline-gap" }, [
+        saveBtn,
+        el("button", {
+          type: "button",
+          class: "btn-link",
+          text: "Cancel",
+          onClick: () => ctx.navigate({ view: "patients" }),
+        }),
+      ]),
+    ]);
+
+    async function submitPatient(payload) {
+      saveBtn.disabled = true;
+      try {
+        const created = await apiRequest("/api/patients", { method: "POST", body: payload });
+        showToast(`Registered ${created.full_name} (${created.code}).`);
+        renderSuccessView(created);
+      } catch (err) {
+        if (err.code === "ALREADY_REGISTERED" && err.details?.patient) {
+          renderAlreadyRegisteredView(err.details.patient);
+          return;
+        }
+        if (err.code === "POSSIBLE_DUPLICATE" && Array.isArray(err.details?.candidates)) {
+          renderPossibleDuplicateView(err.details.candidates, payload);
+          return;
+        }
+        errorBox.textContent = err.message || "Could not register patient.";
+        errorBox.classList.remove("hidden");
+      } finally {
+        saveBtn.disabled = false;
+      }
+    }
+
+    function renderFormHolder() {
+      clear(container);
+      container.append(header, formEl);
+    }
+
+    function renderSuccessView(patient) {
+      clear(container);
+      container.append(
+        el("div", { class: "page-header" }, [el("h1", { class: "page-title", text: "Patient registered" })]),
+        el("div", { class: "single-col-form stack-gap" }, [
+          el("div", { class: "success-box", text: "Patient record saved successfully." }),
+          el("div", { class: "card stack-gap" }, [
+            el("h2", { class: "section-heading", text: patient.full_name }),
+            el("div", { text: `Code: ${patient.code}` }),
+            el("div", { text: `Age / Sex: ${patient.age}y, ${patient.sex}` }),
+            el("div", { text: `Phone: ${patient.phone}` }),
+            el("div", { class: "inline-gap" }, [
+              renderPrimaryPostSaveAction(patient, ctx),
+              el("button", {
+                type: "button",
+                class: "btn-link",
+                text: "Register another",
+                onClick: () => renderPatientRegisterScreen(container, ctx, null),
+              }),
+            ]),
+          ]),
+        ])
+      );
+    }
+
+    function renderAlreadyRegisteredView(existing) {
+      clear(container);
+      container.append(
+        el("div", { class: "page-header" }, [el("h1", { class: "page-title", text: "Already registered" })]),
+        el("div", { class: "single-col-form stack-gap" }, [
+          el("div", { class: "notice-box", text: "This person is already registered. Nothing was saved." }),
+          el("div", { class: "card stack-gap" }, [
+            el("h2", { class: "section-heading", text: existing.full_name }),
+            el("div", { text: `Code: ${existing.code}` }),
+            el("div", { text: `Age / Sex: ${existing.age}y, ${existing.sex}` }),
+            el("div", { text: `Phone: ${existing.masked_phone}` }),
+            el("div", { class: "inline-gap" }, [
+              el("button", {
+                type: "button",
+                class: "btn btn-primary",
+                text: "Open patient",
+                onClick: () => ctx.navigate({ view: "patient-record", patientId: existing.id }),
+              }),
+              el("button", {
+                type: "button",
+                class: "btn-link",
+                text: "Back",
+                onClick: renderFormHolder,
+              }),
+            ]),
+          ]),
+        ])
+      );
+    }
+
+    function renderPossibleDuplicateView(candidates, pendingPayload) {
+      clear(container);
+      const confirmBtn = el("button", {
+        type: "button",
+        class: "btn btn-primary",
+        text: "This is a different person, save",
+        onClick: async () => {
+          confirmBtn.disabled = true;
+          try {
+            const created = await apiRequest("/api/patients", {
+              method: "POST",
+              body: { ...pendingPayload, confirm_not_duplicate: true },
+            });
+            showToast(`Registered ${created.full_name} (${created.code}).`);
+            renderSuccessView(created);
+          } catch (err) {
+            if (err.code === "ALREADY_REGISTERED" && err.details?.patient) {
+              renderAlreadyRegisteredView(err.details.patient);
+              return;
+            }
+            renderFormHolder();
+            errorBox.textContent = err.message || "Could not complete registration.";
+            errorBox.classList.remove("hidden");
+          } finally {
+            confirmBtn.disabled = false;
+          }
+        },
+      });
+
+      container.append(
+        el("div", { class: "page-header" }, [el("h1", { class: "page-title", text: "Possible duplicate" })]),
+        el("div", { class: "single-col-form stack-gap" }, [
+          el("div", {
+            class: "notice-box",
+            text: "A patient with the same phone number and a similar name already exists. Open an existing patient or confirm this is a different person.",
+          }),
+          el("div", { class: "card stack-gap" }, [
+            ...candidates.map((c) =>
+              el("div", { class: "record-item-row" }, [
+                el("span", { text: `${c.full_name} (${c.code}, ${c.age}y ${c.sex}, ${c.masked_phone})` }),
+                el("button", {
+                  type: "button",
+                  class: "btn-link",
+                  text: "Open",
+                  onClick: () => ctx.navigate({ view: "patient-record", patientId: c.id }),
+                }),
+              ])
+            ),
+            el("div", { class: "inline-gap" }, [
+              confirmBtn,
+              el("button", {
+                type: "button",
+                class: "btn-link",
+                text: "Back",
+                onClick: renderFormHolder,
+              }),
+            ]),
+          ]),
+        ])
+      );
+    }
+
+    renderFormHolder();
+  }
+
+  init();
+}

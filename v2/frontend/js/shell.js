@@ -4,10 +4,13 @@ import { renderHomeScreen } from "./screens/home.js";
 import { renderPlaceholderScreen } from "./screens/placeholder.js";
 import { renderChangePasswordScreen } from "./screens/change_password.js";
 import { renderAdminScreen } from "./screens/admin.js";
+import { renderPatientsScreen } from "./screens/patients.js";
+import { renderPatientRegisterScreen } from "./screens/patient_register.js";
+import { renderPatientRecordScreen } from "./screens/patient_record.js";
 
 const SCREEN_REGISTRY = {
   Home: (container, ctx) => renderHomeScreen(container, ctx),
-  Patients: (container) => renderPlaceholderScreen(container, "Patients"),
+  Patients: (container, ctx) => renderPatientsScreen(container, ctx),
   Calendar: (container) => renderPlaceholderScreen(container, "Calendar"),
   Inpatient: (container) => renderPlaceholderScreen(container, "Inpatient"),
   Billing: (container) => renderPlaceholderScreen(container, "Billing"),
@@ -21,6 +24,25 @@ const state = {
   me: null,
   activeMenu: "Home",
   activeAdminTab: "Staff",
+  patientTab: "Patients",
+  patientRoute: null,
+  navigate(target) {
+    closeDrawer();
+    if (!target || target.view === "patients") {
+      state.activeMenu = "Patients";
+      state.patientRoute = null;
+      window.location.hash = "#/patients";
+    } else if (target.view === "patient-register") {
+      state.activeMenu = "Patients";
+      state.patientRoute = { view: "register", prefill: target.prefill || null };
+      window.location.hash = "#/patients/register";
+    } else if (target.view === "patient-record") {
+      state.activeMenu = "Patients";
+      state.patientRoute = { view: "record", patientId: target.patientId };
+      window.location.hash = `#/patients/${target.patientId}`;
+    }
+    renderActiveScreen();
+  },
 };
 
 function renderTopbar(me) {
@@ -41,6 +63,12 @@ function renderSidebar(menuItems) {
       onClick: () => {
         closeDrawer();
         state.activeMenu = label;
+        state.patientRoute = null;
+        if (label === "Patients") {
+          window.location.hash = "#/patients";
+        } else if (window.location.hash.startsWith("#/patients")) {
+          window.location.hash = "";
+        }
         renderSidebar(state.me.menu || []);
         renderActiveScreen();
       },
@@ -68,10 +96,36 @@ function renderActiveScreen() {
   const allowed = state.me.menu || [];
   if (!allowed.includes(state.activeMenu)) {
     state.activeMenu = allowed[0] || "Home";
+    state.patientRoute = null;
   }
   renderSidebar(allowed);
+  if (state.activeMenu === "Patients" && state.patientRoute?.view === "register") {
+    renderPatientRegisterScreen(root, state, state.patientRoute.prefill || null);
+    return;
+  }
+  if (state.activeMenu === "Patients" && state.patientRoute?.view === "record") {
+    renderPatientRecordScreen(root, state, state.patientRoute.patientId);
+    return;
+  }
   const renderer = SCREEN_REGISTRY[state.activeMenu] || SCREEN_REGISTRY.Home;
   renderer(root, state);
+}
+
+function applyHashRoute() {
+  const hash = window.location.hash || "";
+  if (hash === "#/patients" || hash === "#patients") {
+    state.activeMenu = "Patients";
+    state.patientRoute = null;
+  } else if (hash === "#/patients/register" || hash === "#patients/register") {
+    state.activeMenu = "Patients";
+    state.patientRoute = { view: "register", prefill: state.patientRoute?.prefill || null };
+  } else {
+    const match = hash.match(/^#\/?patients\/(\d+)$/);
+    if (match) {
+      state.activeMenu = "Patients";
+      state.patientRoute = { view: "record", patientId: Number(match[1]) };
+    }
+  }
 }
 
 async function bootWorkspace() {
@@ -79,6 +133,7 @@ async function bootWorkspace() {
   try {
     const me = await apiRequest("/api/me");
     state.me = me;
+    applyHashRoute();
     renderTopbar(me);
     renderActiveScreen();
   } catch (err) {
@@ -132,6 +187,12 @@ function setupUserMenu() {
     }
   });
 }
+
+window.addEventListener("hashchange", () => {
+  if (!state.me || state.me.must_change_password) return;
+  applyHashRoute();
+  renderActiveScreen();
+});
 
 setupUserMenu();
 bootWorkspace();

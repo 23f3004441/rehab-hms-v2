@@ -701,3 +701,93 @@ textarea {
     grid-template-columns: 1fr;
   }
 }
+
+/* Patient module helpers */
+.btn-link {
+  background: transparent;
+  border: none;
+  padding: 4px 6px;
+  color: var(--primary);
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.btn-link:hover {
+  color: var(--primary-hover);
+}
+
+.chip-btn {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.chip-btn.active {
+  background: var(--notice);
+  border-color: var(--notice-border);
+  color: var(--text);
+}
+
+.badge-notice {
+  background: var(--notice);
+  border: 1px solid var(--notice-border);
+  color: var(--text);
+}
+
+.badge-danger {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  border: 1px solid var(--danger-text);
+}
+
+.single-col-form {
+  max-width: 720px;
+}
+
+.workspace-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.patient-header-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.record-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.record-item-row:last-child {
+  border-bottom: none;
+}
+
+.followup-item {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+}

@@ -20,6 +20,7 @@ class PatientOptionsOut(BaseModel):
     sexes: list[OptionItemOut]
     allergy_severities: list[OptionItemOut]
     enquiry_statuses: list[OptionItemOut]
+    patient_statuses: list[OptionItemOut]
 
 
 class GuardianInput(BaseModel):

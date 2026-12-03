@@ -2,10 +2,11 @@ const CSRF_HEADER = "X-Requested-With";
 const CSRF_VALUE = "hospai";
 
 export class ApiError extends Error {
-  constructor(status, code, message) {
+  constructor(status, code, message, details = {}) {
     super(message);
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -39,7 +40,7 @@ export async function apiRequest(path, options = {}) {
   if (!response.ok) {
     const code = data?.error?.code || `HTTP_${response.status}`;
     const message = data?.error?.message || `Request failed (${response.status})`;
-    throw new ApiError(response.status, code, message);
+    throw new ApiError(response.status, code, message, data?.error || {});
   }
 
   return data;

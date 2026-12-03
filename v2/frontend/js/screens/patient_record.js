@@ -1,0 +1,529 @@
+import { apiRequest } from "../api.js";
+import {
+  clear,
+  confirmDialog,
+  createFormField,
+  createMoreMenu,
+  el,
+  openDrawer,
+  openModal,
+  renderError,
+  renderLoading,
+  showToast,
+} from "../ui.js";
+
+export function renderPatientRecordScreen(container, ctx, patientId) {
+  const perms = ctx.me.permissions || {};
+  const canRegister = (perms["patients.register"] || "none") === "edit";
+  const isAdminEdit = (perms.admin || "none") === "edit";
+  let options = null;
+  let patient = null;
+
+  async function ensureOptions() {
+    if (options) return options;
+    options = await apiRequest("/api/patients/options");
+    return options;
+  }
+
+  async function loadPatient() {
+    renderLoading(container, "Loading patient record...");
+    try {
+      patient = await apiRequest(`/api/patients/${patientId}`);
+      renderRecord();
+    } catch (err) {
+      if (err.code === "OUT_OF_SCOPE") {
+        renderOutOfScope(Boolean(err.details?.can_break_glass));
+        return;
+      }
+      renderError(container, err.message || "Could not load patient record.", loadPatient);
+    }
+  }
+
+  function renderOutOfScope(canBreakGlass) {
+    clear(container);
+    const openBreakGlassModal = () => {
+      const errorBox = el("div", { class: "error-box hidden" });
+      const fReason = createFormField({
+        id: "bg-reason",
+        label: "Reason for emergency access (min 10 characters)",
+        type: "textarea",
+        required: true,
+      });
+      const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Confirm access" });
+      const form = el("form", {
+        onSubmit: async (ev) => {
+          ev.preventDefault();
+          errorBox.classList.add("hidden");
+          const reason = fReason.querySelector("#bg-reason").value.trim();
+          if (reason.length < 10) {
+            errorBox.textContent = "Please provide a reason of at least 10 characters.";
+            errorBox.classList.remove("hidden");
+            return;
+          }
+          submitBtn.disabled = true;
+          try {
+            await apiRequest(`/api/patients/${patientId}/break-glass`, {
+              method: "POST",
+              body: { reason },
+            });
+            modal.close();
+            showToast("Temporary break-glass access granted and recorded.");
+            await loadPatient();
+          } catch (err) {
+            errorBox.textContent = err.message || "Break-glass request failed.";
+            errorBox.classList.remove("hidden");
+          } finally {
+            submitBtn.disabled = false;
+          }
+        },
+      }, [errorBox, fReason, submitBtn]);
+      const modal = openModal({ title: "Open with a reason", body: form });
+    };
+
+    container.append(
+      el("div", { class: "page-header" }, [
+        el("h1", { class: "page-title", text: "Patient record" }),
+        el("button", {
+          type: "button",
+          class: "btn-link",
+          text: "Back to Patients",
+          onClick: () => ctx.navigate({ view: "patients" }),
+        }),
+      ]),
+      el("div", { class: "card stack-gap single-col-form" }, [
+        el("div", {
+          class: "notice-box",
+          text: "This patient is outside your assigned patients.",
+        }),
+        el("div", {
+          class: "form-help",
+          text: "If you open this patient using emergency access, the access and reason are recorded in the audit log for 30 minutes.",
+        }),
+        el("div", { class: "inline-gap" }, [
+          canBreakGlass
+            ? el("button", {
+                type: "button",
+                class: "btn btn-primary",
+                text: "Open with a reason",
+                onClick: openBreakGlassModal,
+              })
+            : null,
+        ]),
+      ])
+    );
+  }
+
+  async function openEditDrawer() {
+    const opts = await ensureOptions();
+    const errorBox = el("div", { class: "error-box hidden" });
+    const fName = createFormField({ id: "ed-pt-name", label: "Full name", value: patient.full_name, required: true });
+    const fDob = createFormField({ id: "ed-pt-dob", label: "Date of birth", type: "date", value: patient.date_of_birth, required: true });
+    const fSex = createFormField({
+      id: "ed-pt-sex",
+      label: "Sex",
+      type: "select",
+      value: patient.sex,
+      required: true,
+      options: opts.sexes || [],
+    });
+    const fPhone = createFormField({ id: "ed-pt-phone", label: "Phone", value: patient.phone, required: true });
+    const fAddr = createFormField({ id: "ed-pt-addr", label: "Address line", value: patient.address_line || "", required: true });
+    const fCity = createFormField({ id: "ed-pt-city", label: "City", value: patient.city || "", required: true });
+    const fState = createFormField({ id: "ed-pt-state", label: "State", value: patient.state || "" });
+    const fPin = createFormField({ id: "ed-pt-pin", label: "Pincode", value: patient.pincode || "" });
+    const fIdType = createFormField({
+      id: "ed-pt-id-type",
+      label: "ID type",
+      type: "select",
+      value: patient.id_type_value || "",
+      options: [{ value: "", label: "None" }, ...(opts.id_types || [])],
+    });
+    const fIdNum = createFormField({ id: "ed-pt-id-num", label: "ID number", value: patient.id_number || "" });
+    const fRefSrc = createFormField({
+      id: "ed-pt-ref-src",
+      label: "Referral source",
+      type: "select",
+      value: patient.referral_source_value || "",
+      options: [{ value: "", label: "None" }, ...(opts.referral_sources || [])],
+    });
+    const fRefBy = createFormField({ id: "ed-pt-ref-by", label: "Referred by", value: patient.referred_by || "" });
+    const fReason = createFormField({
+      id: "ed-pt-reason",
+      label: "Reason for change (required if editing ID or date of birth, min 10 chars)",
+      type: "textarea",
+    });
+
+    const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save changes" });
+    const form = el("form", {
+      onSubmit: async (ev) => {
+        ev.preventDefault();
+        errorBox.classList.add("hidden");
+        submitBtn.disabled = true;
+        try {
+          patient = await apiRequest(`/api/patients/${patient.id}`, {
+            method: "PUT",
+            body: {
+              full_name: fName.querySelector("#ed-pt-name").value.trim(),
+              date_of_birth: fDob.querySelector("#ed-pt-dob").value,
+              sex: fSex.querySelector("#ed-pt-sex").value,
+              phone: fPhone.querySelector("#ed-pt-phone").value.trim(),
+              address_line: fAddr.querySelector("#ed-pt-addr").value.trim(),
+              city: fCity.querySelector("#ed-pt-city").value.trim(),
+              state: fState.querySelector("#ed-pt-state").value.trim() || null,
+              pincode: fPin.querySelector("#ed-pt-pin").value.trim() || null,
+              id_type_value: fIdType.querySelector("#ed-pt-id-type").value || null,
+              id_number: fIdNum.querySelector("#ed-pt-id-num").value.trim() || null,
+              referral_source_value: fRefSrc.querySelector("#ed-pt-ref-src").value || null,
+              referred_by: fRefBy.querySelector("#ed-pt-ref-by").value.trim() || null,
+              reason: fReason.querySelector("#ed-pt-reason").value.trim() || null,
+            },
+          });
+          drawer.close();
+          showToast("Patient details updated.");
+          renderRecord();
+        } catch (err) {
+          errorBox.textContent = err.message || "Failed to update patient.";
+          errorBox.classList.remove("hidden");
+        } finally {
+          submitBtn.disabled = false;
+        }
+      },
+    }, [errorBox, fName, fDob, fSex, fPhone, fAddr, fCity, fState, fPin, fIdType, fIdNum, fRefSrc, fRefBy, fReason, submitBtn]);
+
+    const drawer = openDrawer({ title: "Edit patient details", body: form });
+  }
+
+  async function openAddAllergyModal() {
+    const opts = await ensureOptions();
+    const errorBox = el("div", { class: "error-box hidden" });
+    const fSub = createFormField({ id: "al-sub", label: "Substance", required: true });
+    const fReact = createFormField({ id: "al-react", label: "Reaction" });
+    const fSev = createFormField({
+      id: "al-sev",
+      label: "Severity",
+      type: "select",
+      required: true,
+      options: opts.allergy_severities || [],
+    });
+    const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save allergy" });
+    const form = el("form", {
+      onSubmit: async (ev) => {
+        ev.preventDefault();
+        errorBox.classList.add("hidden");
+        submitBtn.disabled = true;
+        try {
+          await apiRequest(`/api/patients/${patient.id}/allergies`, {
+            method: "POST",
+            body: {
+              substance: fSub.querySelector("#al-sub").value.trim(),
+              reaction: fReact.querySelector("#al-react").value.trim() || null,
+              severity: fSev.querySelector("#al-sev").value,
+            },
+          });
+          modal.close();
+          showToast("Allergy recorded.");
+          await loadPatient();
+        } catch (err) {
+          errorBox.textContent = err.message || "Could not add allergy.";
+          errorBox.classList.remove("hidden");
+        } finally {
+          submitBtn.disabled = false;
+        }
+      },
+    }, [errorBox, fSub, fReact, fSev, submitBtn]);
+    const modal = openModal({ title: "Add allergy", body: form });
+  }
+
+  async function openEditAllergyModal(allergy) {
+    const opts = await ensureOptions();
+    const errorBox = el("div", { class: "error-box hidden" });
+    const fSub = createFormField({ id: "edal-sub", label: "Substance", value: allergy.substance, required: true });
+    const fReact = createFormField({ id: "edal-react", label: "Reaction", value: allergy.reaction || "" });
+    const fSev = createFormField({
+      id: "edal-sev",
+      label: "Severity",
+      type: "select",
+      value: allergy.severity,
+      required: true,
+      options: opts.allergy_severities || [],
+    });
+    const fActive = createFormField({ id: "edal-active", label: "Active", type: "checkbox", value: allergy.is_active });
+    const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save allergy" });
+    const form = el("form", {
+      onSubmit: async (ev) => {
+        ev.preventDefault();
+        errorBox.classList.add("hidden");
+        submitBtn.disabled = true;
+        try {
+          await apiRequest(`/api/patients/${patient.id}/allergies/${allergy.id}`, {
+            method: "PUT",
+            body: {
+              substance: fSub.querySelector("#edal-sub").value.trim(),
+              reaction: fReact.querySelector("#edal-react").value.trim() || null,
+              severity: fSev.querySelector("#edal-sev").value,
+              is_active: fActive.querySelector("#edal-active").checked,
+            },
+          });
+          modal.close();
+          showToast("Allergy updated.");
+          await loadPatient();
+        } catch (err) {
+          errorBox.textContent = err.message || "Could not update allergy.";
+          errorBox.classList.remove("hidden");
+        } finally {
+          submitBtn.disabled = false;
+        }
+      },
+    }, [errorBox, fSub, fReact, fSev, fActive, submitBtn]);
+    const modal = openModal({ title: "Edit allergy", body: form });
+  }
+
+  async function openGuardianModal(existing = null) {
+    const opts = await ensureOptions();
+    const errorBox = el("div", { class: "error-box hidden" });
+    const fName = createFormField({ id: "gd-name", label: "Name", value: existing?.name || "", required: true });
+    const fPhone = createFormField({ id: "gd-phone", label: "Phone", value: existing?.phone || "", required: true });
+    const fRel = createFormField({
+      id: "gd-rel",
+      label: "Relationship",
+      type: "select",
+      value: existing?.relationship_value || "",
+      required: true,
+      options: [{ value: "", label: "Select relationship" }, ...(opts.guardian_relationships || [])],
+    });
+    const fPrimary = createFormField({
+      id: "gd-primary",
+      label: "Primary guardian",
+      type: "checkbox",
+      value: existing ? existing.is_primary : false,
+    });
+    const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save guardian" });
+    const form = el("form", {
+      onSubmit: async (ev) => {
+        ev.preventDefault();
+        errorBox.classList.add("hidden");
+        submitBtn.disabled = true;
+        const body = {
+          name: fName.querySelector("#gd-name").value.trim(),
+          phone: fPhone.querySelector("#gd-phone").value.trim(),
+          relationship_value: fRel.querySelector("#gd-rel").value,
+          is_primary: fPrimary.querySelector("#gd-primary").checked,
+        };
+        try {
+          if (existing) {
+            await apiRequest(`/api/patients/${patient.id}/guardians/${existing.id}`, { method: "PUT", body });
+          } else {
+            await apiRequest(`/api/patients/${patient.id}/guardians`, { method: "POST", body });
+          }
+          modal.close();
+          showToast(existing ? "Guardian updated." : "Guardian added.");
+          await loadPatient();
+        } catch (err) {
+          errorBox.textContent = err.message || "Could not save guardian.";
+          errorBox.classList.remove("hidden");
+        } finally {
+          submitBtn.disabled = false;
+        }
+      },
+    }, [errorBox, fName, fPhone, fRel, fPrimary, submitBtn]);
+    const modal = openModal({ title: existing ? "Edit guardian" : "Add guardian", body: form });
+  }
+
+  function renderRecord() {
+    clear(container);
+
+    const moreMenu = createMoreMenu([
+      canRegister ? { label: "Add allergy", onClick: openAddAllergyModal } : null,
+      canRegister ? { label: "Add guardian", onClick: () => openGuardianModal(null) } : null,
+      isAdminEdit
+        ? {
+            label: patient.status === "active" ? "Deactivate patient" : "Reactivate patient",
+            danger: patient.status === "active",
+            onClick: async () => {
+              const activating = patient.status !== "active";
+              const res = await confirmDialog({
+                title: activating ? "Reactivate patient" : "Deactivate patient",
+                message: `${activating ? "Reactivate" : "Deactivate"} ${patient.full_name} (${patient.code})?`,
+                confirmLabel: activating ? "Reactivate" : "Deactivate",
+                danger: !activating,
+                requireReason: true,
+              });
+              if (!res.confirmed) return;
+              try {
+                patient = await apiRequest(`/api/patients/${patient.id}/${activating ? "reactivate" : "deactivate"}`, {
+                  method: "POST",
+                  body: { reason: res.reason },
+                });
+                showToast(activating ? "Patient reactivated." : "Patient deactivated.");
+                renderRecord();
+              } catch (err) {
+                showToast(err.message || "Status update failed.", "error");
+              }
+            },
+          }
+        : null,
+    ]);
+
+    const activeAllergies = (patient.allergies || []).filter((a) => a.is_active);
+    const headerCard = el("section", { class: "card patient-header-card" }, [
+      el("div", { class: "stack-gap" }, [
+        el("div", { class: "inline-gap" }, [
+          el("h1", { class: "page-title", text: patient.full_name }),
+          el("span", { class: "badge badge-soft mono", text: patient.code }),
+          el("span", {
+            class: `badge ${patient.status === "active" ? "badge-active" : "badge-inactive"}`,
+            text: patient.status,
+          }),
+          patient.has_severe_allergy
+            ? el("span", { class: "badge badge-danger", text: "Severe allergy" })
+            : activeAllergies.length > 0
+              ? el("span", { class: "badge badge-notice", text: `Allergies (${activeAllergies.length})` })
+              : null,
+        ]),
+        el("div", { class: "muted-text", text: `${patient.age}y, ${patient.sex} | Phone: ${patient.phone}` }),
+      ]),
+      el("div", { class: "inline-gap" }, [
+        canRegister
+          ? el("button", { type: "button", class: "btn btn-primary", text: "Edit details", onClick: openEditDrawer })
+          : null,
+        moreMenu,
+      ]),
+    ]);
+
+    // Reserved structured workspace slot for future clinical stepper tabs
+    const workspaceSlot = el("div", { id: "patient-workspace-stepper", class: "workspace-slot" }, [
+      el("div", { class: "tab-bar" }, [
+        el("button", { type: "button", class: "tab-btn active", text: "Record" }),
+      ]),
+    ]);
+
+    const demoCard = el("section", { class: "card" }, [
+      el("h2", { class: "section-heading", text: "Demographics" }),
+      el("ul", { class: "kv-list" }, [
+        el("li", { text: `Date of birth: ${patient.date_of_birth} (${patient.age} years)` }),
+        el("li", { text: `Sex: ${patient.sex}` }),
+        el("li", { text: `Phone: ${patient.phone}` }),
+        el("li", { text: `Address: ${[patient.address_line, patient.city, patient.state, patient.pincode].filter(Boolean).join(", ")}` }),
+        el("li", { text: `Branch: ${patient.home_branch_name || patient.home_branch_id}` }),
+        el("li", { text: `Referral source: ${patient.referral_source_value || "-"}` }),
+        el("li", { text: `Referred by: ${patient.referred_by || "-"}` }),
+        patient.deactivated_reason ? el("li", { text: `Deactivation reason: ${patient.deactivated_reason}` }) : null,
+      ]),
+    ]);
+
+    const idCard = el("section", { class: "card" }, [
+      el("h2", { class: "section-heading", text: "Identity" }),
+      el("ul", { class: "kv-list" }, [
+        el("li", { text: `ID type: ${patient.id_type_value || (patient.no_id_basis ? "Child without ID" : "-")}` }),
+        el("li", { text: `ID number: ${patient.id_number || "-"}` }),
+        patient.no_id_basis ? el("li", { text: `Basis: ${patient.no_id_basis}` }) : null,
+      ]),
+    ]);
+
+    const guardianCard = el("section", { class: "card" }, [
+      el("h2", { class: "section-heading", text: "Guardians" }),
+    ]);
+    if (!patient.guardians || patient.guardians.length === 0) {
+      guardianCard.appendChild(el("div", { class: "muted-text", text: "No guardians recorded." }));
+    } else {
+      for (const g of patient.guardians) {
+        guardianCard.appendChild(
+          el("div", { class: "record-item-row" }, [
+            el("div", { class: "inline-gap" }, [
+              el("strong", { text: g.name }),
+              el("span", { text: `${g.relationship_value} | ${g.phone}` }),
+              g.is_primary ? el("span", { class: "badge badge-active", text: "Primary" }) : null,
+              !g.is_active ? el("span", { class: "badge badge-inactive", text: "Inactive" }) : null,
+            ]),
+            canRegister && g.is_active
+              ? el("div", { class: "inline-gap" }, [
+                  el("button", {
+                    type: "button",
+                    class: "btn btn-sm",
+                    text: "Edit",
+                    onClick: () => openGuardianModal(g),
+                  }),
+                  el("button", {
+                    type: "button",
+                    class: "btn btn-sm",
+                    text: "Deactivate",
+                    onClick: async () => {
+                      const res = await confirmDialog({
+                        title: "Deactivate guardian",
+                        message: `Deactivate guardian ${g.name}?`,
+                        confirmLabel: "Deactivate",
+                        danger: true,
+                      });
+                      if (!res.confirmed) return;
+                      try {
+                        await apiRequest(`/api/patients/${patient.id}/guardians/${g.id}/deactivate`, {
+                          method: "POST",
+                          body: {},
+                        });
+                        showToast("Guardian deactivated.");
+                        await loadPatient();
+                      } catch (err) {
+                        showToast(err.message || "Could not deactivate guardian.", "error");
+                      }
+                    },
+                  }),
+                ])
+              : null,
+          ])
+        );
+      }
+    }
+
+    const allergyCard = el("section", { class: "card" }, [
+      el("h2", { class: "section-heading", text: "Allergies" }),
+    ]);
+    if (!patient.allergies || patient.allergies.length === 0) {
+      allergyCard.appendChild(el("div", { class: "muted-text", text: "No allergies recorded." }));
+    } else {
+      for (const a of patient.allergies) {
+        allergyCard.appendChild(
+          el("div", { class: "record-item-row" }, [
+            el("div", { class: "inline-gap" }, [
+              el("strong", { text: a.substance }),
+              el("span", {
+                class: `badge ${a.severity === "severe" ? "badge-danger" : "badge-notice"}`,
+                text: a.severity,
+              }),
+              a.reaction ? el("span", { text: a.reaction }) : null,
+              !a.is_active ? el("span", { class: "badge badge-inactive", text: "Inactive" }) : null,
+            ]),
+            canRegister
+              ? el("button", {
+                  type: "button",
+                  class: "btn btn-sm",
+                  text: "Edit",
+                  onClick: () => openEditAllergyModal(a),
+                })
+              : null,
+          ])
+        );
+      }
+    }
+
+    workspaceSlot.append(
+      el("div", { class: "kv-grid" }, [demoCard, idCard]),
+      guardianCard,
+      allergyCard
+    );
+
+    container.append(
+      el("div", {}, [
+        el("button", {
+          type: "button",
+          class: "btn-link",
+          text: "Back to Patients",
+          onClick: () => ctx.navigate({ view: "patients" }),
+        }),
+      ]),
+      headerCard,
+      workspaceSlot
+    );
+  }
+
+  loadPatient();
+}
