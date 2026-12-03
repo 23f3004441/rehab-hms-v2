@@ -24,3 +24,9 @@
 15. **Catalogue dropdown options endpoint**: Added `GET /api/catalogues/options` returning enum values from `app/models/enums.py` (`service_kinds`, `service_pricing`, `inventory_kinds`, `outcome_directions`, `vital_keys`, `ref_list_keys`) so frontend screens have zero hardcoded dropdown lists.
 16. **Staff reactivation & holidays/autocorrect removal**: Added `POST /api/staff/{staff_id}/reactivate` alongside deactivate; `holiday` and `autocorrect_entry` are branch configuration tables without `is_active`, so `DELETE` is provided for them (audited) while all clinical, financial, catalogue, role, and staff records use soft deactivation only.
 17. **No schema change requests**: All F-1 requirements fit cleanly into `0001`..`0010`; no `0011` migration was needed.
+
+## Test environment
+
+- **Cause of the earlier test hang**: Inside the Windows restricted sandbox (`BypassSandbox: false`), Python's `asyncio` event loop creation calls `socket.socketpair()` (`_make_self_pipe` / IOCP wakeups), which hangs indefinitely when loopback socket creation is blocked by the sandbox, stalling `starlette.testclient.TestClient` and `asyncio.run(...)` before reaching application handlers.
+- **Exact fix**: No application code was changed; running the ASGI `TestClient` suite outside the network-restricted sandbox (`BypassSandbox: true`, matching normal Windows PowerShell execution) resolves the loopback socketpair hang, and `test_f1_auth.py` was updated to clear the `httpx` cookie jar before passing explicit `Cookie` headers so revoked tokens do not shadow new login cookies.
+- **Production parity**: Application code runs unmodified in production and in tests (same FastAPI app, SQLite/PostgreSQL engine hooks, Alembic head guard, CSRF middleware, Argon2 hashing, and transactional audit/RBAC dependencies).
