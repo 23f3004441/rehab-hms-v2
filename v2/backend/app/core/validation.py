@@ -18,7 +18,7 @@ MAX_REQUEST_BODY_BYTES = 1_048_576  # 1 MB
 _RE_PERSON_ALLOWED = re.compile(r"^[ .'\-]+$", re.ASCII)
 _RE_PHONE_ALLOWED_CHARS = re.compile(r"^[0-9+ ]+$", re.ASCII)
 _RE_PHONE_10 = re.compile(r"^[6-9][0-9]{9}$", re.ASCII)
-_RE_ORG_PHONE_DIGITS = re.compile(r"^(?:0?[1-9][0-9]{7,11})$", re.ASCII)
+_RE_ORG_PHONE_DIGITS = re.compile(r"^(?:0[1-9][0-9]{6,10}|[1-9][0-9]{7,11})$", re.ASCII)
 _RE_EMAIL = re.compile(r"^[^\s@,;<>()]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$", re.ASCII)
 _RE_PINCODE = re.compile(r"^[1-9][0-9]{5}$", re.ASCII)
 _RE_AADHAAR_CHARS = re.compile(r"^[0-9 ]+$", re.ASCII)
@@ -110,6 +110,8 @@ def clean_text(
 def validate_person_name(raw: Any) -> str:
     cleaned = clean_text(raw, min_length=2, max_length=100, allow_newlines=False, required=True, field_label="Name")
     assert cleaned is not None
+    if unicodedata.category(cleaned[0])[0] != "L" or unicodedata.category(cleaned[-1])[0] not in ("L", "M"):
+        raise ValueError("Name must start and end with a letter.")
     letter_count = 0
     for ch in cleaned:
         if ch in " .'-":
@@ -155,13 +157,13 @@ def validate_phone_org(raw: Any, *, required: bool = False) -> str | None:
     cleaned = clean_text(raw, min_length=8, max_length=25, allow_newlines=False, required=required, field_label="Phone")
     if cleaned is None:
         return None
-    try:
+    if cleaned.startswith("+"):
         return validate_phone_person(cleaned)
-    except ValueError:
-        pass
     if not _RE_AADHAAR_CHARS.match(cleaned):
         raise ValueError("Enter a valid mobile number or 8 to 12 digit landline number (digits and spaces only).")
     digits = cleaned.replace(" ", "")
+    if len(digits) == 12 and digits.startswith("91") and _RE_PHONE_10.match(digits[2:]):
+        return validate_phone_person(cleaned)
     if not _RE_ORG_PHONE_DIGITS.match(digits) or len(set(digits)) == 1:
         raise ValueError("Enter a valid mobile number or 8 to 12 digit landline number.")
     return digits
@@ -373,9 +375,10 @@ def validate_clinical_decimal(
 def validate_username(raw: Any) -> str:
     cleaned = clean_text(raw, min_length=3, max_length=30, allow_newlines=False, required=True, field_label="Username")
     assert cleaned is not None
-    if not _RE_USERNAME.match(cleaned):
+    lowered = cleaned.lower()
+    if not _RE_USERNAME.match(lowered):
         raise ValueError("Username must be 3 to 30 lowercase letters, digits, dots, underscores, or hyphens, starting with a letter.")
-    return cleaned
+    return lowered
 
 
 def validate_registration_no(raw: Any, *, required: bool = False) -> str | None:
@@ -517,7 +520,7 @@ def build_validation_catalogue(*, on_date: date | None = None) -> dict[str, Any]
             "min_length": 2,
             "max_length": 100,
             "min_letters": 2,
-            "pattern": r"^[\p{L}\p{M} .'\-]{2,100}$",
+            "pattern": r"^[\p{L}][\p{L}\p{M} .'\-]*[\p{L}\p{M}]$",
             "flags": "u",
             "html_type": "text",
             "filter_mode": "person_name",
@@ -538,7 +541,7 @@ def build_validation_catalogue(*, on_date: date | None = None) -> dict[str, Any]
             "kind": "phone_org",
             "min_length": 8,
             "max_length": 18,
-            "pattern": r"^(?:(?:\+91\s*|91\s*|0\s*)?[6-9](?:\s*[0-9]){9}|0?(?:\s*[0-9]){8,12})$",
+            "pattern": r"^(?:(?:\+91\s*|91\s*)?[6-9](?:\s*[0-9]){9}|0[1-9](?:\s*[0-9]){6,10}|[1-9](?:\s*[0-9]){7,11})$",
             "html_type": "tel",
             "input_mode": "numeric",
             "filter_mode": "phone",

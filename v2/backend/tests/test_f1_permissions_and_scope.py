@@ -59,7 +59,7 @@ def test_menu_computation_per_default_role_and_403_no_leak(api_env) -> None:
         staff_out, temp_pw = _create_user_with_roles(
             client,
             username=f"user_role_{idx}",
-            full_name=f"Role User {idx}",
+            full_name=f"Role User {chr(65 + idx)}",
             role_names=[role_name],
         )
         assert staff_out["id"] > 0

@@ -120,11 +120,12 @@ function applyHashRoute() {
   } else if (hash === "#/patients/register" || hash === "#patients/register") {
     state.activeMenu = "Patients";
     state.patientRoute = { view: "register", prefill: state.patientRoute?.prefill || null };
-  } else {
-    const match = hash.match(/^#\/?patients\/(\d+)$/);
-    if (match) {
+  } else if (hash.startsWith("#/patients/") || hash.startsWith("#patients/")) {
+    const idText = hash.split("/").slice(1).join("/");
+    const num = Number(idText);
+    if (Number.isInteger(num) && num > 0 && String(num) === idText) {
       state.activeMenu = "Patients";
-      state.patientRoute = { view: "record", patientId: Number(match[1]) };
+      state.patientRoute = { view: "record", patientId: num };
     }
   }
 }

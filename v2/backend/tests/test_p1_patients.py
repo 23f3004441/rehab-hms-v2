@@ -84,7 +84,7 @@ def _child_payload(**overrides) -> dict:
         "guardians": [
             {
                 "name": "Neha Sharma",
-                "phone": "+91 98765-00001",
+                "phone": "+91 98765 00001",
                 "relationship_value": "Mother",
                 "is_primary": True,
             }
@@ -221,7 +221,7 @@ def test_p1_registration_rules_identity_age_and_codes(api_env) -> None:
             date_of_birth="2015-08-20",
             phone="9876500002",
             id_type_value="Aadhaar",
-            id_number="9988-7766-5544",
+            id_number="9988 7766 5544",
             guardians=[{"name": "Ritu Verma", "phone": "9876500002", "relationship_value": "Mother", "is_primary": True}],
         ),
         headers=CSRF_HEADERS,
@@ -394,17 +394,17 @@ def test_p1_scope_break_glass_and_view_audit_throttle(api_env) -> None:
     assert api_login(client).status_code == 200
     p_assigned = client.post(
         "/api/patients",
-        json=_adult_payload(full_name="Assigned Patient", phone="9000000001", id_number="111122223331"),
+        json=_adult_payload(full_name="Assigned Patient", phone="9000000001", id_number="211122223331"),
         headers=CSRF_HEADERS,
     ).json()
     p_other = client.post(
         "/api/patients",
-        json=_adult_payload(full_name="Other Patient", phone="9000000002", id_number="111122223332"),
+        json=_adult_payload(full_name="Other Patient", phone="9000000002", id_number="211122223332"),
         headers=CSRF_HEADERS,
     ).json()
     p_third = client.post(
         "/api/patients",
-        json=_adult_payload(full_name="Third Patient", phone="9000000003", id_number="111122223333"),
+        json=_adult_payload(full_name="Third Patient", phone="9000000003", id_number="211122223333"),
         headers=CSRF_HEADERS,
     ).json()
 
@@ -507,10 +507,11 @@ def test_p1_list_search_masking_not_yet_booked_and_pagination(api_env) -> None:
     # Create 27 patients to verify pagination (page_size 25) and search/masking/not-yet-booked
     created = []
     for i in range(1, 28):
+        tag = "".join(chr(65 + int(ch)) for ch in f"{i:02d}")
         resp = client.post(
             "/api/patients",
             json=_adult_payload(
-                full_name=f"Patient Number {i:02d}",
+                full_name=f"Patient Number {tag}",
                 phone=f"987654{i:04d}",
                 id_number=f"55000000{i:04d}",
             ),
@@ -556,7 +557,7 @@ def test_p1_list_search_masking_not_yet_booked_and_pagination(api_env) -> None:
     assert "qr_token" not in json.dumps(page1)
 
     # Search by name, phone, code, and last ID digits + verify masked fields
-    for query in ("Patient Number 17", "9876540017", created[16]["code"], "0017"):
+    for query in ("Patient Number BH", "9876540017", created[16]["code"], "0017"):
         res = client.get(f"/api/patients?q={query}").json()
         assert res["total"] >= 1
         hit = next(x for x in res["items"] if x["id"] == created[16]["id"])
@@ -817,7 +818,7 @@ def test_p1b_approximate_dob_saved_shown_and_cleared_on_exact_edit(api_env) -> N
             "address_line": "8 Church Street",
             "city": "Bengaluru",
             "id_type_value": "Aadhaar",
-            "id_number": "121234345656",
+            "id_number": "221234345656",
         },
         headers=CSRF_HEADERS,
     )

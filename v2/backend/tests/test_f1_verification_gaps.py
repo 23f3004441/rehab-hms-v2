@@ -256,7 +256,7 @@ def test_catalogue_full_edit_deactivate_and_no_hard_delete_405(api_env) -> None:
 
     # Suppliers create -> edit -> deactivate
     sup = client.post("/api/catalogues/suppliers", json={"name": "MedCorp"}, headers=CSRF_HEADERS).json()
-    assert client.put(f"/api/catalogues/suppliers/{sup['id']}", json={"phone": "9999999999"}, headers=CSRF_HEADERS).json()["phone"] == "9999999999"
+    assert client.put(f"/api/catalogues/suppliers/{sup['id']}", json={"phone": "9876543210"}, headers=CSRF_HEADERS).json()["phone"] == "9876543210"
     assert client.post(f"/api/catalogues/suppliers/{sup['id']}/deactivate", headers=CSRF_HEADERS).json()["is_active"] is False
 
     # Lab tests create -> edit -> deactivate
