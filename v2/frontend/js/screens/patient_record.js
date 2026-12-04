@@ -1,4 +1,5 @@
 import { apiRequest } from "../api.js";
+import { openBookingDrawer } from "./calendar_booking.js";
 import {
   clear,
   confirmDialog,
@@ -23,9 +24,11 @@ import {
 export function renderPatientRecordScreen(container, ctx, patientId) {
   const perms = ctx.me.permissions || {};
   const canRegister = (perms["patients.register"] || "none") === "edit";
+  const canBook = (perms["calendar.book"] || "none") === "edit";
   const isAdminEdit = (perms.admin || "none") === "edit";
   let options = null;
   let patient = null;
+  let episodes = [];
   let showRemovedGuardians = false;
 
   async function ensureOptions() {
@@ -38,7 +41,12 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
     renderLoading(container, "Loading patient record...");
     try {
       const suffix = showRemovedGuardians ? "?include_inactive_guardians=true" : "";
-      patient = await apiRequest(`/api/patients/${patientId}${suffix}`);
+      const [ptRes, epRes] = await Promise.all([
+        apiRequest(`/api/patients/${patientId}${suffix}`),
+        apiRequest(`/api/patients/${patientId}/episodes`).catch(() => []),
+      ]);
+      patient = ptRes;
+      episodes = Array.isArray(epRes) ? epRes : [];
       renderRecord();
     } catch (err) {
       if (err.code === "OUT_OF_SCOPE") {
@@ -364,10 +372,124 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
     const modal = openModal({ title: existing ? "Edit guardian" : "Add guardian", body: form });
   }
 
+  function openReassignModal() {
+    if (!episodes || episodes.length === 0) {
+      showToast("No episodes recorded yet to reassign.", "error");
+      return;
+    }
+    const errorBox = el("div", { class: "error-box hidden" });
+    const fEp = createFormField({
+      id: "ra-ep",
+      fieldName: "episode_id",
+      label: "Episode",
+      type: "select",
+      required: true,
+      options: episodes.map((e) => ({ value: String(e.id), label: `${e.code} (${e.status})` })),
+    });
+    const fRole = createFormField({
+      id: "ra-role",
+      fieldName: "role",
+      label: "Role to reassign",
+      type: "select",
+      required: true,
+      value: "assessing_doctor",
+      options: [
+        { value: "assessing_doctor", label: "Assessing doctor" },
+        { value: "owner_doctor", label: "Owner doctor" },
+        { value: "treating_therapist", label: "Treating therapist" },
+      ],
+    });
+    const fStaff = createFormField({
+      id: "ra-staff",
+      fieldName: "new_staff_id",
+      label: "New clinician",
+      type: "select",
+      required: true,
+      options: [{ value: "", label: "Loading..." }],
+    });
+    const fMove = createFormField({
+      id: "ra-move",
+      fieldName: "move_future_appointments",
+      label: "Move future booked appointments where the new clinician's slot is free",
+      type: "checkbox",
+      value: true,
+    });
+    const fReason = createFormField({
+      id: "ra-reason",
+      fieldName: "reason",
+      label: "Reason",
+      type: "textarea",
+      rule: "reason_500",
+      required: true,
+    });
+    const roleSel = fRole.querySelector("#ra-role");
+    const staffSel = fStaff.querySelector("#ra-staff");
+    const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Confirm reassignment" });
+
+    async function loadRoleStaff() {
+      const kind = roleSel.value === "treating_therapist" ? "session" : "assessment";
+      clear(staffSel);
+      staffSel.appendChild(el("option", { value: "", text: "Select clinician" }));
+      try {
+        const list = await apiRequest(`/api/calendar/bookable-staff?kind=${kind}`);
+        for (const st of list) {
+          staffSel.appendChild(el("option", { value: String(st.id), text: `${st.full_name} (${st.code})` }));
+        }
+      } catch (_e) {}
+    }
+
+    roleSel.addEventListener("change", loadRoleStaff);
+    const form = el("form", {
+      noValidate: true,
+      onSubmit: async (ev) => {
+        ev.preventDefault();
+        if (!validateForm(form, errorBox)) return;
+        submitBtn.disabled = true;
+        try {
+          const epId = Number(fEp.querySelector("#ra-ep").value);
+          const res = await apiRequest(`/api/episodes/${epId}/reassign`, {
+            method: "POST",
+            body: {
+              role: roleSel.value,
+              new_staff_id: Number(staffSel.value),
+              reason: fReason.querySelector("#ra-reason").value.trim(),
+              move_future_appointments: fMove.querySelector("#ra-move").checked,
+            },
+          });
+          modal.close();
+          const movedCount = (res.moved_appointment_ids || []).length;
+          const unmoved = res.unmoved_appointments || [];
+          if (unmoved.length > 0) {
+            showToast(`Reassigned clinician (${movedCount} moved, ${unmoved.length} could not be moved).`, "error");
+          } else {
+            showToast(`Clinician reassigned (${movedCount} future appointment(s) moved).`);
+          }
+          await loadPatient();
+        } catch (err) {
+          applyFormApiErrors(form, err, errorBox);
+        } finally {
+          submitBtn.disabled = false;
+        }
+      },
+    }, [errorBox, fEp, fRole, fStaff, fMove, fReason, submitBtn]);
+
+    const modal = openModal({ title: "Reassign doctor or therapist", body: form });
+    loadRoleStaff();
+  }
+
   function renderRecord() {
     clear(container);
 
     const moreMenu = createMoreMenu([
+      canBook
+        ? {
+            label: "Book appointment",
+            onClick: () => openBookingDrawer(ctx, { patient, onBooked: loadPatient }),
+          }
+        : null,
+      canBook && episodes.length > 0
+        ? { label: "Reassign doctor or therapist", onClick: openReassignModal }
+        : null,
       canRegister ? { label: "Add allergy", onClick: openAddAllergyModal } : null,
       canRegister ? { label: "Add guardian", onClick: () => openGuardianModal(null) } : null,
       {
@@ -552,8 +674,35 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
       }
     }
 
+    const episodesCard = el("section", { class: "card" }, [
+      el("h2", { class: "section-heading", text: "Episodes" }),
+    ]);
+    if (!episodes || episodes.length === 0) {
+      episodesCard.appendChild(el("div", { class: "muted-text", text: "No episodes opened yet. Episodes open automatically on check-in." }));
+    } else {
+      for (const ep of episodes) {
+        const clinText = (ep.clinicians || []).map((c) => `${c.role.replace("_", " ")}: ${c.staff_name}`).join(" | ");
+        episodesCard.appendChild(
+          el("div", { class: "record-item-row" }, [
+            el("div", { class: "stack-gap" }, [
+              el("div", { class: "inline-gap" }, [
+                el("strong", { text: ep.code }),
+                el("span", {
+                  class: `badge ${ep.status === "open" ? "badge-active" : "badge-inactive"}`,
+                  text: ep.status,
+                }),
+                el("span", { class: "form-help", text: `Opened: ${String(ep.opened_at).slice(0, 10)}${ep.closed_at ? " | Closed: " + String(ep.closed_at).slice(0, 10) : ""}` }),
+              ]),
+              el("div", { class: "form-help", text: clinText || "No active clinicians assigned." }),
+            ]),
+          ])
+        );
+      }
+    }
+
     workspaceSlot.append(
       el("div", { class: "kv-grid" }, [demoCard, idCard]),
+      episodesCard,
       guardianCard,
       allergyCard
     );

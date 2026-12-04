@@ -31,12 +31,11 @@ function calcAgeOnToday(dobStr) {
 }
 
 export function renderPrimaryPostSaveAction(patient, ctx) {
-  // Single hook point: in Calendar phase, swap this button to "Book assessment".
   return el("button", {
     type: "button",
     class: "btn btn-primary",
-    text: "Open patient",
-    onClick: () => ctx.navigate({ view: "patient-record", patientId: patient.id }),
+    text: "Book assessment",
+    onClick: () => ctx.navigate({ view: "calendar-book", patient }),
   });
 }
 
@@ -505,6 +504,12 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
             el("div", { text: `Phone: ${patient.phone}` }),
             el("div", { class: "inline-gap" }, [
               renderPrimaryPostSaveAction(patient, ctx),
+              el("button", {
+                type: "button",
+                class: "btn-link",
+                text: "Open patient",
+                onClick: () => ctx.navigate({ view: "patient-record", patientId: patient.id }),
+              }),
               el("button", {
                 type: "button",
                 class: "btn-link",

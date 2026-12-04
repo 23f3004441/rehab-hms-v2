@@ -5,11 +5,12 @@ import { renderAdminRolesTab } from "./admin_roles.js";
 import { renderAdminCataloguesTab } from "./admin_catalogues.js";
 import { renderAdminSetupTab } from "./admin_setup.js";
 import { renderAdminAuditTab } from "./admin_audit.js";
+import { renderAdminTimePayTab } from "./admin_time_pay.js";
 
 const ADMIN_TABS = [
   { id: "Staff", perm: "admin", minLevel: "view", render: renderAdminStaffTab },
   { id: "Roles", perm: "admin", minLevel: "view", render: renderAdminRolesTab },
-  { id: "Time and pay", perm: "admin", minLevel: "view", render: (c) => renderPlaceholderScreen(c, "Time and pay") },
+  { id: "Time and pay", perm: "admin", minLevel: "view", render: renderAdminTimePayTab },
   { id: "Catalogues", perm: "admin", minLevel: "view", render: renderAdminCataloguesTab },
   { id: "Setup", perm: "admin", minLevel: "view", render: renderAdminSetupTab },
   { id: "Audit log", perm: "admin", minLevel: "view", render: renderAdminAuditTab },

@@ -8,11 +8,12 @@ import { renderAdminScreen } from "./screens/admin.js";
 import { renderPatientsScreen } from "./screens/patients.js";
 import { renderPatientRegisterScreen } from "./screens/patient_register.js";
 import { renderPatientRecordScreen } from "./screens/patient_record.js";
+import { renderCalendarScreen } from "./screens/calendar.js";
 
 const SCREEN_REGISTRY = {
   Home: (container, ctx) => renderHomeScreen(container, ctx),
   Patients: (container, ctx) => renderPatientsScreen(container, ctx),
-  Calendar: (container) => renderPlaceholderScreen(container, "Calendar"),
+  Calendar: (container, ctx) => renderCalendarScreen(container, ctx),
   Inpatient: (container) => renderPlaceholderScreen(container, "Inpatient"),
   Billing: (container) => renderPlaceholderScreen(container, "Billing"),
   Pharmacy: (container) => renderPlaceholderScreen(container, "Pharmacy"),
@@ -41,6 +42,11 @@ const state = {
       state.activeMenu = "Patients";
       state.patientRoute = { view: "record", patientId: target.patientId };
       window.location.hash = `#/patients/${target.patientId}`;
+    } else if (target.view === "calendar-book") {
+      state.activeMenu = "Calendar";
+      state.patientRoute = null;
+      state.pendingBookingPatient = target.patient || null;
+      window.location.hash = "#/calendar";
     }
     renderActiveScreen();
   },
@@ -67,7 +73,9 @@ function renderSidebar(menuItems) {
         state.patientRoute = null;
         if (label === "Patients") {
           window.location.hash = "#/patients";
-        } else if (window.location.hash.startsWith("#/patients")) {
+        } else if (label === "Calendar") {
+          window.location.hash = "#/calendar";
+        } else if (window.location.hash.startsWith("#/patients") || window.location.hash.startsWith("#/calendar")) {
           window.location.hash = "";
         }
         renderSidebar(state.me.menu || []);
@@ -114,7 +122,10 @@ function renderActiveScreen() {
 
 function applyHashRoute() {
   const hash = window.location.hash || "";
-  if (hash === "#/patients" || hash === "#patients") {
+  if (hash === "#/calendar" || hash === "#calendar") {
+    state.activeMenu = "Calendar";
+    state.patientRoute = null;
+  } else if (hash === "#/patients" || hash === "#patients") {
     state.activeMenu = "Patients";
     state.patientRoute = null;
   } else if (hash === "#/patients/register" || hash === "#patients/register") {
