@@ -15,7 +15,7 @@ from app.core.errors import error_response, register_exception_handlers
 from app.core.validation import MAX_REQUEST_BODY_BYTES
 from app.db.alembic_guard import verify_database_at_head
 from app.db.session import create_db_engine, create_session_factory
-from app.routers import admin_catalogues, admin_roles, admin_staff, audit, auth, enquiries, patients, settings, validation
+from app.routers import admin_catalogues, admin_roles, admin_staff, audit, auth, calendar, enquiries, followups, hr_schedule, patients, settings, validation
 
 
 def create_app(database_url: str | None = None) -> FastAPI:
@@ -80,6 +80,9 @@ def create_app(database_url: str | None = None) -> FastAPI:
     application.include_router(admin_catalogues.router)
     application.include_router(patients.router)
     application.include_router(enquiries.router)
+    application.include_router(calendar.router)
+    application.include_router(followups.router)
+    application.include_router(hr_schedule.router)
 
     if FRONTEND_ROOT.exists():
         application.mount("/", StaticFiles(directory=str(FRONTEND_ROOT), html=True), name="frontend")
