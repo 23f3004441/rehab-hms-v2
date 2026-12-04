@@ -67,14 +67,14 @@ export function renderAdminSetupTab(container, ctx) {
         const cur = hrs[day] || { open: "", close: "" };
         const openIn = createInput({
           fieldName: `value.${day}.open`,
-          rule: "short_text",
+          rule: "time_hhmm",
           placeholder: "HH:MM or blank",
           value: cur.open || "",
           disabled: !canEdit,
         });
         const closeIn = createInput({
           fieldName: `value.${day}.close`,
-          rule: "short_text",
+          rule: "time_hhmm",
           placeholder: "HH:MM or blank",
           value: cur.close || "",
           disabled: !canEdit,

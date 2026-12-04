@@ -85,7 +85,7 @@ def test_bootstrap_idempotent_and_no_dummy_data(db_session: Session) -> None:
     }
 
     assert counts_after_first["branches"] == 1
-    assert counts_after_first["settings"] == len(SETTINGS_REGISTRY) == 15
+    assert counts_after_first["settings"] == len(SETTINGS_REGISTRY) == 17
     assert counts_after_first["permissions"] == len(PERMISSION_CATALOGUE) == 22
     assert counts_after_first["roles"] == 7
     assert counts_after_first["ref_items"] == 28  # 3+4+4+3+3+11+0

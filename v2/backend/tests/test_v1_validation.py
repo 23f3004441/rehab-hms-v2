@@ -301,7 +301,7 @@ def test_v1_validation_catalogue_endpoint_and_registry_parity(api_env) -> None:
     body = res.json()
     assert body["max_body_bytes"] == MAX_REQUEST_BODY_BYTES
     assert set(body["rules"].keys()) == set(VALIDATOR_REGISTRY.keys())
-    assert len(body["rules"]) == 40
+    assert len(body["rules"]) == 46
     assert body == build_validation_catalogue()
     assert body["rules"]["phone_person"]["filter_mode"] == "phone"
 
@@ -341,6 +341,12 @@ def test_v1_validation_catalogue_endpoint_and_registry_parity(api_env) -> None:
         "long_text": "Line 1\nLine 2",
         "reason_short": "Valid short reason",
         "reason_long": "Verified Aadhaar identity card",
+        "reason_500": "Patient requested rescheduling today",
+        "time_hhmm": "09:30",
+        "booking_date": date.today().isoformat(),
+        "working_hours_date": date.today().isoformat(),
+        "weekday": 0,
+        "followup_label": "6-week Physio Review",
         "search_query": "knee",
         "password": "StrongPass!1",
         "password_login": "pass",

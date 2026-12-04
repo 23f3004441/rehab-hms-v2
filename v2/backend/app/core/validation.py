@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
@@ -30,6 +30,8 @@ _RE_REG_NO = re.compile(r"^[A-Za-z0-9/-]{3,30}$", re.ASCII)
 _RE_SHORT_CODE = re.compile(r"^[A-Za-z0-9._/-]{1,60}$", re.ASCII)
 _RE_WHOLE_INT_STR = re.compile(r"^[0-9]+$", re.ASCII)
 _RE_UNIT_OR_SEARCH_CTRL = re.compile(r"[\x00-\x1f\x7f]")
+_RE_TIME_HHMM = re.compile(r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$", re.ASCII)
+_RE_FOLLOWUP_LABEL = re.compile(r"^[A-Za-z0-9 /-]{2,60}$", re.ASCII)
 
 MAX_MONEY_RUPEES = Decimal("9999999.99")
 MAX_MONEY_PAISE = 999_999_999
@@ -255,6 +257,70 @@ def validate_due_date(raw: Any, *, required: bool = False) -> date | None:
     if d < date(2000, 1, 1) or d > date(2100, 12, 31):
         raise ValueError("Due date must be between 2000-01-01 and 2100-12-31.")
     return d
+
+
+def validate_time_hhmm(raw: Any, *, required: bool = True, field_label: str = "Time") -> time | None:
+    if isinstance(raw, time) and not isinstance(raw, datetime):
+        return time(raw.hour, raw.minute)
+    cleaned = clean_text(raw, min_length=5, max_length=5, allow_newlines=False, required=required, field_label=field_label)
+    if cleaned is None:
+        return None
+    if not _RE_TIME_HHMM.match(cleaned):
+        raise ValueError(f"{field_label} must be HH:MM in 24-hour format (00:00 to 23:59).")
+    hh, mm = int(cleaned[:2]), int(cleaned[3:])
+    return time(hh, mm)
+
+
+def validate_booking_date(
+    raw: Any,
+    *,
+    on_date: date | None = None,
+    horizon_days: int = 90,
+    required: bool = True,
+) -> date | None:
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        if required:
+            raise ValueError("Booking date is required.")
+        return None
+    d = _parse_real_date(raw, field_label="Booking date")
+    ref = on_date or _today_ist()
+    max_d = ref + timedelta(days=horizon_days)
+    if d < ref:
+        raise ValueError("Booking date cannot be in the past.")
+    if d > max_d:
+        raise ValueError(f"Booking date cannot be more than {horizon_days} days ahead ({max_d.isoformat()}).")
+    return d
+
+
+def validate_working_hours_date(
+    raw: Any,
+    *,
+    on_date: date | None = None,
+    required: bool = True,
+    field_label: str = "Date",
+) -> date | None:
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        if required:
+            raise ValueError(f"{field_label} is required.")
+        return None
+    d = _parse_real_date(raw, field_label=field_label)
+    ref = on_date or _today_ist()
+    max_d = date(ref.year + 10, ref.month, min(ref.day, 28))
+    if d < date(1950, 1, 1) or d > max_d:
+        raise ValueError(f"{field_label} must be between 1950-01-01 and {max_d.isoformat()}.")
+    return d
+
+
+def validate_weekday(raw: Any) -> int:
+    return validate_whole_int(raw, minimum=0, maximum=6, field_label="Weekday")
+
+
+def validate_followup_label(raw: Any) -> str:
+    cleaned = clean_text(raw, min_length=2, max_length=60, allow_newlines=False, required=True, field_label="Follow-up label")
+    assert cleaned is not None
+    if not _RE_FOLLOWUP_LABEL.match(cleaned) or sum(1 for c in cleaned if c.isalnum()) < 2:
+        raise ValueError("Follow-up label must be 2 to 60 characters using letters, digits, spaces, hyphens, or slashes.")
+    return cleaned
 
 
 def _parse_real_date(raw: Any, *, field_label: str) -> date:
@@ -499,6 +565,12 @@ VALIDATOR_REGISTRY: dict[str, Callable[[Any], Any]] = {
     "long_text": _v_long_text,
     "reason_short": lambda v: validate_reason(v, min_length=3, max_length=2000, required=True),
     "reason_long": lambda v: validate_reason(v, min_length=10, max_length=2000, required=True),
+    "reason_500": lambda v: validate_reason(v, min_length=10, max_length=500, required=True),
+    "time_hhmm": lambda v: validate_time_hhmm(v, required=True),
+    "booking_date": lambda v: validate_booking_date(v, required=True),
+    "working_hours_date": lambda v: validate_working_hours_date(v, required=True),
+    "weekday": validate_weekday,
+    "followup_label": validate_followup_label,
     "search_query": validate_search_query,
     "password": lambda v: validate_password_text(v, min_length=8),
     "password_login": lambda v: validate_password_text(v, min_length=1),
@@ -508,13 +580,20 @@ VALIDATOR_REGISTRY: dict[str, Callable[[Any], Any]] = {
 }
 
 
-def build_validation_catalogue(*, on_date: date | None = None) -> dict[str, Any]:
+def build_validation_catalogue(
+    *,
+    on_date: date | None = None,
+    booking_horizon_days: int = 90,
+) -> dict[str, Any]:
     """Return machine-readable validation rules used by frontend screens and /api/validation-rules."""
     ref = on_date or _today_ist()
     min_dob = date(max(1900, ref.year - 120), 1, 1).isoformat()
     max_dob = ref.isoformat()
     min_hol = date(ref.year - 5, ref.month, min(ref.day, 28)).isoformat()
     max_hol = date(ref.year + 5, ref.month, min(ref.day, 28)).isoformat()
+    min_book = ref.isoformat()
+    max_book = (ref + timedelta(days=booking_horizon_days)).isoformat()
+    max_wh = date(ref.year + 10, ref.month, min(ref.day, 28)).isoformat()
 
     rules: dict[str, dict[str, Any]] = {
         "person_name": {
@@ -841,6 +920,56 @@ def build_validation_catalogue(*, on_date: date | None = None) -> dict[str, Any]
             "reject_repeated_char": True,
             "html_type": "textarea",
             "message": "Please enter a clear reason of at least 10 characters.",
+        },
+        "reason_500": {
+            "kind": "reason",
+            "min_length": 10,
+            "max_length": 500,
+            "multiline": True,
+            "reject_repeated_char": True,
+            "html_type": "textarea",
+            "message": "Please enter a clear reason between 10 and 500 characters.",
+        },
+        "time_hhmm": {
+            "kind": "text",
+            "min_length": 5,
+            "max_length": 5,
+            "pattern": r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+            "html_type": "text",
+            "input_mode": "numeric",
+            "message": "Enter time as HH:MM in 24-hour format (00:00 to 23:59).",
+        },
+        "booking_date": {
+            "kind": "date",
+            "min": min_book,
+            "max": max_book,
+            "html_type": "date",
+            "message": f"Booking date must be between {min_book} and {max_book}.",
+        },
+        "working_hours_date": {
+            "kind": "date",
+            "min": "1950-01-01",
+            "max": max_wh,
+            "html_type": "date",
+            "message": f"Date must be between 1950-01-01 and {max_wh}.",
+        },
+        "weekday": {
+            "kind": "integer",
+            "min": 0,
+            "max": 6,
+            "step": 1,
+            "html_type": "number",
+            "input_mode": "numeric",
+            "filter_mode": "digits",
+            "message": "Weekday must be between 0 (Monday) and 6 (Sunday).",
+        },
+        "followup_label": {
+            "kind": "code",
+            "min_length": 2,
+            "max_length": 60,
+            "pattern": r"^[A-Za-z0-9 /-]{2,60}$",
+            "html_type": "text",
+            "message": "Use 2 to 60 characters: letters, digits, spaces, hyphens, or slashes.",
         },
         "search_query": {
             "kind": "search",

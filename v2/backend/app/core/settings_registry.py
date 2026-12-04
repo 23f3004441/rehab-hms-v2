@@ -6,7 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -40,6 +40,14 @@ class DayHoursValue(BaseModel):
         if not _TIME_RE.match(value):
             raise ValueError("Time must be HH:MM in 24-hour format")
         return value
+
+    @model_validator(mode="after")
+    def _validate_order(self) -> "DayHoursValue":
+        if (self.open is None) != (self.close is None):
+            raise ValueError("Both open and close times must be set, or leave both blank for closed")
+        if self.open is not None and self.close is not None and self.close <= self.open:
+            raise ValueError("Closing time must be after opening time")
+        return self
 
 
 class CentreHoursValue(BaseModel):
@@ -160,6 +168,22 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         default=60,
         description="Default duration in minutes for home-visit slots.",
     ),
+    "calendar_grid_minutes": SettingDefinition(
+        key="calendar_grid_minutes",
+        value_type="int",
+        label="Calendar grid interval (minutes)",
+        group="Appointments",
+        default=15,
+        description="Slot start alignment grid in minutes (5 to 60).",
+    ),
+    "booking_horizon_days": SettingDefinition(
+        key="booking_horizon_days",
+        value_type="int",
+        label="Booking horizon (days)",
+        group="Appointments",
+        default=90,
+        description="Maximum days ahead appointments can be booked (7 to 365).",
+    ),
     "centre_hours": SettingDefinition(
         key="centre_hours",
         value_type="object",
@@ -235,6 +259,10 @@ def validate_setting_value(key: str, value: Any) -> Any:
         "slot_minutes_home_visit",
     }:
         return _validate_non_negative_int(value, minimum=1)
+    if key == "calendar_grid_minutes":
+        return _validate_non_negative_int(value, minimum=5, maximum=60)
+    if key == "booking_horizon_days":
+        return _validate_non_negative_int(value, minimum=7, maximum=365)
     if key == "refund_policy":
         return RefundPolicyValue.model_validate(value).model_dump()
     if key == "followup_weeks":
