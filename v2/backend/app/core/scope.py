@@ -1,7 +1,7 @@
 """Row-level patient visibility scope helper for all clinical and module queries."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import ColumnElement, exists, false, or_, select, true
@@ -10,14 +10,14 @@ from app.core.config import BREAK_GLASS_MINUTES, utc_now
 from app.core.permissions import LEVEL_RANK, CurrentUser
 from app.models.care_plan import SessionRecord
 from app.models.clinical import Appointment, Episode, EpisodeClinician, Vitals
-from app.models.enums import AdmissionStatus, AppointmentKind, EpisodeClinicianRole
+from app.models.enums import AdmissionStatus, AppointmentKind, AppointmentStatus, EpisodeClinicianRole
 from app.models.foundation import AuditLog
 from app.models.inpatient import Admission, Bed, BedAssignment, StaffWard
 from app.models.patients import Patient
 
 
 def _doctor_scope(staff_id: int, now: datetime) -> ColumnElement[bool]:
-    return exists(
+    clinician_clause = exists(
         select(EpisodeClinician.id)
         .join(Episode, Episode.id == EpisodeClinician.episode_id)
         .where(
@@ -30,9 +30,30 @@ def _doctor_scope(staff_id: int, now: datetime) -> ColumnElement[bool]:
                 )
             ),
             EpisodeClinician.from_at <= now,
-            or_(EpisodeClinician.to_at.is_(None), EpisodeClinician.to_at >= now),
+            or_(EpisodeClinician.to_at.is_(None), EpisodeClinician.to_at > now),
         )
     )
+    appt_clause = exists(
+        select(Appointment.id).where(
+            Appointment.patient_id == Patient.id,
+            Appointment.staff_id == staff_id,
+            Appointment.kind.in_(
+                (
+                    AppointmentKind.ASSESSMENT.value,
+                    AppointmentKind.RECONSULTATION.value,
+                    AppointmentKind.FOLLOW_UP.value,
+                )
+            ),
+            Appointment.status.in_(
+                (
+                    AppointmentStatus.BOOKED.value,
+                    AppointmentStatus.ARRIVED.value,
+                    AppointmentStatus.COMPLETED.value,
+                )
+            ),
+        )
+    )
+    return or_(clinician_clause, appt_clause)
 
 
 def _therapist_scope(staff_id: int, now: datetime) -> ColumnElement[bool]:
@@ -59,14 +80,17 @@ def _therapist_scope(staff_id: int, now: datetime) -> ColumnElement[bool]:
             EpisodeClinician.staff_id == staff_id,
             EpisodeClinician.role == EpisodeClinicianRole.TREATING_THERAPIST.value,
             EpisodeClinician.from_at <= now,
-            or_(EpisodeClinician.to_at.is_(None), EpisodeClinician.to_at >= now),
+            or_(EpisodeClinician.to_at.is_(None), EpisodeClinician.to_at > now),
         )
     )
     return or_(appt_clause, session_clause, clinician_clause)
 
 
 def _nurse_scope(staff_id: int, branch_tz: str) -> ColumnElement[bool]:
-    local_today = utc_now().astimezone(ZoneInfo(branch_tz)).date()
+    tz = ZoneInfo(branch_tz)
+    local_today = utc_now().astimezone(tz).date()
+    day_start_utc = datetime.combine(local_today, time.min, tzinfo=tz).astimezone(timezone.utc)
+    day_end_utc = (datetime.combine(local_today, time.min, tzinfo=tz) + timedelta(days=1)).astimezone(timezone.utc)
     ward_admission_clause = exists(
         select(Admission.id)
         .join(BedAssignment, BedAssignment.admission_id == Admission.id)
@@ -93,7 +117,15 @@ def _nurse_scope(staff_id: int, branch_tz: str) -> ColumnElement[bool]:
             Vitals.taken_by_staff_id == staff_id,
         )
     )
-    return or_(ward_admission_clause, vitals_appt_clause, vitals_recorded_clause)
+    arrived_today_clause = exists(
+        select(Appointment.id).where(
+            Appointment.patient_id == Patient.id,
+            Appointment.status == AppointmentStatus.ARRIVED.value,
+            Appointment.starts_at >= day_start_utc,
+            Appointment.starts_at < day_end_utc,
+        )
+    )
+    return or_(ward_admission_clause, vitals_appt_clause, vitals_recorded_clause, arrived_today_clause)
 
 
 def visible_patient_filter(user: CurrentUser) -> ColumnElement[bool]:
