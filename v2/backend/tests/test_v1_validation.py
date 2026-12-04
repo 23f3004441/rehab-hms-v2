@@ -41,6 +41,7 @@ from app.core.validation import (
     validate_whole_int,
 )
 from app.models.foundation import AuditLog
+from app.models.patients import Patient
 from tests.conftest import CSRF_HEADERS, V2_DIR, api_login
 
 
@@ -66,6 +67,7 @@ def _valid_patient(**overrides) -> dict:
     [
         ("Arjun Mehta", "Arjun Mehta"),
         ("Dr. Priya Sharma", "Dr. Priya Sharma"),
+        ("Vikram S.", "Vikram S."),
         ("O'Connor", "O'Connor"),
         ("Mary-Jane Watson", "Mary-Jane Watson"),
         ("  Rohan   Kumar  ", "Rohan Kumar"),
@@ -87,7 +89,8 @@ def test_v1_person_name_valid(raw: str, expected: str) -> None:
         "Patient 01",
         "-Arjun",
         ".Arjun",
-        "Arjun.",
+        "Arjun-",
+        "Arjun'",
         "Arjun@Hospital",
         "Arjun😊",
         "Arjun\tMehta",
@@ -302,6 +305,61 @@ def test_v1_validation_catalogue_endpoint_and_registry_parity(api_env) -> None:
     assert body == build_validation_catalogue()
     assert body["rules"]["phone_person"]["filter_mode"] == "phone"
 
+    # Every one of the 40 registered validator callables succeeds on a canonical input and rejects blank/invalid input
+    sample_valid = {
+        "person_name": "Kavita Nair",
+        "phone_person": "9876543210",
+        "phone_org": "08023456789",
+        "email": "care@rehab.in",
+        "pincode": "560001",
+        "aadhaar": "2345 6789 0123",
+        "other_id": "PASS1234",
+        "dob": "1990-05-14",
+        "holiday_date": date.today().isoformat(),
+        "joined_on": "2022-01-10",
+        "due_date": "2028-01-01",
+        "money": "499.50",
+        "money_nonzero": "100.00",
+        "sessions_count": 10,
+        "valid_days": 60,
+        "reorder_level": 5,
+        "expected_duration_weeks": 6,
+        "age_years": 35,
+        "vital_age_years": 35,
+        "sort_order": 1,
+        "tax_basis_points": 1800,
+        "percent_int": 50,
+        "percent": "12.50",
+        "clinical_decimal": "98.6",
+        "username": "therapist_one",
+        "username_login": "admin",
+        "registration_no": "KMC/1234",
+        "short_code": "VAS-01",
+        "autocorrect_typed": "c/o",
+        "autocorrect_replacement": "complains of",
+        "short_text": "Knee pain",
+        "long_text": "Line 1\nLine 2",
+        "reason_short": "Valid short reason",
+        "reason_long": "Verified Aadhaar identity card",
+        "search_query": "knee",
+        "password": "StrongPass!1",
+        "password_login": "pass",
+        "positive_id": 1,
+        "page": 1,
+        "page_size": 25,
+    }
+    assert set(sample_valid.keys()) == set(VALIDATOR_REGISTRY.keys())
+    for key, val in sample_valid.items():
+        validator = VALIDATOR_REGISTRY[key]
+        validator(val)
+        bad = "" if isinstance(val, str) else -999
+        if key == "search_query":
+            bad = "x" * 101
+        elif key == "clinical_decimal":
+            bad = "NaN"
+        with pytest.raises(ValueError):
+            validator(bad)
+
 
 def test_v1_api_endpoints_reject_bad_inputs_with_fields_and_zero_audit(api_env) -> None:
     client, engine, _url = api_env
@@ -311,6 +369,24 @@ def test_v1_api_endpoints_reject_bad_inputs_with_fields_and_zero_audit(api_env) 
     pt_res = client.post("/api/patients", json=_valid_patient(), headers=CSRF_HEADERS)
     assert pt_res.status_code == 201, pt_res.text
     patient_id = pt_res.json()["id"]
+
+    # Confirm accepted Indian mobile variants normalize cleanly via API
+    for full_name, accepted_phone, aadhaar in [
+        ("Sita Devi", "+91 98765 43210", "3456 7890 1234"),
+        ("Radha Iyer", "09876543210", "4567 8901 2345"),
+        ("Meena Pillai", "98765 43210", "5678 9012 3456"),
+    ]:
+        ok_pt = client.post(
+            "/api/patients",
+            json=_valid_patient(
+                full_name=full_name,
+                phone=accepted_phone,
+                id_number=aadhaar,
+            ),
+            headers=CSRF_HEADERS,
+        )
+        assert ok_pt.status_code == 201, ok_pt.text
+        assert ok_pt.json()["phone"] == "9876543210"
 
     enq_res = client.post(
         "/api/enquiries",
@@ -322,11 +398,19 @@ def test_v1_api_endpoints_reject_bad_inputs_with_fields_and_zero_audit(api_env) 
 
     with Session(engine) as session:
         audit_before = int(session.scalar(select(func.count(AuditLog.id))) or 0)
+        patient_before = int(session.scalar(select(func.count(Patient.id))) or 0)
 
     bad_requests = [
-        ("POST", "/api/patients", _valid_patient(phone="-9238438412"), "phone"),
-        ("POST", "/api/patients", _valid_patient(full_name="Arjun 01"), "full_name"),
-        ("POST", "/api/patients", _valid_patient(id_number="123456789012"), "id_number"),
+        ("POST", "/api/patients", _valid_patient(phone="-9238438412", id_number="6789 0123 4567"), "phone"),
+        ("POST", "/api/patients", _valid_patient(phone="9238438412,9123456780", id_number="6789 0123 4567"), "phone"),
+        ("POST", "/api/patients", _valid_patient(phone="923843841", id_number="6789 0123 4567"), "phone"),
+        ("POST", "/api/patients", _valid_patient(phone="92384384123", id_number="6789 0123 4567"), "phone"),
+        ("POST", "/api/patients", _valid_patient(phone="5238438412", id_number="6789 0123 4567"), "phone"),
+        ("POST", "/api/patients", _valid_patient(phone="0000000000", id_number="6789 0123 4567"), "phone"),
+        ("POST", "/api/patients", _valid_patient(full_name="Arjun 01", id_number="6789 0123 4567"), "full_name"),
+        ("POST", "/api/patients", _valid_patient(id_number="23456789012"), "id_number"),
+        ("POST", "/api/patients", _valid_patient(pincode="000000", id_number="6789 0123 4567"), "pincode"),
+        ("POST", "/api/patients", _valid_patient(date_of_birth="2099-01-01", id_number="6789 0123 4567"), "date_of_birth"),
         ("POST", "/api/patients", _valid_patient(evil_extra="hack"), "evil_extra"),
         ("POST", "/api/patients", _valid_patient(sex="alien"), "sex"),
         ("PUT", f"/api/patients/{patient_id}", {"phone": "9238438412,9123456780"}, "phone"),
@@ -342,6 +426,7 @@ def test_v1_api_endpoints_reject_bad_inputs_with_fields_and_zero_audit(api_env) 
         ("PUT", "/api/settings/episode_window_days", {"value": -5}, "value"),
         ("POST", "/api/holidays", {"holiday_date": "2099-01-01", "name": "Far Future"}, "holiday_date"),
         ("POST", "/api/autocorrect", {"typed": "", "replacement": "test"}, "typed"),
+        ("POST", "/api/catalogues/services", {"name": "OPD", "kind": "consultation", "pricing": "per_visit", "price_rupees": "-10.00"}, "price_rupees"),
         ("POST", "/api/catalogues/services", {"name": "OPD", "kind": "consultation", "pricing": "per_visit", "price_rupees": "10.999"}, "price_rupees"),
         ("POST", "/api/catalogues/packages", {"name": "Pkg", "sessions_count": 0, "valid_days": 30, "price_rupees": "100.00"}, "sessions_count"),
         ("POST", "/api/catalogues/suppliers", {"name": "Sup", "phone": "9999999999"}, "phone"),
@@ -363,7 +448,9 @@ def test_v1_api_endpoints_reject_bad_inputs_with_fields_and_zero_audit(api_env) 
 
     with Session(engine) as session:
         audit_after = int(session.scalar(select(func.count(AuditLog.id))) or 0)
+        patient_after = int(session.scalar(select(func.count(Patient.id))) or 0)
     assert audit_after == audit_before
+    assert patient_after == patient_before
 
 
 def test_v1_request_body_over_1mb_returns_413_and_strict_query_path_bounds(api_env) -> None:

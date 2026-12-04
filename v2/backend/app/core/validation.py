@@ -110,8 +110,10 @@ def clean_text(
 def validate_person_name(raw: Any) -> str:
     cleaned = clean_text(raw, min_length=2, max_length=100, allow_newlines=False, required=True, field_label="Name")
     assert cleaned is not None
-    if unicodedata.category(cleaned[0])[0] != "L" or unicodedata.category(cleaned[-1])[0] not in ("L", "M"):
-        raise ValueError("Name must start and end with a letter.")
+    if unicodedata.category(cleaned[0])[0] != "L" or (
+        cleaned[-1] != "." and unicodedata.category(cleaned[-1])[0] not in ("L", "M")
+    ):
+        raise ValueError("Name must start with a letter and cannot end with a hyphen or apostrophe.")
     letter_count = 0
     for ch in cleaned:
         if ch in " .'-":
@@ -520,7 +522,7 @@ def build_validation_catalogue(*, on_date: date | None = None) -> dict[str, Any]
             "min_length": 2,
             "max_length": 100,
             "min_letters": 2,
-            "pattern": r"^[\p{L}][\p{L}\p{M} .'\-]*[\p{L}\p{M}]$",
+            "pattern": r"^[\p{L}][\p{L}\p{M} .'\-]*[\p{L}\p{M}.]$",
             "flags": "u",
             "html_type": "text",
             "filter_mode": "person_name",
