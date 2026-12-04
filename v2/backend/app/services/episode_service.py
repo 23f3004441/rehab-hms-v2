@@ -36,7 +36,7 @@ from app.schemas.calendar import (
     ReassignClinicianResponseOut,
     UnmovedAppointmentOut,
 )
-from app.services.availability import branch_today_local, is_staff_permitted_for_role, utc_to_local
+from app.services.availability import branch_today_local, is_staff_bookable, is_staff_permitted_for_role, utc_to_local
 from app.services.calendar_service import (
     acquire_staff_lock,
     appointment_snapshot,
