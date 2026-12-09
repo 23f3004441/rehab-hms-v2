@@ -29,6 +29,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
   let options = null;
   let patient = null;
   let episodes = [];
+  let episodesLoadError = "";
   let showRemovedGuardians = false;
 
   async function ensureOptions() {
@@ -37,17 +38,35 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
     return options;
   }
 
+  async function loadOptionsOrToast() {
+    try {
+      return await ensureOptions();
+    } catch (err) {
+      showToast(err.message || "Could not load form options.", "error");
+      return null;
+    }
+  }
+
   async function loadPatient() {
     renderLoading(container, "Loading patient record...");
+    episodesLoadError = "";
     try {
       const suffix = showRemovedGuardians ? "?include_inactive_guardians=true" : "";
       const [ptRes, epRes] = await Promise.all([
         apiRequest(`/api/patients/${patientId}${suffix}`),
-        apiRequest(`/api/patients/${patientId}/episodes`).catch(() => []),
+        apiRequest(`/api/patients/${patientId}/episodes`).catch((err) => {
+          if (err?.status !== 403) {
+            episodesLoadError = err?.message || "Could not load episodes.";
+          }
+          return [];
+        }),
       ]);
       patient = ptRes;
       episodes = Array.isArray(epRes) ? epRes : [];
       renderRecord();
+      if (episodesLoadError) {
+        showToast(episodesLoadError, "error");
+      }
     } catch (err) {
       if (err.code === "OUT_OF_SCOPE") {
         renderOutOfScope(Boolean(err.details?.can_break_glass));
@@ -129,7 +148,8 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
   }
 
   async function openEditDrawer() {
-    const opts = await ensureOptions();
+    const opts = await loadOptionsOrToast();
+    if (!opts) return;
     const errorBox = el("div", { class: "error-box hidden" });
     const fName = createFormField({ id: "ed-pt-name", fieldName: "full_name", label: "Full name", rule: "person_name", value: patient.full_name, required: true });
     const fDob = createFormField({ id: "ed-pt-dob", fieldName: "date_of_birth", label: "Date of birth", type: "date", rule: "dob", value: patient.date_of_birth, required: true });
@@ -233,7 +253,8 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
   }
 
   async function openAddAllergyModal() {
-    const opts = await ensureOptions();
+    const opts = await loadOptionsOrToast();
+    if (!opts) return;
     const errorBox = el("div", { class: "error-box hidden" });
     const fSub = createFormField({ id: "al-sub", fieldName: "substance", label: "Substance", rule: "short_text", required: true });
     const fReact = createFormField({ id: "al-react", fieldName: "reaction", label: "Reaction", rule: "short_text" });
@@ -275,7 +296,8 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
   }
 
   async function openEditAllergyModal(allergy) {
-    const opts = await ensureOptions();
+    const opts = await loadOptionsOrToast();
+    if (!opts) return;
     const errorBox = el("div", { class: "error-box hidden" });
     const fSub = createFormField({ id: "edal-sub", fieldName: "substance", label: "Substance", rule: "short_text", value: allergy.substance, required: true });
     const fReact = createFormField({ id: "edal-react", fieldName: "reaction", label: "Reaction", rule: "short_text", value: allergy.reaction || "" });
@@ -320,7 +342,8 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
   }
 
   async function openGuardianModal(existing = null) {
-    const opts = await ensureOptions();
+    const opts = await loadOptionsOrToast();
+    if (!opts) return;
     const errorBox = el("div", { class: "error-box hidden" });
     const fName = createFormField({ id: "gd-name", fieldName: "name", label: "Name", rule: "person_name", value: existing?.name || "", required: true });
     const fPhone = createFormField({ id: "gd-phone", fieldName: "phone", label: "Phone", rule: "phone_person", value: existing?.phone || "", required: true });
@@ -411,6 +434,14 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
     const roleSel = fRole.querySelector("#ra-role");
     const staffSel = fStaff.querySelector("#ra-staff");
     const apptsHost = el("div", { class: "stack-gap" });
+    const fReason = createFormField({
+      id: "ra-reason",
+      fieldName: "reason",
+      label: "Reason",
+      type: "textarea",
+      rule: "reason_500",
+      required: true,
+    });
     const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Confirm reassignment" });
 
     let staffList = [];
@@ -772,6 +803,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
 
     const episodesCard = el("section", { class: "card" }, [
       el("h2", { class: "section-heading", text: "Episodes" }),
+      episodesLoadError ? el("div", { class: "error-box", text: episodesLoadError }) : null,
     ]);
     if (!episodes || episodes.length === 0) {
       episodesCard.appendChild(el("div", { class: "muted-text", text: "No episodes opened yet. Episodes open automatically on check-in." }));

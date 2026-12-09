@@ -290,7 +290,8 @@ export function renderCalendarScreen(container, ctx) {
         showToast(`${appt.code} marked no-show.`);
         await loadScheduleAndToday();
       } catch (err) {
-        const msg = err.message || "Could not mark no-show.";
+        const fieldMsgs = Object.values(err?.details?.fields || {}).join(" ");
+        const msg = fieldMsgs || err.message || "Could not mark no-show.";
         if (targetErrorBox) {
           targetErrorBox.textContent = msg;
           targetErrorBox.classList.remove("hidden");
@@ -426,9 +427,11 @@ export function renderCalendarScreen(container, ctx) {
                   showToast(`Cancelled ${appt.code}.`);
                   await loadScheduleAndToday();
                 } catch (err) {
-                  drawerError.textContent = err.message || "Cancel failed.";
+                  const fieldMsgs = Object.values(err?.details?.fields || {}).join(" ");
+                  const msg = fieldMsgs || err.message || "Cancel failed.";
+                  drawerError.textContent = msg;
                   drawerError.classList.remove("hidden");
-                  showToast(err.message || "Cancel failed.", "error");
+                  showToast(msg, "error");
                 }
               },
             }),

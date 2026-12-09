@@ -348,6 +348,14 @@ export function confirmDialog({
 }) {
   return new Promise((resolve) => {
     let reasonInput = null;
+    let settled = false;
+    let close = () => {};
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      close();
+      resolve(val);
+    };
     const errorEl = el("div", { class: "error-box hidden" });
     const body = el("div", { class: "stack-gap" }, [
       el("p", { text: message }),
@@ -372,31 +380,31 @@ export function confirmDialog({
           class: `btn ${danger ? "btn-danger" : "btn-primary"}`,
           text: confirmLabel,
           onClick: () => {
+            errorEl.classList.add("hidden");
             if (requireReason && reasonInput && !validateControl(reasonInput)) {
+              errorEl.textContent = "Please enter a valid reason below.";
+              errorEl.classList.remove("hidden");
               reasonInput.focus();
               return;
             }
             const reason = reasonInput ? reasonInput.value.trim() : null;
-            close();
-            resolve({ confirmed: true, reason });
+            finish({ confirmed: true, reason });
           },
         }),
         el("button", {
           type: "button",
           class: "btn",
           text: cancelLabel,
-          onClick: () => {
-            close();
-            resolve({ confirmed: false, reason: null });
-          },
+          onClick: () => finish({ confirmed: false, reason: null }),
         }),
       ]),
     ]);
-    const { close } = openModal({
+    const modal = openModal({
       title,
       body,
-      onClose: () => resolve({ confirmed: false, reason: null }),
+      onClose: () => finish({ confirmed: false, reason: null }),
     });
+    close = modal.close;
     if (reasonInput) {
       reasonInput.focus();
     }
