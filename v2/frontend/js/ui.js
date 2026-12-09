@@ -410,3 +410,13 @@ export function confirmDialog({
     }
   });
 }
+
+export const EPISODE_ROLE_LABELS = {
+  assessing_doctor: "Assessing doctor",
+  owner_doctor: "Responsible doctor",
+  treating_therapist: "Therapist",
+};
+
+export function formatEpisodeRoleLabel(roleKey) {
+  return EPISODE_ROLE_LABELS[roleKey] || "Clinician";
+}

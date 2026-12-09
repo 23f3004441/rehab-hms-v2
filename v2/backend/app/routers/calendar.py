@@ -234,10 +234,14 @@ def api_checkin_appointment(
 @router.get("/api/episodes/{episode_id}/reassign-preview", response_model=ReassignPreviewOut)
 def api_reassign_preview(
     episode_id: PositiveId,
-    role: EpisodeClinicianRole = Query(...),
+    role: EpisodeClinicianRole = Query(
+        ...,
+        description="Clinician role to preview (reassignable roles: owner_doctor, treating_therapist; assessing_doctor is refused with 409 REASSIGN_ROLE_NOT_ALLOWED).",
+    ),
     ctx: CurrentUser = Depends(require_permission("calendar.book", "view")),
     db: Session = Depends(get_db),
 ) -> ReassignPreviewOut:
+    """Preview upcoming booked appointments and current clinician for a reassignable episode role."""
     return get_reassign_preview(db, ctx, episode_id, role)
 
 

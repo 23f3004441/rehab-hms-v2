@@ -73,6 +73,11 @@
 40. **Assessing doctor lock deferred to Phase 5**: Parked (do not build yet): when Phase 5 lands, the `assessing_doctor` should be locked once the assessment is signed.
 41. **Reassign preview endpoint added (`120` total routes)**: Added scope-checked read-only `GET /api/episodes/{episode_id}/reassign-preview?role=...` returning the role's current holder, upcoming `booked` appointments with that holder, and `arrived_today_count`.
 
+## Phase C-1 Fix 5 Assumptions
+
+42. **Scope behavior after reassignment (`v2/backend/app/core/scope.py`)**: Reassigning `owner_doctor` ("Responsible doctor") sets `to_at = now` on the previous `owner_doctor` row in `episode_clinician`, turning `clinician_clause` false for that row. Because `_doctor_scope` uses `or_(clinician_clause, appt_clause)`, the previous responsible doctor can still see the patient if they hold any `Appointment` for that patient with `kind IN ('assessment', 'reconsultation', 'follow_up')` and `status IN ('booked', 'arrived', 'completed')` (including past arrived/completed visits or kept booked appointments), and loses patient visibility if no such appointment exists (e.g. all booked appointments were moved or none existed). The `assessing_doctor` role cannot be reassigned (`409 REASSIGN_ROLE_NOT_ALLOWED`), its `episode_clinician` row keeps its full history (`to_at IS NULL`, `from_at` preserved), and the assessing doctor can still see the patient.
+43. **"Assessed by" source in Phase 5**: `"Assessed by"` currently reads the episode's `assessing_doctor` row; in Phase 5 it will come from the signed assessment.
+
 ## Schema change requests
 
 - **(Phase V-1 optional DB hardening, no migration added in V-1)**: When scheduling the next schema migration batch, consider adding portable `CHECK` constraints for defense-in-depth at the database layer:

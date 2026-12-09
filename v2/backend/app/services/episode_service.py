@@ -398,6 +398,21 @@ def list_patient_episodes(db: Session, ctx: CurrentUser, patient_id: int) -> lis
     return [episode_to_out(db, ep, ctx=ctx) for ep in episodes]
 
 
+REASSIGNABLE_ROLES: tuple[EpisodeClinicianRole, ...] = (
+    EpisodeClinicianRole.OWNER_DOCTOR,
+    EpisodeClinicianRole.TREATING_THERAPIST,
+)
+
+
+def _ensure_reassignable_role(role: EpisodeClinicianRole) -> None:
+    if role not in REASSIGNABLE_ROLES:
+        raise AppError(
+            status.HTTP_409_CONFLICT,
+            "REASSIGN_ROLE_NOT_ALLOWED",
+            "The assessing doctor records who examined the patient and cannot be reassigned. Change the responsible doctor instead.",
+        )
+
+
 def _ensure_episode_in_scope(db: Session, ctx: CurrentUser, episode_id: int) -> Episode:
     ep = db.get(Episode, episode_id)
     if ep is None or ep.branch_id != ctx.branch_id:
@@ -421,6 +436,7 @@ def get_reassign_preview(
     role: EpisodeClinicianRole,
 ) -> ReassignPreviewOut:
     ep = _ensure_episode_in_scope(db, ctx, episode_id)
+    _ensure_reassignable_role(role)
     active_rows = db.execute(
         select(EpisodeClinician, Staff)
         .join(Staff, Staff.id == EpisodeClinician.staff_id)
@@ -491,6 +507,7 @@ def reassign_episode_clinician(
     payload: ReassignClinicianRequest,
 ) -> ReassignClinicianResponseOut:
     ep = _ensure_episode_in_scope(db, ctx, episode_id)
+    _ensure_reassignable_role(payload.role)
 
     acquire_staff_lock(db, payload.new_staff_id)
     ep = db.get(Episode, episode_id)
@@ -517,7 +534,11 @@ def reassign_episode_clinician(
     old_staff_ids: set[int] = {row.staff_id for row in active_rows}
     if payload.new_staff_id in old_staff_ids:
         db.rollback()
-        role_label = payload.role.value.replace("_", " ")
+        role_label = (
+            "responsible doctor"
+            if payload.role == EpisodeClinicianRole.OWNER_DOCTOR
+            else "therapist"
+        )
         raise AppError(
             status.HTTP_409_CONFLICT,
             "REASSIGN_SAME_CLINICIAN",

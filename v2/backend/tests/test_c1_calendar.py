@@ -853,6 +853,14 @@ def test_c1_episode_reassign_and_scope_change(api_env, monkeypatch: pytest.Monke
     # Add two follow-up appointments for doc1 on Tue 10:00 (doc2 free) and Wed 11:00 (doc2 busy with other_pt)!
     with Session(_engine) as session:
         session.get(Appointment, b1["id"]).status = AppointmentStatus.COMPLETED.value
+        session.add(
+            EpisodeClinician(
+                episode_id=ep_id,
+                staff_id=doc1["id"],
+                role="owner_doctor",
+                from_at=datetime.combine(mon, time(9, 0), tzinfo=IST).astimezone(timezone.utc),
+            )
+        )
         f_tue = Followup(episode_id=ep_id, check_label="Tue Check", due_on=tue, status=FollowupStatus.DUE.value)
         f_wed = Followup(episode_id=ep_id, check_label="Wed Check", due_on=wed, status=FollowupStatus.DUE.value)
         session.add_all([f_tue, f_wed])
@@ -878,7 +886,7 @@ def test_c1_episode_reassign_and_scope_change(api_env, monkeypatch: pytest.Monke
 
     ra = client.post(
         f"/api/episodes/{ep_id}/reassign",
-        json={"role": "assessing_doctor", "new_staff_id": doc2["id"], "reason": "Doctor on unplanned personal leave", "move_future_appointments": True},
+        json={"role": "owner_doctor", "new_staff_id": doc2["id"], "reason": "Doctor on unplanned personal leave", "move_future_appointments": True},
         headers=CSRF_HEADERS,
     )
     assert ra.status_code == 200, ra.text

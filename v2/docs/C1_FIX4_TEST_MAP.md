@@ -32,11 +32,11 @@ Every requirement from Phase C-1 Fix 4 (`R1` to `R13`) is mapped below with zero
 1. **Single Episode, Role Labels, and Role Help Line**:
    - Open a patient with one episode -> `More` -> `Reassign doctor or therapist`.
    - Confirm Episode renders as plain text (`EP-000001 (open)`), not a dropdown.
-   - Confirm Role dropdown options read like `Assessing doctor (currently <name>)`, `Owner doctor (currently <name or unassigned>)`, `Treating therapist (currently <name or unassigned>)`.
-   - Confirm the help line under Role reads: `Assessing doctor: who examined the patient first. Owner doctor: who is responsible for the care now. Therapist roles: who delivers the sessions.`
+   - Confirm Role dropdown options read like `Responsible doctor (currently <name or unassigned>)`, `Therapist (currently <name or unassigned>)`.
+   - Confirm the help line under Role reads: `Responsible doctor: the doctor in charge of this patient's care now. Therapist: who delivers the sessions.`
 2. **New Clinician Exclusion, Rebuild on Role Change, and Empty State**:
    - Confirm the current holder of the selected role does not appear in `New clinician`.
-   - Switch role (for example from `Assessing doctor` to `Owner doctor` or `Treating therapist`) and confirm `New clinician` rebuilds and excludes the holder of the newly chosen role.
+   - Switch role (for example from `Responsible doctor` to `Therapist`) and confirm `New clinician` rebuilds and excludes the holder of the newly chosen role.
    - Test with a role where only one clinician is eligible in the branch -> confirm `No other eligible clinician available` appears and `Confirm reassignment` is disabled.
 3. **Appointments Section Always Visible, Required Choice, and Arrived Notice**:
    - Select a role with no upcoming booked appointments -> confirm `No upcoming booked appointments with <old clinician>. Nothing to move.` is visible.
@@ -46,4 +46,4 @@ Every requirement from Phase C-1 Fix 4 (`R1` to `R13`) is mapped below with zero
 4. **Reason Validation, Conflict List, and Success Refresh**:
    - Enter a reason under 10 chars -> confirm inline error blocks submission.
    - Choose `Move them to <new clinician>` when the target clinician has a clash -> confirm `409 REASSIGN_APPOINTMENT_CONFLICT` stays in the dialog, lists which appointment(s) clash and why, and offers `Pick a new time`.
-   - Resolve or choose `Keep them with <old clinician>` (or pick a free clinician) and submit with a 10-500 char reason -> confirm toast shows exact transition and counts (for example `Owner doctor changed from DocTwo to DocOne. 2 appointments moved, 0 kept.`), Episodes card refreshes with the new clinician, and `Admin -> Audit log` shows before and after values.
+   - Resolve or choose `Keep them with <old clinician>` (or pick a free clinician) and submit with a 10-500 char reason -> confirm toast shows exact transition and counts (for example `Responsible doctor changed from DocTwo to DocOne. 2 appointments moved, 0 kept.`), Episodes card refreshes with the new clinician, and `Admin -> Audit log` shows before and after values.

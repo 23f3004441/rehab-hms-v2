@@ -6,6 +6,7 @@ import {
   createFormField,
   createMoreMenu,
   el,
+  formatEpisodeRoleLabel,
   openDrawer,
   openModal,
   renderError,
@@ -401,16 +402,18 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
       showToast("No episodes recorded yet to reassign.", "error");
       return;
     }
-    const ROLE_OPTIONS = [
-      { value: "assessing_doctor", label: "Assessing doctor" },
-      { value: "owner_doctor", label: "Owner doctor" },
-      { value: "treating_therapist", label: "Treating therapist" },
-    ];
+    const REASSIGNABLE_ROLES = ["owner_doctor", "treating_therapist"];
     const ROLE_HELP_TEXT =
-      "Assessing doctor: who examined the patient first. Owner doctor: who is responsible for the care now. Therapist roles: who delivers the sessions.";
+      "Responsible doctor: the doctor in charge of this patient's care now. Therapist: who delivers the sessions.";
+    const APPT_KIND_LABELS = {
+      assessment: "assessment",
+      reconsultation: "reconsultation",
+      follow_up: "follow up",
+      session: "session",
+      home_visit: "home visit",
+    };
 
-    const roleBaseLabel = (roleKey) =>
-      ROLE_OPTIONS.find((r) => r.value === roleKey)?.label || roleKey.replace(/_/g, " ");
+    const roleBaseLabel = (roleKey) => formatEpisodeRoleLabel(roleKey);
 
     const roleOptionLabel = (ep, roleKey) => {
       const base = roleBaseLabel(roleKey);
@@ -446,10 +449,10 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
       return episodes.find((e) => e.id === epId) || episodes[0];
     }
 
-    let selectedRole = ROLE_OPTIONS[0].value;
+    let selectedRole = REASSIGNABLE_ROLES[0];
     let roleSel = null;
     let fRole = null;
-    if (ROLE_OPTIONS.length === 1) {
+    if (REASSIGNABLE_ROLES.length === 1) {
       fRole = el("div", { class: "form-field" }, [
         el("label", { text: "Role to reassign" }),
         el("div", { id: "ra-role-text", text: roleOptionLabel(currentEpisode(), selectedRole) }),
@@ -464,9 +467,9 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
         required: true,
         value: selectedRole,
         help: ROLE_HELP_TEXT,
-        options: ROLE_OPTIONS.map((r) => ({
-          value: r.value,
-          label: roleOptionLabel(currentEpisode(), r.value),
+        options: REASSIGNABLE_ROLES.map((roleKey) => ({
+          value: roleKey,
+          label: roleOptionLabel(currentEpisode(), roleKey),
         })),
       });
       roleSel = fRole.querySelector("#ra-role");
@@ -591,10 +594,11 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
             })
           );
         }
+        const kindLabel = APPT_KIND_LABELS[appt.kind] || "appointment";
         listPanel.appendChild(
           el("div", { class: "stack-gap" }, [
             el("div", {
-              text: `${appt.local_date} ${appt.local_start_time} - ${appt.local_end_time} | ${appt.kind.replace(/_/g, " ")} (${appt.code})`,
+              text: `${appt.local_date} ${appt.local_start_time} - ${appt.local_end_time} | ${kindLabel} (${appt.code})`,
             }),
             conflictArea,
           ])
@@ -1008,7 +1012,20 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
       episodesCard.appendChild(el("div", { class: "muted-text", text: "No episodes opened yet. Episodes open automatically on check-in." }));
     } else {
       for (const ep of episodes) {
-        const clinText = (ep.clinicians || []).map((c) => `${c.role.replace("_", " ")}: ${c.staff_name}`).join(" | ");
+        const assessing = (ep.clinicians || []).find((c) => c.role === "assessing_doctor");
+        const owner = (ep.clinicians || []).find((c) => c.role === "owner_doctor");
+        const therapist = (ep.clinicians || []).find((c) => c.role === "treating_therapist");
+        const clinParts = [];
+        if (assessing) {
+          clinParts.push(`Assessed by ${assessing.staff_name}`);
+        }
+        if (owner) {
+          clinParts.push(`${formatEpisodeRoleLabel("owner_doctor")}: ${owner.staff_name}`);
+        }
+        if (therapist) {
+          clinParts.push(`${formatEpisodeRoleLabel("treating_therapist")}: ${therapist.staff_name}`);
+        }
+        const clinText = clinParts.join(" | ");
         episodesCard.appendChild(
           el("div", { class: "record-item-row" }, [
             el("div", { class: "stack-gap" }, [

@@ -112,6 +112,7 @@ const makeResp = (data, status = 200) => ({
   text: async () => JSON.stringify(data),
 });
 
+let therapistApptsMode = false;
 globalThis.fetch = async (url, opts = {}) => {
   const method = (opts.method || "GET").toUpperCase();
   const body = opts.body ? JSON.parse(opts.body) : null;
@@ -123,20 +124,13 @@ globalThis.fetch = async (url, opts = {}) => {
     ]);
   }
   if (url === "/api/calendar/bookable-staff?kind=session") {
+    if (therapistApptsMode) {
+      return makeResp([
+        { id: 3, code: "ST-3", full_name: "TherOne" },
+        { id: 4, code: "ST-4", full_name: "TherTwo" },
+      ]);
+    }
     return makeResp([{ id: 3, code: "ST-3", full_name: "TherOne" }]);
-  }
-  if (url === "/api/episodes/10/reassign-preview?role=assessing_doctor") {
-    return makeResp({
-      episode_id: 10,
-      episode_code: "EP-000001",
-      role: "assessing_doctor",
-      current_staff_id: 1,
-      current_staff_name: "DocOne",
-      upcoming_booked_appointments: [
-        { id: 101, code: "AP-000101", staff_id: 1, kind: "follow_up", local_date: "2026-12-10", local_start_time: "10:00", local_end_time: "10:20" },
-      ],
-      arrived_today_count: 1,
-    });
   }
   if (url === "/api/episodes/10/reassign-preview?role=owner_doctor") {
     return makeResp({
@@ -145,8 +139,10 @@ globalThis.fetch = async (url, opts = {}) => {
       role: "owner_doctor",
       current_staff_id: 2,
       current_staff_name: "DocTwo",
-      upcoming_booked_appointments: [],
-      arrived_today_count: 0,
+      upcoming_booked_appointments: [
+        { id: 101, code: "AP-000101", staff_id: 2, kind: "follow_up", local_date: "2026-12-10", local_start_time: "10:00", local_end_time: "10:20" },
+      ],
+      arrived_today_count: 1,
     });
   }
   if (url === "/api/episodes/10/reassign-preview?role=treating_therapist") {
@@ -160,13 +156,13 @@ globalThis.fetch = async (url, opts = {}) => {
       arrived_today_count: 0,
     });
   }
-  if (url === "/api/episodes/20/reassign-preview?role=assessing_doctor") {
+  if (url === "/api/episodes/20/reassign-preview?role=owner_doctor") {
     return makeResp({
       episode_id: 20,
       episode_code: "EP-000002",
-      role: "assessing_doctor",
-      current_staff_id: 2,
-      current_staff_name: "DocTwo",
+      role: "owner_doctor",
+      current_staff_id: 1,
+      current_staff_name: "DocOne",
       upcoming_booked_appointments: [],
       arrived_today_count: 0,
     });
@@ -197,7 +193,7 @@ globalThis.fetch = async (url, opts = {}) => {
           error: {
             code: "REASSIGN_APPOINTMENT_CONFLICT",
             message: "One or more selected appointments cannot be moved to the new clinician.",
-            conflicts: [{ appointment_id: 101, code: "AP-000101", local_date: "2026-12-10", local_start_time: "10:00", reason: "DocTwo is on approved leave." }],
+            conflicts: [{ appointment_id: 101, code: "AP-000101", local_date: "2026-12-10", local_start_time: "10:00", reason: "DocOne is on approved leave." }],
           },
         },
         409
@@ -205,7 +201,7 @@ globalThis.fetch = async (url, opts = {}) => {
     }
     if (serverErrorMode === "same") {
       return makeResp(
-        { error: { code: "REASSIGN_SAME_CLINICIAN", message: "DocOne already holds the assessing doctor role for this episode." } },
+        { error: { code: "REASSIGN_SAME_CLINICIAN", message: "DocTwo already holds the responsible doctor role for this episode." } },
         409
       );
     }
@@ -213,8 +209,8 @@ globalThis.fetch = async (url, opts = {}) => {
       {
         ...episodesState[0],
         clinicians: [
-          { id: 4, staff_id: 2, staff_name: "DocTwo", role: "assessing_doctor" },
-          { id: 2, staff_id: 2, staff_name: "DocTwo", role: "owner_doctor" },
+          { id: 1, staff_id: 1, staff_name: "DocOne", role: "assessing_doctor" },
+          { id: 4, staff_id: 1, staff_name: "DocOne", role: "owner_doctor" },
           { id: 3, staff_id: 3, staff_name: "TherOne", role: "treating_therapist" },
         ],
       },
@@ -273,18 +269,18 @@ assert(form.querySelector("#ra-ep-text")?.textContent.includes("EP-000001"), "Ep
 const roleSel = form.querySelector("#ra-role");
 assert(roleSel, "Multiple role choices render dropdown");
 const roleOptLabels = roleSel.querySelectorAll("option").map((o) => o.textContent);
-assert(roleOptLabels.includes("Assessing doctor (currently DocOne)"), "Assessing doctor option shows current holder");
-assert(roleOptLabels.includes("Owner doctor (currently DocTwo)"), "Owner doctor option shows current holder");
-assert(roleOptLabels.includes("Treating therapist (currently TherOne)"), "Treating therapist option shows current holder");
+assert(!roleSel.querySelectorAll("option").some((o) => o.value === "assessing_doctor"), "Assessing doctor is not reassignable");
+assert(roleOptLabels.includes("Responsible doctor (currently DocTwo)"), "Responsible doctor option shows current holder");
+assert(roleOptLabels.includes("Therapist (currently TherOne)"), "Therapist option shows current holder");
 assert(
-  form.textContent.includes("Assessing doctor: who examined the patient first. Owner doctor: who is responsible for the care now. Therapist roles: who delivers the sessions."),
+  form.textContent.includes("Responsible doctor: the doctor in charge of this patient's care now. Therapist: who delivers the sessions."),
   "Role help line displayed"
 );
 
-// R2: New clinician excludes current holder (DocOne excluded for assessing_doctor)
+// R2: New clinician excludes current holder (DocTwo excluded for owner_doctor)
 const staffSel = form.querySelector("#ra-staff");
 const staffVals1 = staffSel.querySelectorAll("option").map((o) => o.value);
-assert(!staffVals1.includes("1") && staffVals1.includes("2"), "Current assessing_doctor DocOne excluded from New clinician list");
+assert(!staffVals1.includes("2") && staffVals1.includes("1"), "Current owner_doctor DocTwo excluded from New clinician list");
 
 // R5: Appointments section lists upcoming booked appointments + arrived today note + no default selected
 assert(form.textContent.includes("Arrived appointments today are never touched"), "Arrived today note shown");
@@ -292,12 +288,12 @@ assert(form.textContent.includes("2026-12-10 10:00 - 10:20 | follow up (AP-00010
 const keepRadio = form.querySelector("#ra-appt-keep");
 const moveRadio = form.querySelector("#ra-appt-move");
 assert(keepRadio && moveRadio && !keepRadio.checked && !moveRadio.checked, "No default selected on keep/move radios");
-assert(form.textContent.includes("Keep them with DocOne") && form.textContent.includes("Move them to new clinician"), "Keep/Move labels shown");
+assert(form.textContent.includes("Keep them with DocTwo") && form.textContent.includes("Move them to new clinician"), "Keep/Move labels shown");
 
 // Selecting staff updates Move label
-staffSel.value = "2";
+staffSel.value = "1";
 await staffSel.dispatchEvent({ type: "change" });
-assert(form.textContent.includes("Move them to DocTwo"), "Move label updates with selected clinician");
+assert(form.textContent.includes("Move them to DocOne"), "Move label updates with selected clinician");
 
 // R5: Confirm blocked with inline error when no radio choice selected
 const reasonTa = form.querySelector("#ra-reason");
@@ -307,30 +303,30 @@ await flush();
 assert(!calls.some((c) => c.method === "POST" && c.url.includes("/reassign")), "Confirm blocked when appointment choice missing");
 assert(form.querySelector("#ra-appts-error")?.textContent.includes("Choose whether to keep or move"), "Inline error shown when choice missing");
 
-// R2 + R6: Switching to owner_doctor rebuilds clinician list (DocTwo excluded, DocOne included) and shows Nothing to move
-roleSel.value = "owner_doctor";
-await roleSel.dispatchEvent({ type: "change" });
-for (let i = 0; i < 6; i += 1) await flush();
-const staffVals2 = staffSel.querySelectorAll("option").map((o) => o.value);
-assert(!staffVals2.includes("2") && staffVals2.includes("1"), "Rebuilt New clinician list excludes DocTwo and includes DocOne");
-assert(form.textContent.includes("No upcoming booked appointments with DocTwo. Nothing to move."), "Empty appointments message shown for owner_doctor");
-
-// R3: Switching to treating_therapist (only TherOne exists) -> No other eligible clinician available + Confirm disabled
+// R2 + R6 + R3: Switching to treating_therapist rebuilds list (TherOne excluded -> empty) and shows Nothing to move + disables Confirm
 roleSel.value = "treating_therapist";
 await roleSel.dispatchEvent({ type: "change" });
 for (let i = 0; i < 6; i += 1) await flush();
 const submitBtn = form.querySelectorAll("button").find((b) => b.type === "submit");
+assert(form.textContent.includes("No upcoming booked appointments with TherOne. Nothing to move."), "Empty appointments message shown for treating_therapist");
 assert(form.textContent.includes("No other eligible clinician available"), "Empty eligible clinician message shown");
 assert(submitBtn.disabled === true, "Confirm button disabled when no other eligible clinician");
 
-// Switch back to assessing_doctor for validation, conflict, same-clinician, and success tests
-roleSel.value = "assessing_doctor";
+// Switch to treating_therapist with TherTwo available verifies rebuild excludes TherOne and includes TherTwo
+therapistApptsMode = true;
+await roleSel.dispatchEvent({ type: "change" });
+for (let i = 0; i < 6; i += 1) await flush();
+const staffValsTher = staffSel.querySelectorAll("option").map((o) => o.value);
+assert(!staffValsTher.includes("3") && staffValsTher.includes("4"), "Rebuilt therapist list excludes TherOne and includes TherTwo");
+
+// Switch back to owner_doctor for validation, conflict, same-clinician, and success tests
+roleSel.value = "owner_doctor";
 await roleSel.dispatchEvent({ type: "change" });
 for (let i = 0; i < 6; i += 1) await flush();
 assert(submitBtn.disabled === false, "Confirm re-enabled when eligible clinician exists");
 
 // R10: Reason < 10 and > 500 refused inline without POST
-staffSel.value = "2";
+staffSel.value = "1";
 await staffSel.dispatchEvent({ type: "change" });
 const moveRadio2 = form.querySelector("#ra-appt-move");
 moveRadio2.checked = true;
@@ -349,7 +345,7 @@ assert(!calls.some((c) => c.method === "POST" && c.url.includes("/reassign")), "
 assert(reasonTa.closest(".form-field")?.querySelector(".field-error")?.textContent.length > 0, "Inline error shown for >500 reason");
 
 // C: Server 409 REASSIGN_SAME_CLINICIAN shown inside dialog
-reasonTa.value = "Transferring assessing doctor due to schedule change";
+reasonTa.value = "Transferring responsible doctor due to schedule change";
 serverErrorMode = "same";
 await form.dispatchEvent({ type: "submit" });
 for (let i = 0; i < 4; i += 1) await flush();
@@ -359,20 +355,20 @@ assert(form.querySelector(".error-box")?.textContent.includes("already holds"), 
 serverErrorMode = "conflict";
 await form.dispatchEvent({ type: "submit" });
 for (let i = 0; i < 4; i += 1) await flush();
-assert(form.textContent.includes("AP-000101") && form.textContent.includes("DocTwo is on approved leave."), "Conflict lists appointment code and reason");
+assert(form.textContent.includes("AP-000101") && form.textContent.includes("DocOne is on approved leave."), "Conflict lists appointment code and reason");
 assert(form.querySelectorAll("button").some((b) => b.textContent === "Pick a new time"), "Reschedule action offered on conflict");
 
 // R11: Success toast names change + counts and Episodes card refreshes
 serverErrorMode = "";
 await form.dispatchEvent({ type: "submit" });
 for (let i = 0; i < 8; i += 1) await flush();
-assert(roots["toast-root"].textContent.includes("Assessing doctor changed from DocOne to DocTwo. 1 appointment moved, 0 kept."), "Success toast names role, clinicians, and counts");
-assert(ptHost.textContent.includes("assessing doctor: DocTwo"), "Episodes card refreshed with new clinician");
+assert(roots["toast-root"].textContent.includes("Responsible doctor changed from DocTwo to DocOne. 1 appointment moved, 0 kept."), "Success toast names role, clinicians, and counts");
+assert(ptHost.textContent.includes("Assessed by DocOne | Responsible doctor: DocOne | Therapist: TherOne"), "Episodes card refreshed with new responsible doctor");
 
 // Multi-episode test: 2 episodes renders #ra-ep dropdown
 episodesState = [
   episodesState[0],
-  { id: 20, code: "EP-000002", status: "open", opened_at: "2026-12-09T09:00:00Z", clinicians: [{ id: 5, staff_id: 2, staff_name: "DocTwo", role: "assessing_doctor" }] },
+  { id: 20, code: "EP-000002", status: "open", opened_at: "2026-12-09T09:00:00Z", clinicians: [{ id: 5, staff_id: 1, staff_name: "DocOne", role: "owner_doctor" }] },
 ];
 const ptHost2 = new FakeEl("div");
 renderPatientRecordScreen(ptHost2, ctx, 5);
@@ -386,6 +382,6 @@ assert(epSel2, "Multiple episodes render #ra-ep dropdown");
 epSel2.value = "20";
 await epSel2.dispatchEvent({ type: "change" });
 for (let i = 0; i < 6; i += 1) await flush();
-assert(form2.querySelector("#ra-role").querySelectorAll("option")[0].textContent === "Assessing doctor (currently DocTwo)", "Changing episode updates role holder label");
+assert(form2.querySelector("#ra-role").querySelectorAll("option")[0].textContent === "Responsible doctor (currently DocOne)", "Changing episode updates role holder label");
 
 console.log("C-1 Fix 4 browser-less smoke tests passed.");

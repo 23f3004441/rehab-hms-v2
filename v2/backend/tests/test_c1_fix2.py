@@ -437,6 +437,14 @@ def test_c1_fix2_reassign_with_appointments_atomic_keep_move_and_conflict(api_en
     from app.models.enums import FollowupStatus
 
     with Session(engine) as s:
+        s.add(
+            EpisodeClinician(
+                episode_id=ep_id,
+                staff_id=doc_old["id"],
+                role="owner_doctor",
+                from_at=datetime.combine(mon, time(9, 0), tzinfo=IST).astimezone(timezone.utc),
+            )
+        )
         fu1 = Followup(episode_id=ep_id, check_label="2-week check", due_on=tue, status=FollowupStatus.DUE.value)
         fu2 = Followup(episode_id=ep_id, check_label="6-week check", due_on=wed, status=FollowupStatus.DUE.value)
         s.add_all([fu1, fu2])
@@ -472,7 +480,7 @@ def test_c1_fix2_reassign_with_appointments_atomic_keep_move_and_conflict(api_en
     fail_ra = client.post(
         f"/api/episodes/{ep_id}/reassign",
         json={
-            "role": "assessing_doctor",
+            "role": "owner_doctor",
             "new_staff_id": doc_new["id"],
             "reason": "Doctor transfer to Dr New Clinician",
             "move_future_appointments": False,
@@ -492,7 +500,11 @@ def test_c1_fix2_reassign_with_appointments_atomic_keep_move_and_conflict(api_en
     with Session(engine) as s:
         assert s.scalar(select(func.count(AuditLog.id))) == audit_before
         active_clin = s.scalar(
-            select(EpisodeClinician.staff_id).where(EpisodeClinician.episode_id == ep_id, EpisodeClinician.to_at.is_(None))
+            select(EpisodeClinician.staff_id).where(
+                EpisodeClinician.episode_id == ep_id,
+                EpisodeClinician.role == "owner_doctor",
+                EpisodeClinician.to_at.is_(None),
+            )
         )
         assert active_clin == doc_old["id"]
     assert client.get(f"/api/appointments/{a_wed['id']}").json()["staff_id"] == doc_old["id"]
@@ -501,7 +513,7 @@ def test_c1_fix2_reassign_with_appointments_atomic_keep_move_and_conflict(api_en
     ok_ra = client.post(
         f"/api/episodes/{ep_id}/reassign",
         json={
-            "role": "assessing_doctor",
+            "role": "owner_doctor",
             "new_staff_id": doc_new["id"],
             "reason": "Doctor transfer after resolving blocker",
             "move_future_appointments": False,
@@ -518,7 +530,7 @@ def test_c1_fix2_reassign_with_appointments_atomic_keep_move_and_conflict(api_en
     ok_ra2 = client.post(
         f"/api/episodes/{ep_id}/reassign",
         json={
-            "role": "assessing_doctor",
+            "role": "owner_doctor",
             "new_staff_id": doc_new["id"],
             "reason": "Keep Wednesday with old clinician and move Tuesday to new clinician",
             "move_future_appointments": False,
