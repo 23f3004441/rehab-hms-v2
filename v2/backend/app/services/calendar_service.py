@@ -234,7 +234,7 @@ def validate_slot_and_overlaps(
         raise FieldValidationError({"date": f"Booking date cannot be more than {horizon} days ahead ({max_date.isoformat()})."})
 
     if not is_staff_bookable(db, branch_id=branch_id, staff_id=staff_id, kind=kind):
-        raise FieldValidationError({"staff_id": "Selected staff member is not bookable for this appointment kind."})
+        raise FieldValidationError({"staff_id": "This person cannot be booked for this kind of appointment."})
 
     t_start = time.fromisoformat(start_time_str)
     grid_minutes = int(get_setting(db, branch_id, "calendar_grid_minutes"))
@@ -589,10 +589,7 @@ def get_week_schedule(
     centre_hours = get_setting(db, ctx.branch_id, "centre_hours")
 
     bookable_assess = list_bookable_staff(db, branch_id=ctx.branch_id, kind=AppointmentKind.ASSESSMENT.value)
-    bookable_sess = list_bookable_staff(db, branch_id=ctx.branch_id, kind=AppointmentKind.SESSION.value)
-    staff_by_id: dict[int, dict[str, Any]] = {}
-    for s in bookable_assess + bookable_sess:
-        staff_by_id[s["id"]] = s
+    staff_by_id: dict[int, dict[str, Any]] = {s["id"]: s for s in bookable_assess}
     if staff_id is not None:
         if staff_id not in staff_by_id:
             st = db.get(Staff, staff_id)

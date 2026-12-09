@@ -100,30 +100,85 @@ def required_permission_for_kind(kind: str) -> str:
     raise AppError(status.HTTP_422_UNPROCESSABLE_CONTENT, "INVALID_KIND", f"Unsupported appointment kind: {kind}")
 
 
-def _staff_effective_permission_map(db: Session, staff_ids: list[int]) -> dict[int, dict[str, str]]:
+def _staff_role_permissions(db: Session, staff_ids: list[int]) -> dict[int, list[tuple[str, bool, dict[str, str]]]]:
+    """Return active roles and per-role permissions for each staff ID (never merged across roles)."""
     if not staff_ids:
         return {}
     rows = db.execute(
-        select(StaffRole.staff_id, Permission.key, RolePermission.level)
+        select(
+            StaffRole.staff_id,
+            Role.id,
+            Role.name,
+            Role.is_system,
+            Permission.key,
+            RolePermission.level,
+        )
         .join(Role, Role.id == StaffRole.role_id)
-        .join(RolePermission, RolePermission.role_id == Role.id)
-        .join(Permission, Permission.id == RolePermission.permission_id)
+        .outerjoin(RolePermission, RolePermission.role_id == Role.id)
+        .outerjoin(Permission, Permission.id == RolePermission.permission_id)
         .where(
             StaffRole.staff_id.in_(staff_ids),
             Role.is_active.is_(True),
         )
+        .order_by(StaffRole.staff_id.asc(), Role.id.asc())
     ).all()
-    perms_by_staff: dict[int, dict[str, str]] = {sid: {} for sid in staff_ids}
-    for sid, pkey, lvl in rows:
-        cur = perms_by_staff[sid].get(pkey, "none")
-        if LEVEL_RANK.get(lvl, 0) > LEVEL_RANK.get(cur, 0):
-            perms_by_staff[sid][pkey] = lvl
-    return perms_by_staff
+
+    by_staff_role: dict[int, dict[int, tuple[str, bool, dict[str, str]]]] = {sid: {} for sid in staff_ids}
+    for sid, role_id, role_name, is_system, pkey, lvl in rows:
+        staff_roles = by_staff_role[sid]
+        if role_id not in staff_roles:
+            staff_roles[role_id] = (role_name, bool(is_system), {})
+        if pkey and lvl:
+            staff_roles[role_id][2][pkey] = lvl
+
+    return {sid: list(role_dict.values()) for sid, role_dict in by_staff_role.items()}
+
+
+def _is_admin_role(role_name: str, is_system: bool, role_perms: dict[str, str]) -> bool:
+    if is_system or role_name.strip().lower() == "admin":
+        return True
+    return LEVEL_RANK.get(role_perms.get("admin", "none"), 0) >= LEVEL_RANK["view"]
+
+
+def _role_is_doctor(role_name: str, is_system: bool, role_perms: dict[str, str]) -> bool:
+    """Doctor detection on a single active role: excludes system/Admin roles and Therapists."""
+    if _is_admin_role(role_name, is_system, role_perms):
+        return False
+    if role_name.strip().lower() == "doctor":
+        return True
+    return (
+        LEVEL_RANK.get(role_perms.get("assessment", "none"), 0) >= LEVEL_RANK["edit"]
+        and LEVEL_RANK.get(role_perms.get("careplan.clinical", "none"), 0) >= LEVEL_RANK["edit"]
+        and LEVEL_RANK.get(role_perms.get("progress_discharge", "none"), 0) >= LEVEL_RANK["edit"]
+    )
+
+
+def _role_is_therapist(role_name: str, is_system: bool, role_perms: dict[str, str]) -> bool:
+    """Therapist detection on a single active role: excludes system/Admin roles."""
+    if _is_admin_role(role_name, is_system, role_perms):
+        return False
+    if role_name.strip().lower() == "therapist":
+        return True
+    return LEVEL_RANK.get(role_perms.get("sessions", "none"), 0) >= LEVEL_RANK["edit"]
+
+
+def _roles_allow_kind(roles_data: list[tuple[str, bool, dict[str, str]]], kind: str) -> bool:
+    """Canonical single bookability check reused across dropdowns, booking, reschedule, and calendar."""
+    if kind in BOOKABLE_KINDS_C1:
+        return any(_role_is_doctor(name, is_sys, perms) for name, is_sys, perms in roles_data)
+    if kind in (AppointmentKind.SESSION.value, AppointmentKind.HOME_VISIT.value):
+        return any(_role_is_therapist(name, is_sys, perms) for name, is_sys, perms in roles_data)
+    raise AppError(status.HTTP_422_UNPROCESSABLE_CONTENT, "INVALID_KIND", f"Unsupported appointment kind: {kind}")
 
 
 def list_bookable_staff(db: Session, *, branch_id: int, kind: str) -> list[dict[str, Any]]:
-    """Return active branch staff whose active roles grant edit permission for `kind`."""
-    req_perm = required_permission_for_kind(kind)
+    """Return active branch staff whose active clinical roles allow booking for `kind`."""
+    if kind not in BOOKABLE_KINDS_C1 and kind not in (
+        AppointmentKind.SESSION.value,
+        AppointmentKind.HOME_VISIT.value,
+    ):
+        raise AppError(status.HTTP_422_UNPROCESSABLE_CONTENT, "INVALID_KIND", f"Unsupported appointment kind: {kind}")
+
     staff_rows = db.scalars(
         select(Staff)
         .join(StaffBranch, StaffBranch.staff_id == Staff.id)
@@ -136,36 +191,26 @@ def list_bookable_staff(db: Session, *, branch_id: int, kind: str) -> list[dict[
     if not staff_rows:
         return []
     staff_ids = [s.id for s in staff_rows]
-    perm_map = _staff_effective_permission_map(db, staff_ids)
-
-    role_rows = db.execute(
-        select(StaffRole.staff_id, Role.name)
-        .join(Role, Role.id == StaffRole.role_id)
-        .where(StaffRole.staff_id.in_(staff_ids), Role.is_active.is_(True))
-        .order_by(Role.id.asc())
-    ).all()
-    roles_by_staff: dict[int, list[str]] = {sid: [] for sid in staff_ids}
-    for sid, rname in role_rows:
-        roles_by_staff[sid].append(rname)
+    role_perm_map = _staff_role_permissions(db, staff_ids)
 
     out: list[dict[str, Any]] = []
     for st in staff_rows:
-        lvl = perm_map.get(st.id, {}).get(req_perm, "none")
-        if LEVEL_RANK.get(lvl, 0) >= LEVEL_RANK["edit"]:
+        roles_data = role_perm_map.get(st.id, [])
+        if _roles_allow_kind(roles_data, kind):
             out.append(
                 {
                     "id": st.id,
                     "code": st.code,
                     "full_name": st.full_name,
                     "designation": st.designation,
-                    "roles": roles_by_staff.get(st.id, []),
+                    "roles": [name for name, _sys, _perms in roles_data],
                 }
             )
     return out
 
 
 def is_staff_bookable(db: Session, *, branch_id: int, staff_id: int, kind: str) -> bool:
-    req_perm = required_permission_for_kind(kind)
+    """Single source of truth for whether `staff_id` is bookable for appointment `kind`."""
     st = db.scalar(
         select(Staff)
         .join(StaffBranch, StaffBranch.staff_id == Staff.id)
@@ -178,9 +223,17 @@ def is_staff_bookable(db: Session, *, branch_id: int, staff_id: int, kind: str) 
     )
     if st is None:
         return False
-    perm_map = _staff_effective_permission_map(db, [staff_id])
-    lvl = perm_map.get(staff_id, {}).get(req_perm, "none")
-    return LEVEL_RANK.get(lvl, 0) >= LEVEL_RANK["edit"]
+    role_perm_map = _staff_role_permissions(db, [staff_id])
+    return _roles_allow_kind(role_perm_map.get(staff_id, []), kind)
+
+
+def is_staff_schedulable(db: Session, *, branch_id: int, staff_id: int) -> bool:
+    """Return True if `staff_id` is active in branch and holds an active Doctor or Therapist role."""
+    return is_staff_bookable(
+        db, branch_id=branch_id, staff_id=staff_id, kind=AppointmentKind.ASSESSMENT.value
+    ) or is_staff_bookable(
+        db, branch_id=branch_id, staff_id=staff_id, kind=AppointmentKind.SESSION.value
+    )
 
 
 def is_staff_permitted_for_role(db: Session, *, branch_id: int, staff_id: int, role: str) -> bool:
