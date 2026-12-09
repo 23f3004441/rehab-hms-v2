@@ -10,7 +10,7 @@ import {
   renderLoading,
   showToast,
 } from "../ui.js";
-import { applyFormApiErrors, validateForm } from "../validate.js";
+import { applyFormApiErrors, clearFieldError, setFieldError, validateForm } from "../validate.js";
 
 const GROUP_ORDER = ["Appointments", "Follow-ups", "Money rules", "Printing"];
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
@@ -62,41 +62,94 @@ export function renderAdminSetupTab(container, ctx) {
     if (item.key === "centre_hours") {
       const hrs = item.value || {};
       const dayInputs = {};
-      const grid = el("div", { class: "stack-gap" });
+      const grid = el("div", { class: "stack-gap" }, [
+        el("div", { class: "centre-hours-row centre-hours-head" }, [
+          el("div", { text: "Day" }),
+          el("div", { text: "Opens" }),
+          el("div", { text: "Closes" }),
+          el("div", { text: "Closed" }),
+        ]),
+      ]);
       for (const day of WEEKDAYS) {
-        const cur = hrs[day] || { open: "", close: "" };
+        const cur = hrs[day] || { open: null, close: null };
+        const isClosed = !cur.open && !cur.close;
         const openIn = createInput({
           fieldName: `value.${day}.open`,
           rule: "time_hhmm",
-          placeholder: "HH:MM or blank",
-          value: cur.open || "",
-          disabled: !canEdit,
+          placeholder: "HH:MM",
+          value: isClosed ? "" : cur.open || "",
+          disabled: !canEdit || isClosed,
         });
         const closeIn = createInput({
           fieldName: `value.${day}.close`,
           rule: "time_hhmm",
-          placeholder: "HH:MM or blank",
-          value: cur.close || "",
-          disabled: !canEdit,
+          placeholder: "HH:MM",
+          value: isClosed ? "" : cur.close || "",
+          disabled: !canEdit || isClosed,
         });
-        dayInputs[day] = { openIn, closeIn };
+        const closedChk = el("input", {
+          type: "checkbox",
+          checked: isClosed,
+          disabled: !canEdit,
+          "aria-label": `${day} closed`,
+          onChange: () => {
+            if (closedChk.checked) {
+              openIn.value = "";
+              closeIn.value = "";
+              openIn.disabled = true;
+              closeIn.disabled = true;
+              clearFieldError(openIn);
+              clearFieldError(closeIn);
+            } else {
+              openIn.disabled = !canEdit;
+              closeIn.disabled = !canEdit;
+            }
+          },
+        });
+        dayInputs[day] = { openIn, closeIn, closedChk };
         grid.appendChild(
-          el("div", { class: "form-grid" }, [
+          el("div", { class: "centre-hours-row" }, [
             el("div", { text: day.charAt(0).toUpperCase() + day.slice(1) }),
             el("div", { class: "form-field" }, [openIn]),
             el("div", { class: "form-field" }, [closeIn]),
+            el("label", { class: "checkbox-row" }, [closedChk, el("span", { text: "Closed" })]),
           ])
         );
       }
       getters[item.key] = () => {
         const result = {};
         for (const day of WEEKDAYS) {
-          result[day] = {
-            open: dayInputs[day].openIn.value.trim() || null,
-            close: dayInputs[day].closeIn.value.trim() || null,
-          };
+          const d = dayInputs[day];
+          if (d.closedChk.checked) {
+            result[day] = { open: null, close: null };
+          } else {
+            result[day] = {
+              open: d.openIn.value.trim() || null,
+              close: d.closeIn.value.trim() || null,
+            };
+          }
         }
         return result;
+      };
+      getters._validateCentreHours = () => {
+        let ok = true;
+        for (const day of WEEKDAYS) {
+          const { openIn, closeIn, closedChk } = dayInputs[day];
+          if (closedChk.checked) continue;
+          const op = openIn.value.trim();
+          const cl = closeIn.value.trim();
+          if (!op || !cl) {
+            if (!op) setFieldError(openIn, "Enter opening time (HH:MM) or tick Closed.");
+            if (!cl) setFieldError(closeIn, "Enter closing time (HH:MM) or tick Closed.");
+            ok = false;
+            continue;
+          }
+          if (cl <= op) {
+            setFieldError(closeIn, "Closing time must be after opening time.");
+            ok = false;
+          }
+        }
+        return ok;
       };
       return el("div", { class: "form-field" }, [
         el("label", { text: item.label }),
@@ -198,6 +251,9 @@ export function renderAdminSetupTab(container, ctx) {
         onSubmit: async (ev) => {
           ev.preventDefault();
           if (!validateForm(groupForm, errorBox)) return;
+          if (typeof getters._validateCentreHours === "function" && !getters._validateCentreHours()) {
+            return;
+          }
           if (saveBtn) saveBtn.disabled = true;
           try {
             for (const item of groupItems) {

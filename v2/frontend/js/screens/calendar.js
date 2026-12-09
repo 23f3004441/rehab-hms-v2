@@ -481,48 +481,50 @@ export function renderCalendarScreen(container, ctx) {
       );
 
       toolbar.append(
-        el("div", { class: "toolbar-group" }, [
-          el("button", {
-            type: "button",
-            class: "btn",
-            text: "Previous week",
-            onClick: () => {
-              weekStart = addDaysIso(weekStart || weekData.week_start, -7);
-              loadWeekAndToday();
-            },
-          }),
-          el("button", {
-            type: "button",
-            class: "btn",
-            text: "Today",
-            onClick: () => {
-              weekStart = mondayOfIso(todayData?.local_date || weekData.branch_today);
-              loadWeekAndToday();
-            },
-          }),
-          el("button", {
-            type: "button",
-            class: "btn",
-            text: "Next week",
-            onClick: () => {
-              weekStart = addDaysIso(weekStart || weekData.week_start, 7);
-              loadWeekAndToday();
-            },
-          }),
-          staffSelect,
-        ]),
-        canEdit
-          ? el("button", {
+        ...[
+          el("div", { class: "toolbar-group" }, [
+            el("button", {
               type: "button",
-              class: "btn btn-primary",
-              text: "Book appointment",
-              onClick: () =>
-                openBookingDrawer(ctx, {
-                  staffId: selectedStaffId,
-                  onBooked: loadWeekAndToday,
-                }),
-            })
-          : null
+              class: "btn",
+              text: "Previous week",
+              onClick: () => {
+                weekStart = addDaysIso(weekStart || weekData.week_start, -7);
+                loadWeekAndToday();
+              },
+            }),
+            el("button", {
+              type: "button",
+              class: "btn",
+              text: "Today",
+              onClick: () => {
+                weekStart = mondayOfIso(todayData?.local_date || weekData.branch_today);
+                loadWeekAndToday();
+              },
+            }),
+            el("button", {
+              type: "button",
+              class: "btn",
+              text: "Next week",
+              onClick: () => {
+                weekStart = addDaysIso(weekStart || weekData.week_start, 7);
+                loadWeekAndToday();
+              },
+            }),
+            staffSelect,
+          ]),
+          canEdit
+            ? el("button", {
+                type: "button",
+                class: "btn btn-primary",
+                text: "Book appointment",
+                onClick: () =>
+                  openBookingDrawer(ctx, {
+                    staffId: selectedStaffId,
+                    onBooked: loadWeekAndToday,
+                  }),
+              })
+            : null,
+        ].filter(Boolean)
       );
     }
 

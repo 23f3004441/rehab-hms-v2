@@ -990,18 +990,54 @@ textarea {
 }
 
 .wh-row-card {
-  display: grid;
-  grid-template-columns: 1.1fr 0.8fr 0.8fr 1fr 1fr 1fr auto;
-  gap: 8px;
-  align-items: start;
-  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg);
 }
 
+.wh-row-fields {
+  display: grid;
+  grid-template-columns: 0.75fr 0.75fr 1fr 1fr 1fr auto;
+  gap: 8px;
+  align-items: start;
+}
+
+.wh-weekday-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.table-flow {
+  width: 100%;
+  overflow: visible;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+}
+
+.centre-hours-row {
+  display: grid;
+  grid-template-columns: 120px 1fr 1fr 110px;
+  gap: 12px;
+  align-items: start;
+}
+
+.centre-hours-head {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--muted);
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
 @media (max-width: 900px) {
-  .wh-row-card {
+  .wh-row-fields,
+  .centre-hours-row {
     grid-template-columns: 1fr 1fr;
   }
 }

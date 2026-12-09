@@ -53,23 +53,74 @@ export function setFieldError(control, message) {
   }
 }
 
-function stripDisallowedChars(raw, mode) {
+function stripIndiaPrefixPasted(raw, allowLandline = false) {
+  const trimmed = String(raw || "").trim();
+  const compact = trimmed.replace(/[\s-]+/g, "");
+  const m10 = /^(?:\+91|91|0)([0-9]{10})$/.exec(compact);
+  if (m10) {
+    return m10[1];
+  }
+  if (allowLandline) {
+    return compact.replace(/[^0-9]/g, "");
+  }
+  return null;
+}
+
+export function fixedDigits(control, { length, firstDigit = null, stripIndiaPrefixOnPaste = false, allowLandline = false, message = "" } = {}) {
+  if (!control) return;
+  control.type = "tel";
+  control.inputMode = "numeric";
+  if (typeof length === "number" && length > 0) {
+    control.maxLength = length;
+  }
+  control.dataset.fixedLength = String(length || "");
+  control.dataset.firstDigit = firstDigit || "";
+  control.dataset.stripIndiaPaste = stripIndiaPrefixOnPaste ? "1" : "";
+  control.dataset.allowLandline = allowLandline ? "1" : "";
+  if (message) {
+    control.dataset.fixedMessage = message;
+  }
+}
+
+export function timeField(control, { message = "" } = {}) {
+  if (!control) return;
+  control.type = "text";
+  control.inputMode = "numeric";
+  control.maxLength = 5;
+  if (message) {
+    control.dataset.fixedMessage = message;
+  }
+}
+
+function cleanTimeHhmm(raw) {
+  let out = "";
+  let colonSeen = false;
+  for (const ch of raw) {
+    if (ch >= "0" && ch <= "9") {
+      if (out.length >= 5) break;
+      out += ch;
+    } else if (ch === ":" && !colonSeen && out.length > 0 && out.length <= 2) {
+      colonSeen = true;
+      out += ":";
+    }
+  }
+  return out.slice(0, 5);
+}
+
+function stripDisallowedChars(raw, mode, rule = null) {
   if (!mode) return raw;
-  if (mode === "digits") {
-    return raw.replace(/[^0-9]/g, "");
+  if (mode === "digits" || mode === "fixed_digits" || mode === "phone" || mode === "phone_org") {
+    let d = raw.replace(/[^0-9]/g, "");
+    if (typeof rule?.max_length === "number") {
+      d = d.slice(0, rule.max_length);
+    }
+    return d;
+  }
+  if (mode === "time_hhmm") {
+    return cleanTimeHhmm(raw);
   }
   if (mode === "aadhaar") {
-    const d = raw.replace(/[^0-9]/g, "").slice(0, 12);
-    return d.replace(/(\d{4})(?=\d)/g, "$1 ");
-  }
-  if (mode === "phone") {
-    let s = raw.replace(/[^0-9+ ]/g, "");
-    if (s.includes("+")) {
-      const hasLeading = s.trimStart().startsWith("+");
-      s = s.replace(/\+/g, "");
-      if (hasLeading) s = `+${s}`;
-    }
-    return s;
+    return raw.replace(/[^0-9]/g, "").slice(0, 12);
   }
   if (mode === "alnum") {
     return raw.replace(/[^A-Za-z0-9]/g, "");
@@ -78,7 +129,9 @@ function stripDisallowedChars(raw, mode) {
     let out = "";
     let dotSeen = false;
     let decCount = 0;
+    const maxLen = typeof rule?.max_length === "number" ? rule.max_length : 10;
     for (const ch of raw) {
+      if (out.length >= maxLen) break;
       if (ch >= "0" && ch <= "9") {
         if (dotSeen) {
           if (decCount >= 2) continue;
@@ -90,7 +143,7 @@ function stripDisallowedChars(raw, mode) {
         out += out.length === 0 ? "0." : ".";
       }
     }
-    return out;
+    return out.slice(0, maxLen);
   }
   if (mode === "signed_decimal") {
     let out = "";
@@ -277,6 +330,18 @@ export function applyRuleAttributes(control, ruleKey, { required } = {}) {
     control.removeAttribute("maxlength");
   }
 
+  if (tag === "input" && (rule.filter_mode === "phone" || rule.filter_mode === "phone_org" || rule.filter_mode === "fixed_digits")) {
+    fixedDigits(control, {
+      length: rule.max_length,
+      firstDigit: rule.first_digit || null,
+      stripIndiaPrefixOnPaste: Boolean(rule.strip_india_prefix_on_paste),
+      allowLandline: rule.filter_mode === "phone_org",
+      message: rule.message || "",
+    });
+  } else if (tag === "input" && rule.filter_mode === "time_hhmm") {
+    timeField(control, { message: rule.message || "" });
+  }
+
   if (control.dataset.valBound === "1") return;
   control.dataset.valBound = "1";
 
@@ -284,11 +349,18 @@ export function applyRuleAttributes(control, ruleKey, { required } = {}) {
     const activeRule = getValidationRule(control.dataset.ruleKey);
     const mode = activeRule?.filter_mode;
     if (mode && control.tagName.toLowerCase() !== "select") {
-      const cleaned = stripDisallowedChars(control.value, mode);
+      const cleaned = stripDisallowedChars(control.value, mode, activeRule);
       if (cleaned !== control.value) {
         control.value = cleaned;
         setFieldError(control, activeRule.message || "Invalid character removed.");
         return;
+      }
+      if (activeRule?.first_digit && cleaned.length >= 1) {
+        const fdRe = new RegExp(`^${activeRule.first_digit}`);
+        if (!fdRe.test(cleaned[0])) {
+          setFieldError(control, activeRule.message || "Invalid starting digit.");
+          return;
+        }
       }
     }
     clearFieldError(control);
@@ -299,7 +371,26 @@ export function applyRuleAttributes(control, ruleKey, { required } = {}) {
     const mode = activeRule?.filter_mode;
     if (!mode || !ev.clipboardData) return;
     const text = ev.clipboardData.getData("text");
-    const cleaned = stripDisallowedChars(text, mode);
+    if (activeRule?.strip_india_prefix_on_paste) {
+      const strippedPrefix = stripIndiaPrefixPasted(text, mode === "phone_org");
+      if (strippedPrefix !== null) {
+        const clamped = typeof activeRule.max_length === "number" ? strippedPrefix.slice(0, activeRule.max_length) : strippedPrefix;
+        ev.preventDefault();
+        control.value = clamped;
+        validateControl(control);
+        return;
+      }
+    }
+    if (activeRule?.kind === "aadhaar") {
+      const compactAadhaar = text.replace(/\s+/g, "");
+      if (/^[0-9]+$/.test(compactAadhaar)) {
+        ev.preventDefault();
+        control.value = compactAadhaar.slice(0, 12);
+        validateControl(control);
+        return;
+      }
+    }
+    const cleaned = stripDisallowedChars(text, mode, activeRule);
     if (cleaned !== text) {
       ev.preventDefault();
       if (typeof control.setRangeText === "function") {
@@ -307,6 +398,7 @@ export function applyRuleAttributes(control, ruleKey, { required } = {}) {
       } else {
         control.value = cleaned;
       }
+      control.value = stripDisallowedChars(control.value, mode, activeRule);
       setFieldError(control, activeRule?.message || "Pasted text contained invalid characters.");
     }
   });

@@ -110,7 +110,7 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
       rule: "phone_person",
       value: prefill?.phone || "",
       required: true,
-      placeholder: "10 digits (with or without +91)",
+      placeholder: "10 digits starting 6 to 9",
     });
 
     const cardWho = el("section", { class: "card" }, [
@@ -162,7 +162,7 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
       fieldName: "id_number",
       label: "ID number",
       rule: "short_text",
-      placeholder: "12-digit Aadhaar or 5-20 char ID",
+      placeholder: "12-digit Aadhaar (digits only) or 5-20 char ID",
     });
     idFieldsWrap.append(fIdType, fIdNumber);
 
