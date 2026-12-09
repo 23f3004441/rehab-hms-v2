@@ -601,6 +601,12 @@ export function renderCalendarScreen(container, ctx) {
             const sMin = hhmmToMinutes(a.local_start_time);
             return sMin >= m && sMin < m + gridMin;
           });
+          const hasActiveSpanHere = (weekData.appointments || []).some((a) => {
+            if (a.local_date !== d || a.status === "cancelled" || a.status === "no_show") return false;
+            const sMin = hhmmToMinutes(a.local_start_time);
+            const eMin = hhmmToMinutes(a.local_end_time);
+            return sMin < m + gridMin && eMin > m;
+          });
 
           const cellClasses = ["cal-cell"];
           if (hol) cellClasses.push("cal-holiday");
@@ -642,6 +648,7 @@ export function renderCalendarScreen(container, ctx) {
             singleStaff !== null &&
             isWorking &&
             apptsHere.length === 0 &&
+            !hasActiveSpanHere &&
             (d > weekData.branch_today || (d === weekData.branch_today && tLabel > weekData.branch_time));
 
           if (canClickSlot) {
@@ -725,9 +732,13 @@ export function renderCalendarScreen(container, ctx) {
                             class: "btn btn-sm",
                             text: "No-show",
                             onClick: async () => {
-                              await apiRequest(`/api/appointments/${row.id}/no-show`, { method: "POST", body: {} });
-                              showToast(`${row.code} marked no-show.`);
-                              await loadWeekAndToday();
+                              try {
+                                await apiRequest(`/api/appointments/${row.id}/no-show`, { method: "POST", body: {} });
+                                showToast(`${row.code} marked no-show.`);
+                                await loadWeekAndToday();
+                              } catch (err) {
+                                showToast(err.message || "Could not mark no-show.", "error");
+                              }
                             },
                           }),
                         ])
@@ -1059,6 +1070,40 @@ export function renderCalendarScreen(container, ctx) {
             ]),
           ])
         );
+
+        const totalPages = Math.max(1, Math.ceil((data.total || 0) / (data.page_size || 25)));
+        if (data.total > data.page_size) {
+          listArea.appendChild(
+            el("div", { class: "toolbar" }, [
+              el("span", {
+                class: "muted-text",
+                text: `Page ${data.page} of ${totalPages} (${data.total} total)`,
+              }),
+              el("div", { class: "inline-gap" }, [
+                el("button", {
+                  type: "button",
+                  class: "btn btn-sm",
+                  text: "Previous",
+                  disabled: page <= 1,
+                  onClick: () => {
+                    page -= 1;
+                    loadFollowups();
+                  },
+                }),
+                el("button", {
+                  type: "button",
+                  class: "btn btn-sm",
+                  text: "Next",
+                  disabled: page >= totalPages,
+                  onClick: () => {
+                    page += 1;
+                    loadFollowups();
+                  },
+                }),
+              ]),
+            ])
+          );
+        }
       } catch (err) {
         renderError(listArea, err.message || "Failed to load follow-ups.", loadFollowups);
       }

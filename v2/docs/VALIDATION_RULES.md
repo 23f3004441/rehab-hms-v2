@@ -30,15 +30,16 @@ No screen JS file may hardcode business field regexes or field length rules outs
 - **Path and query bounds**: Positive entity IDs require `ge=1, le=2_147_483_647` (`PositiveId` / `Query(..., ge=1, le=MAX_POSITIVE_ID)`), `page >= 1`, `page_size <= 100` (`<= 50` for audit, `<= 25` for list screens), and `q` has `max_length = 100`.
 - **LIKE wildcard escaping**: Every SQL `.ilike(...)` MUST wrap the query term with `escape_like(q)` and pass `escape="\\"`.
 
-## 3. Registered Catalogue Rules (`40` keys)
+## 3. Registered Catalogue Rules (`46` keys)
 
 | Category | Rule Keys | Core Guarantees |
 |---|---|---|
 | Identity & Contact | `person_name`, `phone_person`, `phone_org`, `email`, `pincode`, `aadhaar`, `other_id` | ASCII `[0-9]` digits only where numeric; Unicode letters + Indic combining marks in `person_name` (`>= 2` base letters, no digits/symbols); Indian 10-digit mobile normalization (`6-9`); UIDAI 12-digit Aadhaar (`2-9` start, no identical digits); 6-digit Indian pincode (`1-9` start) |
-| Calendar Dates | `dob`, `holiday_date`, `joined_on`, `due_date` | Strict `YYYY-MM-DD` real calendar date check; `dob` between `1900-01-01` (max 120 yrs) and today IST; `holiday_date` within 5 years of today; `joined_on` from `1950-01-01` to today |
+| Calendar Dates | `dob`, `holiday_date`, `joined_on`, `due_date`, `booking_date`, `working_hours_date` | Strict `YYYY-MM-DD` real calendar date check; `dob` between `1900-01-01` (max 120 yrs) and today IST; `booking_date` from branch local today up to `booking_horizon_days` ahead; `working_hours_date` `1950-01-01 .. today+10y` |
+| Time & Schedule | `time_hhmm`, `weekday` | `time_hhmm`: strict 24-hour `HH:MM` (`00:00`..`23:59`, grid alignment checked server-side against `calendar_grid_minutes`); `weekday`: integer `0` (Monday) to `6` (Sunday) |
 | Money & Numbers | `money`, `money_nonzero`, `sessions_count`, `valid_days`, `reorder_level`, `expected_duration_weeks`, `age_years`, `vital_age_years`, `sort_order`, `tax_basis_points`, `percent_int`, `percent`, `clinical_decimal` | Exact `Decimal` rupees converted to integer paise (`0 .. 999,999,999`, `<= 2` decimals); finite check rejects `NaN`/`Infinity`; booleans rejected for integer inputs; range ordering (`scale_min < scale_max`, `ref_low <= ref_high`, `low < high`) |
-| Codes & Accounts | `username`, `username_login`, `registration_no`, `short_code`, `autocorrect_typed`, `autocorrect_replacement`, `password`, `password_login` | `username` lowercase `^[a-z][a-z0-9._-]{2,29}$`; `registration_no` `3..30` letters/digits/`/`/`-` |
-| Text, Reasons, Search & Paging | `short_text`, `long_text`, `reason_short`, `reason_long`, `search_query`, `positive_id`, `page`, `page_size` | Strips control characters (`\x00-\x08`, `\x0b-\x1f`, `\x7f`); tabs rejected (`reason` requires meaningful non-repeated characters, `>= 3` or `>= 10` chars) |
+| Codes & Accounts | `username`, `username_login`, `registration_no`, `short_code`, `followup_label`, `autocorrect_typed`, `autocorrect_replacement`, `password`, `password_login` | `username` lowercase `^[a-z][a-z0-9._-]{2,29}$`; `registration_no` `3..30` letters/digits/`/`/`-`; `followup_label` `2..60` chars matching `^[A-Za-z0-9 /-]{2,60}$` |
+| Text, Reasons, Search & Paging | `short_text`, `long_text`, `reason_short`, `reason_long`, `reason_500`, `search_query`, `positive_id`, `page`, `page_size` | Strips control characters (`\x00-\x08`, `\x0b-\x1f`, `\x7f`); tabs rejected (`reason_short` 3..2000, `reason_long` 10..2000, `reason_500` 10..500 all reject repeated single-character spam) |
 
 ## 4. XSS & DOM Safety
 

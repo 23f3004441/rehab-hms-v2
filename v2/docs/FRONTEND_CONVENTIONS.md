@@ -54,3 +54,15 @@
 1. **Backend permission & menu rule**: Ensure the permission key exists in `v2/scripts/bootstrap.py` (`PERMISSION_CATALOGUE`) and its visibility check is mapped inside `compute_menu()` in `v2/backend/app/core/permissions.py` (preserving the canonical 9-item order: `Home, Patients, Calendar, Inpatient, Billing, Pharmacy, Lab, Reports, Admin`).
 2. **Backend router**: Create `v2/backend/app/schemas/<module>.py` and `v2/backend/app/routers/<module>.py` with `dependencies=[Depends(enforce_csrf)]`, `require_permission(...)` / `visible_patient_filter(ctx)` enforcement, and `write_audit(...)` inside the same transaction. Mount the router in `v2/backend/app/main.py`.
 3. **Frontend screen**: Add `v2/frontend/js/screens/<module>.js` exporting `render<Module>Screen(container, ctx)` using `apiRequest` and `ui.js` helpers, then replace the corresponding entry in `SCREEN_REGISTRY` inside `v2/frontend/js/shell.js`.
+
+## 5. Calendar Week Grid & Booking Drawer Patterns (Phase C-1)
+
+- **Week Grid (`v2/frontend/js/screens/calendar.js`)**:
+  - Uses `GET /api/calendar/week?start=YYYY-MM-DD&staff_id=...` paired with `GET /api/calendar/today` to render the Monday-to-Sunday grid on the left and the `Today` queue aside panel on the right (`cal-layout`).
+  - Shading uses exact design tokens: `.cal-holiday` (`--notice`), `.cal-leave` (`--soft`), `.cal-nonworking` (`--bg`), `.cal-appt-block` (`--soft` / `--primary`), `.cal-appt-arrived` (`--success-bg` / `--success-text`), `.cal-appt-muted` (`--bg` / `--muted`).
+  - Doctors and Therapists auto-default the clinician filter to their own calendar on first load (`!patients.see_all`), while Admin/Reception default to `All staff`. Selecting one clinician reveals accessible `+` buttons (`aria-label="Book YYYY-MM-DD at HH:MM"`) on free future working cells (multi-slot occupied cells never show `+`).
+- **5-Step Booking Drawer (`v2/frontend/js/screens/calendar_booking.js`)**:
+  - Reusable right-side drawer (`openBookingDrawer(ctx, { patient, kind, staffId, date, startTime, followup, onBooked })`) invoked from `Calendar`, `Patient register` (`Book assessment` post-save action), `Patient record -> More -> Book appointment`, and `Follow-ups due -> Book`.
+  - Steps: (1) Active patient search (or locked linked patient/follow-up), (2) Kind (`reconsultation` disabled with explanation if `/api/patients/{id}/episodes` is empty), (3) Bookable clinician & date (`booking_date` rule), (4) Free slot pills + `Next available`, (5) Live summary + `Confirm booking` (`POST /api/appointments` handling `SLOT_TAKEN`, `ALREADY_BOOKED`, and `missed_warning`).
+- **Appointment Panel & Episode Choice Modal**:
+  - Clicking an appointment opens one detail drawer with one primary `Check in` action (when scheduled today in `booked` or `no_show`) and secondary actions (`Reschedule`, `Cancel`, `Mark no-show`) inside `createMoreMenu`. Returning patients without `episode_choice` catch `409 EPISODE_CHOICE_REQUIRED` and open an accessible radio modal pre-selecting the server's `suggested` option.

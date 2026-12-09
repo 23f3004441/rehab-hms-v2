@@ -1085,6 +1085,11 @@ def test_c1_validation_422_unknown_fields_and_audit_rollback(api_env) -> None:
     assert client.get("/api/followups?page_size=26").status_code == 422
     assert client.get("/api/calendar/availability?staff_id=1&kind=assessment&from=2026-06-01&to=2026-06-20").status_code == 422
 
+    # Verify C-1 validation rules served at GET /api/validation-rules
+    rules_map = client.get("/api/validation-rules").json()["rules"]
+    for c1_key in ("time_hhmm", "booking_date", "working_hours_date", "reason_500", "weekday", "followup_label"):
+        assert c1_key in rules_map
+
     with Session(engine) as session:
         audit_after = int(session.scalar(select(func.count(AuditLog.id))) or 0)
     assert audit_after == audit_before
@@ -1100,5 +1105,333 @@ def test_c1_static_frontend_and_no_em_dash(api_env) -> None:
         res = client.get(asset)
         assert res.status_code == 200
         assert "\u2014" not in res.text
+        for forbidden in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
+            assert forbidden not in res.text
     for path in (V2_DIR / "docs").glob("*.md"):
         assert "\u2014" not in path.read_text(encoding="utf-8")
+
+
+def test_c1_availability_status_grid_and_duration_matrix(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, engine, _url = api_env
+    mon = date(2026, 6, 8)
+    tue = mon + timedelta(days=1)
+    _freeze_utc(monkeypatch, datetime.combine(mon, time(8, 0), tzinfo=IST).astimezone(timezone.utc))
+    assert api_login(client).status_code == 200
+
+    doc, _ = _create_staff(client, full_name="Dr. Matrix", username="dr_mat", role_names=["Doctor"])
+    ther, _ = _create_staff(client, full_name="Ther. Matrix", username="th_mat", role_names=["Therapist"])
+    nurse, _ = _create_staff(client, full_name="Nurse Matrix", username="nu_mat", role_names=["Nurse"])
+    _set_working_hours(
+        client,
+        doc["id"],
+        [
+            {"weekday": 0, "start_time": "09:00", "end_time": "17:00", "valid_from": "2026-01-01"},
+            {"weekday": 1, "start_time": "09:00", "end_time": "17:00", "valid_from": "2026-01-01"},
+        ],
+    )
+    _set_working_hours(
+        client,
+        ther["id"],
+        [{"weekday": 0, "start_time": "09:00", "end_time": "17:00", "valid_from": "2026-01-01"}],
+    )
+
+    # Bookable staff strictly checks role permission (Doctor + Therapist have assessment edit; only Therapist has sessions edit; Nurse has neither)
+    assess_staff = {s["id"] for s in client.get("/api/calendar/bookable-staff?kind=assessment").json()}
+    sess_staff = {s["id"] for s in client.get("/api/calendar/bookable-staff?kind=session").json()}
+    assert doc["id"] in assess_staff and ther["id"] in assess_staff and nurse["id"] not in assess_staff
+    assert ther["id"] in sess_staff and doc["id"] not in sess_staff and nurse["id"] not in sess_staff
+
+    pt1 = _create_patient(client, full_name="Mat One", phone="9876501001", aadhaar="2345 6789 1001")
+    pt2 = _create_patient(client, full_name="Mat Two", phone="9876501002", aadhaar="2345 6789 1002")
+
+    # Seed arrived + in_progress appointments on Monday to confirm both block availability
+    with Session(engine) as session:
+        branch = session.scalar(select(Branch).limit(1))
+        assert branch is not None
+        for idx, (pt_id, hh, st_val) in enumerate(
+            [(pt1["id"], 9, AppointmentStatus.ARRIVED.value), (pt2["id"], 11, AppointmentStatus.IN_PROGRESS.value)],
+            start=1,
+        ):
+            s_utc = datetime.combine(mon, time(hh, 0), tzinfo=IST).astimezone(timezone.utc)
+            session.add(
+                Appointment(
+                    code=next_code(session, CODE_PREFIXES["appointment"]),
+                    branch_id=branch.id,
+                    patient_id=pt_id,
+                    kind=AppointmentKind.ASSESSMENT.value,
+                    staff_id=doc["id"],
+                    starts_at=s_utc,
+                    ends_at=s_utc + timedelta(minutes=45),
+                    location=AppointmentLocation.OPD.value,
+                    status=st_val,
+                )
+            )
+        session.commit()
+
+    mon_slots = [
+        s["start_time"]
+        for s in client.get(f"/api/calendar/availability?staff_id={doc['id']}&kind=assessment&date={mon.isoformat()}").json()["days"][0]["slots"]
+    ]
+    assert "09:00" not in mon_slots and "09:15" not in mon_slots and "09:45" in mon_slots
+    assert "11:00" not in mon_slots and "11:30" not in mon_slots and "11:45" in mon_slots
+
+    # session uses slot_minutes_session (45) and calendar_grid_minutes setting (e.g. 30) filters start grid
+    sess_slots = client.get(f"/api/calendar/availability?staff_id={ther['id']}&kind=session&date={mon.isoformat()}").json()["days"][0]["slots"]
+    assert sess_slots[0]["duration_minutes"] == 45
+    assert client.put("/api/settings/calendar_grid_minutes", json={"value": 30}, headers=CSRF_HEADERS).status_code == 200
+    grid30 = [
+        s["start_time"]
+        for s in client.get(f"/api/calendar/availability?staff_id={doc['id']}&kind=assessment&date={tue.isoformat()}").json()["days"][0]["slots"]
+    ]
+    assert all(s.endswith(":00") or s.endswith(":30") for s in grid30)
+
+    # 14-day availability range accepted; 15 days rejected
+    range14 = client.get(
+        f"/api/calendar/availability?staff_id={doc['id']}&kind=reconsultation&from={mon.isoformat()}&to={(mon + timedelta(days=13)).isoformat()}"
+    )
+    assert range14.status_code == 200 and len(range14.json()["days"]) == 14
+
+
+def test_c1_booking_back_to_back_old_noshow_and_audit_snapshots(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, engine, _url = api_env
+    mon = date(2026, 6, 8)
+    _freeze_utc(monkeypatch, datetime.combine(mon, time(8, 30), tzinfo=IST).astimezone(timezone.utc))
+    assert api_login(client).status_code == 200
+
+    doc, _ = _create_staff(client, full_name="Dr. BackToBack", username="dr_b2b", role_names=["Doctor"])
+    _set_working_hours(
+        client,
+        doc["id"],
+        [{"weekday": 0, "start_time": "09:00", "end_time": "17:00", "valid_from": "2026-01-01"}],
+    )
+    p1 = _create_patient(client, full_name="Back One", phone="9876502001", aadhaar="2345 6789 2001")
+    p2 = _create_patient(client, full_name="Back Two", phone="9876502002", aadhaar="2345 6789 2002")
+
+    # Seed 3 old NO_SHOW rows (> 12 months ago) + 2 recent NO_SHOW rows (< 12 months) for p2 -> count must be 2 (< default limit 3, no warning)
+    with Session(engine) as session:
+        branch = session.scalar(select(Branch).limit(1))
+        assert branch is not None
+        old_dt = datetime.combine(mon - timedelta(days=400), time(10, 0), tzinfo=IST).astimezone(timezone.utc)
+        recent_dt = datetime.combine(mon - timedelta(days=30), time(10, 0), tzinfo=IST).astimezone(timezone.utc)
+        for i in range(3):
+            st = old_dt + timedelta(days=i)
+            session.add(
+                Appointment(
+                    code=next_code(session, CODE_PREFIXES["appointment"]),
+                    branch_id=branch.id,
+                    patient_id=p2["id"],
+                    kind=AppointmentKind.ASSESSMENT.value,
+                    staff_id=doc["id"],
+                    starts_at=st,
+                    ends_at=st + timedelta(minutes=45),
+                    location=AppointmentLocation.OPD.value,
+                    status=AppointmentStatus.NO_SHOW.value,
+                )
+            )
+        for i in range(2):
+            st = recent_dt + timedelta(days=i)
+            session.add(
+                Appointment(
+                    code=next_code(session, CODE_PREFIXES["appointment"]),
+                    branch_id=branch.id,
+                    patient_id=p2["id"],
+                    kind=AppointmentKind.ASSESSMENT.value,
+                    staff_id=doc["id"],
+                    starts_at=st,
+                    ends_at=st + timedelta(minutes=45),
+                    location=AppointmentLocation.OPD.value,
+                    status=AppointmentStatus.NO_SHOW.value,
+                )
+            )
+        session.commit()
+
+    # Back-to-back booking: 10:00-10:45 for p1, immediately followed by 10:45-11:30 for p2
+    b1 = client.post(
+        "/api/appointments",
+        json={"patient_id": p1["id"], "kind": "assessment", "staff_id": doc["id"], "date": mon.isoformat(), "start_time": "10:00"},
+        headers=CSRF_HEADERS,
+    )
+    b2 = client.post(
+        "/api/appointments",
+        json={"patient_id": p2["id"], "kind": "assessment", "staff_id": doc["id"], "date": mon.isoformat(), "start_time": "10:45"},
+        headers=CSRF_HEADERS,
+    )
+    assert b1.status_code == 201 and b2.status_code == 201
+    assert b2.json()["missed_appointments_count"] == 2 and b2.json()["missed_warning"] is None
+    assert int(b2.json()["code"].split("-")[1]) > int(b1.json()["code"].split("-")[1])
+
+    # Audit log has exact before/after snapshots for booking & reschedule
+    assert client.post(
+        f"/api/appointments/{b2.json()['id']}/reschedule",
+        json={"date": mon.isoformat(), "start_time": "11:00", "reason": "Moving fifteen minutes later on request"},
+        headers=CSRF_HEADERS,
+    ).status_code == 200
+
+    with Session(engine) as session:
+        book_audit = session.scalar(
+            select(AuditLog).where(AuditLog.action == "appointment.book", AuditLog.entity_id == b2.json()["id"])
+        )
+        resched_audit = session.scalar(
+            select(AuditLog).where(AuditLog.action == "appointment.reschedule", AuditLog.entity_id == b2.json()["id"])
+        )
+        assert book_audit is not None and book_audit.before_json is None and book_audit.after_json is not None
+        assert resched_audit is not None and resched_audit.before_json is not None and resched_audit.after_json is not None
+
+
+def test_c1_episodes_expired_window_refusal_and_today_queue(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, engine, _url = api_env
+    day1 = date(2026, 6, 8)
+    _freeze_utc(monkeypatch, datetime.combine(day1, time(9, 30), tzinfo=IST).astimezone(timezone.utc))
+    assert api_login(client).status_code == 200
+
+    doc, _ = _create_staff(client, full_name="Dr. Window", username="dr_win", role_names=["Doctor"])
+    _set_working_hours(
+        client,
+        doc["id"],
+        [{"weekday": d, "start_time": "09:00", "end_time": "17:00", "valid_from": "2026-01-01"} for d in range(6)],
+    )
+    pt = _create_patient(client, full_name="Window Patient", phone="9876503001", aadhaar="2345 6789 3001")
+    pt_late = _create_patient(client, full_name="Late Queue", phone="9876503002", aadhaar="2345 6789 3002")
+
+    # Seed episode closed 31 days ago (default window is 30 -> expired!)
+    with Session(engine) as session:
+        branch = session.scalar(select(Branch).limit(1))
+        assert branch is not None
+        session.add(
+            Episode(
+                code=next_code(session, CODE_PREFIXES["episode"]),
+                branch_id=branch.id,
+                patient_id=pt["id"],
+                episode_no=1,
+                title="Old Closed Ep",
+                status=EpisodeStatus.CLOSED.value,
+                opened_at=datetime.combine(day1 - timedelta(days=45), time(9, 0), tzinfo=IST).astimezone(timezone.utc),
+                closed_at=datetime.combine(day1 - timedelta(days=31), time(12, 0), tzinfo=IST).astimezone(timezone.utc),
+                close_reason="Completed earlier plan",
+            )
+        )
+        session.commit()
+
+    # Check today queue grouping & not_arrived_yet flag
+    b_late = client.post(
+        "/api/appointments",
+        json={"patient_id": pt_late["id"], "kind": "assessment", "staff_id": doc["id"], "date": day1.isoformat(), "start_time": "09:45"},
+        headers=CSRF_HEADERS,
+    ).json()
+    b_ret = client.post(
+        "/api/appointments",
+        json={"patient_id": pt["id"], "kind": "reconsultation", "staff_id": doc["id"], "date": day1.isoformat(), "start_time": "11:00"},
+        headers=CSRF_HEADERS,
+    ).json()
+
+    _freeze_utc(monkeypatch, datetime.combine(day1, time(10, 5), tzinfo=IST).astimezone(timezone.utc))
+    tq = client.get("/api/calendar/today")
+    assert tq.status_code == 200
+    booked_map = {item["id"]: item for item in tq.json()["booked"]}
+    assert booked_map[b_late["id"]]["not_arrived_yet"] is True
+    assert booked_map[b_ret["id"]]["not_arrived_yet"] is False
+
+    # Reopen outside 30-day window not offered and refused with 409 REOPEN_WINDOW_EXPIRED
+    need = client.post(f"/api/appointments/{b_ret['id']}/check-in", json={}, headers=CSRF_HEADERS)
+    assert need.status_code == 409
+    err = need.json()["error"]
+    assert err["suggested"] == "new"
+    assert all(opt["choice"] != "reopen" for opt in err["options"])
+    refused = client.post(f"/api/appointments/{b_ret['id']}/check-in", json={"episode_choice": "reopen"}, headers=CSRF_HEADERS)
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "REOPEN_WINDOW_EXPIRED"
+
+    assert client.post(f"/api/appointments/{b_ret['id']}/check-in", json={"episode_choice": "new"}, headers=CSRF_HEADERS).status_code == 200
+    eps = client.get(f"/api/patients/{pt['id']}/episodes")
+    assert eps.status_code == 200 and len(eps.json()) == 2
+
+
+def test_c1_scope_pharmacist_lab_union_and_followup_search(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, engine, _url = api_env
+    mon = date(2026, 6, 8)
+    _freeze_utc(monkeypatch, datetime.combine(mon, time(8, 30), tzinfo=IST).astimezone(timezone.utc))
+    assert api_login(client).status_code == 200
+
+    doc, _ = _create_staff(client, full_name="Dr. Union", username="dr_uni", role_names=["Doctor"])
+    doc_nurse, pw_dn = _create_staff(client, full_name="Dr. Dual Role", username="dr_nurse_uni", role_names=["Doctor", "Nurse"])
+    pharm, pw_ph = _create_staff(client, full_name="Pharm User", username="ph_uni", role_names=["Pharmacist"])
+    lab, pw_lb = _create_staff(client, full_name="Lab User", username="lb_uni", role_names=["Lab technician"])
+    _set_working_hours(
+        client,
+        doc["id"],
+        [{"weekday": 0, "start_time": "09:00", "end_time": "17:00", "valid_from": "2026-01-01"}],
+    )
+    _set_working_hours(
+        client,
+        doc_nurse["id"],
+        [{"weekday": 0, "start_time": "09:00", "end_time": "17:00", "valid_from": "2026-01-01"}],
+    )
+
+    p_doc = _create_patient(client, full_name="Doctor Booked", phone="9876504001", aadhaar="2345 6789 4001")
+    p_arr = _create_patient(client, full_name="Arrived Today", phone="9876504002", aadhaar="2345 6789 4002")
+
+    # Book p_arr with doc & check in -> arrived today (visible to Nurse via arrived-today rule)
+    b_arr = client.post(
+        "/api/appointments",
+        json={"patient_id": p_arr["id"], "kind": "assessment", "staff_id": doc["id"], "date": mon.isoformat(), "start_time": "10:00"},
+        headers=CSRF_HEADERS,
+    ).json()
+    ci_arr = client.post(f"/api/appointments/{b_arr['id']}/check-in", json={}, headers=CSRF_HEADERS).json()
+
+    # Book p_doc with doc_nurse (visible via Doctor booking rule)
+    client.post(
+        "/api/appointments",
+        json={"patient_id": p_doc["id"], "kind": "assessment", "staff_id": doc_nurse["id"], "date": mon.isoformat(), "start_time": "11:00"},
+        headers=CSRF_HEADERS,
+    )
+
+    # Seed followups on both episodes
+    with Session(engine) as session:
+        session.add(
+            Followup(
+                episode_id=ci_arr["episode"]["id"],
+                check_label="2-week check",
+                due_on=mon + timedelta(days=5),
+                status=FollowupStatus.DUE.value,
+            )
+        )
+        session.commit()
+
+    c_dn = TestClient(client.app)
+    c_ph = TestClient(client.app)
+    c_lb = TestClient(client.app)
+    assert api_login(c_dn, "dr_nurse_uni", pw_dn).status_code == 200
+    assert api_login(c_ph, "ph_uni", pw_ph).status_code == 200
+    assert api_login(c_lb, "lb_uni", pw_lb).status_code == 200
+
+    # Union across roles: doc_nurse sees BOTH p_doc (Doctor rule) AND p_arr (Nurse arrived-today rule)
+    dn_ids = {p["id"] for p in c_dn.get("/api/patients").json()["items"]}
+    assert dn_ids == {p_doc["id"], p_arr["id"]}
+
+    # Pharmacist and Lab technician: 403 on /api/patients and visible_patient_filter returns 0 rows
+    assert c_ph.get("/api/patients").status_code == 403
+    assert c_lb.get("/api/patients").status_code == 403
+    from app.core.scope import visible_patient_filter
+    from app.models.foundation import UserAccount
+    from app.models.patients import Patient
+
+    with Session(engine) as session:
+        for sid in (pharm["id"], lab["id"]):
+            st_obj = session.get(Staff, sid)
+            acct_obj = session.scalar(select(UserAccount).where(UserAccount.staff_id == sid))
+            ctx_u = perm_mod.build_user_context(session, session_id=0, account=acct_obj, staff=st_obj)
+            assert session.scalar(select(func.count(Patient.id)).where(visible_patient_filter(ctx_u))) == 0
+
+    # LIKE wildcard escaping on GET /api/followups?q=% -> treated literally (matches 0 against "Arrived Today")
+    assert client.get("/api/followups?q=Arrived").json()["total"] == 1
+    assert client.get("/api/followups?q=%25").json()["total"] == 0
+    assert client.get("/api/followups?q=_").json()["total"] == 0
+    assert client.get("/api/followups?q=ZZZ").json()["total"] == 0
+
+    # Validate followup_label validator directly as well
+    from app.core.validation import validate_followup_label
+
+    assert validate_followup_label("6-week / review") == "6-week / review"
+    with pytest.raises(ValueError):
+        validate_followup_label("X")
+    with pytest.raises(ValueError):
+        validate_followup_label("bad<tag>")

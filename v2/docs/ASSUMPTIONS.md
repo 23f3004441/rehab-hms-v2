@@ -46,6 +46,15 @@
 25. **Pre-login rules on `login.js`**: `GET /api/validation-rules` requires an authenticated session (`get_current_user_allow_pw_change`) so rule metadata is not leaked pre-auth; `login.js` enforces non-empty and control-character checks via `validate.js` before sign-in, and `shell.js` loads `/api/validation-rules` immediately on workspace boot.
 26. **Audit date range pickers**: In `admin_audit.js`, `date_from` and `date_to` filter inputs use `rule: "due_date"` (real calendar date `2000-01-01 .. 2100-12-31`) rather than restricting audit queries to `holiday_date` (+-5 years) or `dob` (max today).
 
+## Phase C-1 Assumptions
+
+27. **`centre_hours` shape preserved and strengthened**: `centre_hours` already existed in `settings_registry.py` keyed by lowercase weekday names (`monday`..`sunday`) with `{"open": "HH:MM" | None, "close": "HH:MM" | None}` matching `admin_setup.js`. Kept that schema and added `@model_validator` on `DayHoursValue` so either both `open` and `close` are `None` (closed day) or both are valid `HH:MM` with `close > open`.
+28. **SQLite booking serialization (`BEGIN IMMEDIATE`) + PostgreSQL parity**: `acquire_staff_lock` in `calendar_service.py` rolls back an idle implicit read transaction on SQLite before issuing `BEGIN IMMEDIATE` to serialize concurrent bookings at the transaction boundary, while issuing `SELECT ... FROM staff WHERE id = :id FOR UPDATE` on PostgreSQL. Partial unique index `uq_appointment_active_staff_slot` stays the final guard in both engines (`IntegrityError` returns `409 SLOT_TAKEN`).
+29. **Calendar settings in registry**: Added `calendar_grid_minutes` (whole number `5..60`, default `15`) and `booking_horizon_days` (whole number `7..365`, default `90`) to `settings_registry.py` (total `17` settings). `GET /api/validation-rules` dynamically computes `booking_date.max` from the active branch's `booking_horizon_days`.
+30. **No-show window (`12 months = 365 days`)**: `count_patient_noshows_12m` counts `Appointment.status = 'no_show'` with `starts_at >= utc_now() - timedelta(days=365)` and attaches `missed_warning` (never blocking) when `count >= noshow_limit`.
+31. **Doctor appointment scope boundary & reassign**: `_doctor_scope` includes `Appointment` where `staff_id = user.staff_id`, `kind IN ('assessment', 'reconsultation', 'follow_up')`, and `status IN ('booked', 'arrived', 'completed')`, plus active `EpisodeClinician` (`to_at IS NULL OR to_at > now`). Reassigning an episode clinician closes active `EpisodeClinician` rows and moves future `booked` appointments where free (leaving conflicted or already-completed rows untouched so clinical attribution is preserved).
+32. **Validation catalogue expansion (`46` rules)**: Added `time_hhmm`, `booking_date`, `working_hours_date`, `reason_500`, `weekday`, and `followup_label` to `core/validation.py` (`followup_label` ready for the Discharge phase that creates `followup` rows).
+
 ## Schema change requests
 
 - **(Phase V-1 optional DB hardening, no migration added in V-1)**: When scheduling the next schema migration batch, consider adding portable `CHECK` constraints for defense-in-depth at the database layer:
