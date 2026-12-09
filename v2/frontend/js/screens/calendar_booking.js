@@ -116,8 +116,12 @@ export function openBookingDrawer(
         noticeBox.classList.remove("hidden");
         return;
       }
-      noticeBox.classList.add("hidden");
+      const docObj = bookableStaff.find((s) => s.id === selectedStaffId);
+      const docName = docObj ? docObj.full_name : "this clinician";
+      noticeBox.textContent = `Searching for next free slot for ${docName}...`;
+      noticeBox.classList.remove("hidden");
       nextAvailBtn.disabled = true;
+      nextAvailBtn.textContent = "Searching...";
       try {
         const params = new URLSearchParams({
           staff_id: String(selectedStaffId),
@@ -126,19 +130,22 @@ export function openBookingDrawer(
         if (dateInput.value) params.set("from_date", dateInput.value);
         const slot = await apiRequest(`/api/calendar/next-available?${params.toString()}`);
         if (!slot) {
-          noticeBox.textContent = "No free slots found within the booking horizon.";
+          noticeBox.textContent = `No free slot for ${docName} in the next 90 days. Check working hours, leave and holidays.`;
           noticeBox.classList.remove("hidden");
           return;
         }
+        noticeBox.classList.add("hidden");
         selectedDate = slot.date;
         dateInput.value = slot.date;
         selectedStartTime = slot.start_time;
         await loadSlots();
         renderSummary();
       } catch (err) {
+        noticeBox.classList.add("hidden");
         applyFormApiErrors(formEl, err, errorBox);
       } finally {
         nextAvailBtn.disabled = false;
+        nextAvailBtn.textContent = "Next available";
       }
     },
   });
@@ -242,8 +249,12 @@ export function openBookingDrawer(
       try {
         const eps = await apiRequest(`/api/patients/${selectedPatient.id}/episodes`);
         hasEarlierEpisodes = Array.isArray(eps) && eps.length > 0;
-      } catch (_e) {
+      } catch (err) {
         hasEarlierEpisodes = false;
+        if (err.status !== 403) {
+          noticeBox.textContent = err.message || "Could not check earlier episodes for this patient.";
+          noticeBox.classList.remove("hidden");
+        }
       }
     }
     syncReconsultationState();
@@ -474,8 +485,185 @@ export function openBookingDrawer(
             loadSlots();
           }
         })
-        .catch(() => {});
+        .catch((err) => {
+          noticeBox.textContent = err.message || "Could not load today's branch date.";
+          noticeBox.classList.remove("hidden");
+        });
     }
     renderSummary();
   });
+}
+
+export function openRescheduleModal(ctx, appt, { staffOptions = null, initialStaffId = null, onRescheduled = null } = {}) {
+  const errorBox = el("div", { class: "error-box hidden" });
+  const noticeBox = el("div", { class: "notice-box hidden" });
+  let newStaffId = initialStaffId || appt.staff_id;
+  let newTime = "";
+  let slots = [];
+
+  const initialOpts =
+    Array.isArray(staffOptions) && staffOptions.length > 0
+      ? staffOptions.map((s) => ({ value: String(s.id), label: s.full_name }))
+      : [{ value: String(appt.staff_id), label: appt.staff_name || "Current clinician" }];
+
+  const fStaff = createFormField({
+    id: "rs-staff",
+    fieldName: "staff_id",
+    label: "Clinician",
+    type: "select",
+    required: true,
+    options: initialOpts,
+    value: String(newStaffId),
+  });
+  const staffSel = fStaff.querySelector("#rs-staff");
+  const fDate = createFormField({
+    id: "rs-date",
+    fieldName: "date",
+    label: "New date",
+    type: "date",
+    rule: "booking_date",
+    value: appt.local_date,
+    required: true,
+  });
+  const dateIn = fDate.querySelector("#rs-date");
+  const slotGrid = el("div", { class: "cal-slot-grid" });
+  const fReason = createFormField({
+    id: "rs-reason",
+    fieldName: "reason",
+    label: "Reason for reschedule",
+    type: "textarea",
+    rule: "reason_500",
+    required: true,
+  });
+  const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save reschedule" });
+
+  async function ensureBookableStaff() {
+    try {
+      const list = await apiRequest(`/api/calendar/bookable-staff?kind=${encodeURIComponent(appt.kind)}`);
+      if (Array.isArray(list) && list.length > 0) {
+        clear(staffSel);
+        for (const st of list) {
+          staffSel.appendChild(
+            el("option", {
+              value: String(st.id),
+              label: st.full_name,
+              text: st.full_name,
+              selected: st.id === newStaffId,
+            })
+          );
+        }
+        if (!list.some((s) => s.id === newStaffId)) {
+          newStaffId = list[0].id;
+          staffSel.value = String(newStaffId);
+        }
+      }
+    } catch (err) {
+      applyFormApiErrors(form, err, errorBox);
+    }
+  }
+
+  async function loadRescheduleSlots() {
+    clear(slotGrid);
+    if (!newStaffId || !dateIn.value) return;
+    slotGrid.appendChild(el("div", { class: "muted-text", text: "Loading free slots..." }));
+    try {
+      const params = new URLSearchParams({
+        staff_id: String(newStaffId),
+        kind: appt.kind,
+        date: dateIn.value,
+        exclude_appointment_id: String(appt.id),
+      });
+      const res = await apiRequest(`/api/calendar/availability?${params.toString()}`);
+      slots = res.days?.[0]?.slots || [];
+      clear(slotGrid);
+      if (slots.length === 0) {
+        slotGrid.appendChild(el("div", { class: "muted-text", text: "No free slots on this date." }));
+        newTime = "";
+        return;
+      }
+      if (!newTime && dateIn.value === appt.local_date && newStaffId === appt.staff_id) {
+        const own = slots.find((sl) => sl.start_time === appt.local_start_time);
+        if (own) newTime = own.start_time;
+      }
+      for (const sl of slots) {
+        const pill = el("button", {
+          type: "button",
+          class: `cal-slot-pill ${sl.start_time === newTime ? "selected" : ""}`,
+          text: sl.start_time,
+          onClick: () => {
+            newTime = sl.start_time;
+            for (const b of slotGrid.querySelectorAll(".cal-slot-pill")) {
+              b.classList.toggle("selected", b.textContent === newTime);
+            }
+          },
+        });
+        slotGrid.appendChild(pill);
+      }
+    } catch (err) {
+      clear(slotGrid);
+      applyFormApiErrors(form, err, errorBox);
+    }
+  }
+
+  staffSel.addEventListener("change", () => {
+    newStaffId = Number(staffSel.value);
+    newTime = "";
+    loadRescheduleSlots();
+  });
+  dateIn.addEventListener("change", () => {
+    newTime = "";
+    loadRescheduleSlots();
+  });
+
+  const form = el("form", {
+    class: "stack-gap",
+    noValidate: true,
+    onSubmit: async (ev) => {
+      ev.preventDefault();
+      errorBox.classList.add("hidden");
+      noticeBox.classList.add("hidden");
+      if (!validateForm(form, errorBox)) return;
+      if (!newTime) {
+        noticeBox.textContent = "Select a free time slot.";
+        noticeBox.classList.remove("hidden");
+        return;
+      }
+      submitBtn.disabled = true;
+      try {
+        await apiRequest(`/api/appointments/${appt.id}/reschedule`, {
+          method: "POST",
+          body: {
+            staff_id: Number(staffSel.value),
+            date: dateIn.value,
+            start_time: newTime,
+            reason: fReason.querySelector("#rs-reason").value.trim(),
+          },
+        });
+        modal.close();
+        showToast(`Rescheduled ${appt.code}.`);
+        if (onRescheduled) await onRescheduled();
+      } catch (err) {
+        if (err.code === "SLOT_TAKEN") {
+          noticeBox.textContent = "That slot was just taken. Refreshing free times.";
+          noticeBox.classList.remove("hidden");
+          newTime = "";
+          await loadRescheduleSlots();
+          return;
+        }
+        applyFormApiErrors(form, err, errorBox);
+      } finally {
+        submitBtn.disabled = false;
+      }
+    },
+  }, [
+    errorBox,
+    noticeBox,
+    el("div", { class: "form-grid" }, [fStaff, fDate]),
+    el("div", { class: "form-field" }, [el("label", { text: "New start time" }), slotGrid]),
+    fReason,
+    submitBtn,
+  ]);
+
+  const modal = openModal({ title: `Reschedule ${appt.code}`, body: form });
+  ensureBookableStaff().then(loadRescheduleSlots);
 }

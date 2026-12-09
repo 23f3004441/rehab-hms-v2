@@ -886,6 +886,192 @@ textarea {
   background: #F4EFEA;
 }
 
+.cal-break {
+  background: repeating-linear-gradient(
+    -45deg,
+    #EEF3F7,
+    #EEF3F7 6px,
+    #E2EAF1 6px,
+    #E2EAF1 12px
+  );
+  border-top: 1px dashed var(--border);
+  border-bottom: 1px dashed var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  padding: 2px 6px;
+}
+
+.cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.cal-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cal-legend-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  display: inline-block;
+}
+
+.cal-doc-0 { background: #DCEBF7; border-color: #0F6E9E; border-left-color: #0F6E9E; }
+.cal-doc-1 { background: #DDF2EC; border-color: #1E6B57; border-left-color: #1E6B57; }
+.cal-doc-2 { background: #FCEAF2; border-color: #9A4870; border-left-color: #9A4870; }
+.cal-doc-3 { background: #FFF2E0; border-color: #A65A00; border-left-color: #A65A00; }
+.cal-doc-4 { background: #EBE8FA; border-color: #54469E; border-left-color: #54469E; }
+.cal-doc-5 { background: #E2F5F7; border-color: #0E7C86; border-left-color: #0E7C86; }
+
+.cal-timeline-wrap {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+}
+
+.cal-timeline-head,
+.cal-timeline-body {
+  display: grid;
+  min-width: 720px;
+}
+
+.cal-timeline-head {
+  border-bottom: 1px solid var(--border);
+  background: var(--soft);
+}
+
+.cal-timeline-hcell {
+  padding: 8px;
+  text-align: center;
+  font-weight: 600;
+  border-left: 1px solid var(--border);
+}
+
+.cal-timeline-hcell.cal-today {
+  background: var(--primary);
+  color: #FFFFFF;
+}
+
+.cal-timeline-hcell.cal-holiday {
+  background: var(--notice);
+  color: var(--text);
+}
+
+.cal-timeline-axis {
+  position: relative;
+  background: var(--bg);
+  border-right: 1px solid var(--border);
+}
+
+.cal-timeline-tick {
+  position: absolute;
+  left: 0;
+  right: 0;
+  padding: 2px 6px;
+  font-size: 11px;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+}
+
+.cal-timeline-col {
+  position: relative;
+  border-left: 1px solid var(--border);
+  background: #EDF2F6;
+}
+
+.cal-timeline-col.cal-holiday {
+  background: var(--notice);
+}
+
+.cal-timeline-col.cal-leave {
+  background: #F4EFEA;
+}
+
+.cal-band-working {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: var(--card);
+}
+
+.cal-band-break {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.cal-band-label {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  right: 6px;
+  font-size: 12px;
+  color: var(--text);
+  font-weight: 600;
+  z-index: 2;
+}
+
+.cal-slot-overlay {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  z-index: 3;
+  border: 1px dashed transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: left;
+  padding: 0 4px;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.cal-slot-overlay:hover,
+.cal-slot-overlay:focus-visible {
+  border-color: var(--accent);
+  background: rgba(220, 235, 247, 0.55);
+  color: var(--primary-hover);
+  outline: 2px solid var(--accent);
+}
+
+.cal-appt-abs {
+  position: absolute;
+  z-index: 4;
+  overflow: hidden;
+  margin-bottom: 0;
+  padding: 3px 6px;
+  line-height: 1.25;
+}
+
+.cal-appt-abs.cal-appt-arrived {
+  background: var(--success-bg);
+  border-color: var(--success-text);
+  border-left-color: var(--success-text);
+}
+
+.cal-appt-abs.cal-appt-muted {
+  background: var(--bg);
+  border-color: var(--border);
+  border-left-color: var(--muted);
+  color: var(--muted);
+  opacity: 0.85;
+}
+
 .cal-slot-btn {
   width: 100%;
   min-height: 28px;
@@ -1001,7 +1187,7 @@ textarea {
 
 .wh-row-fields {
   display: grid;
-  grid-template-columns: 0.75fr 0.75fr 1fr 1fr 1fr auto;
+  grid-template-columns: 0.7fr 0.7fr 0.7fr 0.7fr 0.9fr 0.9fr 0.9fr auto;
   gap: 8px;
   align-items: start;
 }

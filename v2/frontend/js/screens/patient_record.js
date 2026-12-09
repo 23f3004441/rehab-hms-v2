@@ -1,5 +1,5 @@
 import { apiRequest } from "../api.js";
-import { openBookingDrawer } from "./calendar_booking.js";
+import { openBookingDrawer, openRescheduleModal } from "./calendar_booking.js";
 import {
   clear,
   confirmDialog,
@@ -407,71 +407,167 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
       required: true,
       options: [{ value: "", label: "Loading..." }],
     });
-    const fMove = createFormField({
-      id: "ra-move",
-      fieldName: "move_future_appointments",
-      label: "Move future booked appointments where the new clinician's slot is free",
-      type: "checkbox",
-      value: true,
-    });
-    const fReason = createFormField({
-      id: "ra-reason",
-      fieldName: "reason",
-      label: "Reason",
-      type: "textarea",
-      rule: "reason_500",
-      required: true,
-    });
+    const epSel = fEp.querySelector("#ra-ep");
     const roleSel = fRole.querySelector("#ra-role");
     const staffSel = fStaff.querySelector("#ra-staff");
+    const apptsHost = el("div", { class: "stack-gap" });
     const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Confirm reassignment" });
+
+    let staffList = [];
+    const decisions = new Map();
+
+    function currentEpisode() {
+      const epId = Number(epSel.value);
+      return episodes.find((e) => e.id === epId) || episodes[0];
+    }
+
+    function currentRoleClinician(ep) {
+      return (ep?.clinicians || []).find((c) => c.role === roleSel.value) || null;
+    }
+
+    function upcomingApptsForRole(ep) {
+      const oldClin = currentRoleClinician(ep);
+      if (!oldClin) return [];
+      return (ep.upcoming_booked_appointments || []).filter((a) => a.staff_id === oldClin.staff_id);
+    }
+
+    function renderUpcomingAppts(conflictsById = new Map()) {
+      clear(apptsHost);
+      const ep = currentEpisode();
+      const oldClin = currentRoleClinician(ep);
+      const upcoming = upcomingApptsForRole(ep);
+      const newStaffObj = staffList.find((s) => s.id === Number(staffSel.value));
+      const oldLabel = oldClin ? oldClin.staff_name : "previous clinician";
+      const newLabel = newStaffObj ? newStaffObj.full_name : "new clinician";
+
+      apptsHost.appendChild(el("strong", { text: "Upcoming booked appointments" }));
+      if (upcoming.length === 0) {
+        apptsHost.appendChild(
+          el("div", {
+            class: "form-help",
+            text: "No upcoming booked appointments with this clinician. Checked-in appointments are never changed.",
+          })
+        );
+        return;
+      }
+
+      for (const appt of upcoming) {
+        if (!decisions.has(appt.id)) decisions.set(appt.id, "keep");
+        const curChoice = decisions.get(appt.id);
+        const conflictReason = conflictsById.get(appt.id) || "";
+        const conflictArea = el("div", {
+          class: conflictReason ? "error-box stack-gap" : "error-box stack-gap hidden",
+        });
+        if (conflictReason) {
+          conflictArea.appendChild(el("div", { text: conflictReason }));
+          conflictArea.appendChild(
+            el("button", {
+              type: "button",
+              class: "btn btn-sm",
+              text: "Pick a new time",
+              onClick: () => {
+                openRescheduleModal(ctx, appt, {
+                  initialStaffId: Number(staffSel.value) || appt.staff_id,
+                  onRescheduled: async () => {
+                    await loadPatient();
+                  },
+                });
+              },
+            })
+          );
+        }
+
+        apptsHost.appendChild(
+          el("div", { class: "soft-panel stack-gap" }, [
+            el("div", {
+              text: `${appt.code} | ${appt.local_date} ${appt.local_start_time} - ${appt.local_end_time} (${appt.kind.replace("_", " ")})`,
+            }),
+            el("div", { class: "inline-gap" }, [
+              el("label", { class: "checkbox-row" }, [
+                el("input", {
+                  type: "radio",
+                  name: `ra-appt-${appt.id}`,
+                  value: "keep",
+                  checked: curChoice === "keep",
+                  onChange: () => decisions.set(appt.id, "keep"),
+                }),
+                el("span", { text: `Keep with ${oldLabel}` }),
+              ]),
+              el("label", { class: "checkbox-row" }, [
+                el("input", {
+                  type: "radio",
+                  name: `ra-appt-${appt.id}`,
+                  value: "move",
+                  checked: curChoice === "move",
+                  onChange: () => decisions.set(appt.id, "move"),
+                }),
+                el("span", { text: `Move to ${newLabel}` }),
+              ]),
+            ]),
+            conflictArea,
+          ])
+        );
+      }
+    }
 
     async function loadRoleStaff() {
       const kind = roleSel.value === "treating_therapist" ? "session" : "assessment";
       clear(staffSel);
       staffSel.appendChild(el("option", { value: "", text: "Select clinician" }));
       try {
-        const list = await apiRequest(`/api/calendar/bookable-staff?kind=${kind}`);
-        for (const st of list) {
+        staffList = await apiRequest(`/api/calendar/bookable-staff?kind=${kind}`);
+        for (const st of staffList) {
           staffSel.appendChild(el("option", { value: String(st.id), text: `${st.full_name} (${st.code})` }));
         }
-      } catch (_e) {}
+        renderUpcomingAppts();
+      } catch (err) {
+        applyFormApiErrors(form, err, errorBox);
+      }
     }
 
+    epSel.addEventListener("change", () => renderUpcomingAppts());
     roleSel.addEventListener("change", loadRoleStaff);
+    staffSel.addEventListener("change", () => renderUpcomingAppts());
+
     const form = el("form", {
       noValidate: true,
       onSubmit: async (ev) => {
         ev.preventDefault();
+        errorBox.classList.add("hidden");
         if (!validateForm(form, errorBox)) return;
         submitBtn.disabled = true;
         try {
-          const epId = Number(fEp.querySelector("#ra-ep").value);
-          const res = await apiRequest(`/api/episodes/${epId}/reassign`, {
+          const ep = currentEpisode();
+          const upcoming = upcomingApptsForRole(ep);
+          const apptsPayload = upcoming.map((a) => ({
+            appointment_id: a.id,
+            action: decisions.get(a.id) || "keep",
+          }));
+          const res = await apiRequest(`/api/episodes/${ep.id}/reassign`, {
             method: "POST",
             body: {
               role: roleSel.value,
               new_staff_id: Number(staffSel.value),
               reason: fReason.querySelector("#ra-reason").value.trim(),
-              move_future_appointments: fMove.querySelector("#ra-move").checked,
+              move_future_appointments: false,
+              appointments: apptsPayload,
             },
           });
           modal.close();
           const movedCount = (res.moved_appointment_ids || []).length;
-          const unmoved = res.unmoved_appointments || [];
-          if (unmoved.length > 0) {
-            showToast(`Reassigned clinician (${movedCount} moved, ${unmoved.length} could not be moved).`, "error");
-          } else {
-            showToast(`Clinician reassigned (${movedCount} future appointment(s) moved).`);
-          }
+          showToast(`Clinician reassigned (${movedCount} future appointment(s) moved).`);
           await loadPatient();
         } catch (err) {
+          if (err.code === "REASSIGN_APPOINTMENT_CONFLICT" && Array.isArray(err.details?.conflicts)) {
+            const byId = new Map(err.details.conflicts.map((c) => [c.appointment_id, c.reason]));
+            renderUpcomingAppts(byId);
+          }
           applyFormApiErrors(form, err, errorBox);
         } finally {
           submitBtn.disabled = false;
         }
       },
-    }, [errorBox, fEp, fRole, fStaff, fMove, fReason, submitBtn]);
+    }, [errorBox, fEp, fRole, fStaff, apptsHost, fReason, submitBtn]);
 
     const modal = openModal({ title: "Reassign doctor or therapist", body: form });
     loadRoleStaff();

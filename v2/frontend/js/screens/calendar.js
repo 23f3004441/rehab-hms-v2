@@ -3,10 +3,8 @@ import {
   clear,
   closeDrawer,
   confirmDialog,
-  createFormField,
   createInput,
   createMoreMenu,
-  createTable,
   el,
   openDrawer,
   openModal,
@@ -16,10 +14,11 @@ import {
   showToast,
 } from "../ui.js";
 import { applyFormApiErrors, validateControl, validateForm } from "../validate.js";
-import { openBookingDrawer } from "./calendar_booking.js";
+import { openBookingDrawer, openRescheduleModal } from "./calendar_booking.js";
 
 const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+const PX_PER_MIN = 2;
 
 function parseIsoDate(iso) {
   const [y, m, d] = iso.split("-").map(Number);
@@ -51,10 +50,93 @@ function minutesToHhmm(total) {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
+function buildStaffColorMap(staffList) {
+  const map = new Map();
+  (staffList || []).forEach((st, idx) => {
+    map.set(st.id, idx % 6);
+  });
+  return map;
+}
+
+function renderCalendarLegend(staffList, colorMap) {
+  const items = [
+    ...(staffList || []).map((st) => {
+      const idx = colorMap.get(st.id) ?? 0;
+      return el("span", { class: "cal-legend-item" }, [
+        el("span", { class: `cal-legend-swatch cal-doc-${idx}` }),
+        el("span", { text: st.full_name }),
+      ]);
+    }),
+    el("span", { class: "cal-legend-item" }, [
+      el("span", { class: "cal-legend-swatch cal-break" }),
+      el("span", { text: "Break" }),
+    ]),
+    el("span", { class: "cal-legend-item" }, [
+      el("span", { class: "cal-legend-swatch cal-leave" }),
+      el("span", { text: "Leave" }),
+    ]),
+    el("span", { class: "cal-legend-item" }, [
+      el("span", { class: "cal-legend-swatch cal-holiday" }),
+      el("span", { text: "Holiday" }),
+    ]),
+  ];
+  return el("div", { class: "cal-legend" }, items);
+}
+
+function layoutOverlappingEvents(appts) {
+  const sorted = [...(appts || [])]
+    .map((a) => ({
+      appt: a,
+      sMin: hhmmToMinutes(a.local_start_time),
+      eMin: Math.max(hhmmToMinutes(a.local_end_time), hhmmToMinutes(a.local_start_time) + 15),
+    }))
+    .sort((a, b) => a.sMin - b.sMin || a.eMin - b.eMin || a.appt.staff_id - b.appt.staff_id || a.appt.id - b.appt.id);
+
+  const clusters = [];
+  let current = [];
+  let clusterEnd = -1;
+  for (const item of sorted) {
+    if (current.length === 0 || item.sMin < clusterEnd) {
+      current.push(item);
+      clusterEnd = Math.max(clusterEnd, item.eMin);
+    } else {
+      clusters.push(current);
+      current = [item];
+      clusterEnd = item.eMin;
+    }
+  }
+  if (current.length > 0) clusters.push(current);
+
+  const laidOut = [];
+  for (const cluster of clusters) {
+    const laneEnds = [];
+    for (const item of cluster) {
+      let assigned = -1;
+      for (let i = 0; i < laneEnds.length; i++) {
+        if (laneEnds[i] <= item.sMin) {
+          assigned = i;
+          laneEnds[i] = item.eMin;
+          break;
+        }
+      }
+      if (assigned === -1) {
+        assigned = laneEnds.length;
+        laneEnds.push(item.eMin);
+      }
+      item.lane = assigned;
+    }
+    const laneCount = Math.max(1, laneEnds.length);
+    for (const item of cluster) {
+      laidOut.push({ ...item, laneCount });
+    }
+  }
+  return laidOut;
+}
+
 export function renderCalendarScreen(container, ctx) {
   const perms = ctx.me.permissions || {};
   const canEdit = (perms["calendar.book"] || "none") === "edit";
-  let activeTab = ctx.calendarTab === "Follow-ups due" ? "Follow-ups due" : "Week";
+  let activeTab = ["Week", "Day", "Follow-ups due"].includes(ctx.calendarTab) ? ctx.calendarTab : "Week";
 
   clear(container);
   const header = el("div", { class: "page-header" }, [
@@ -66,7 +148,7 @@ export function renderCalendarScreen(container, ctx) {
 
   function renderTabs() {
     clear(tabBar);
-    for (const tabName of ["Week", "Follow-ups due"]) {
+    for (const tabName of ["Week", "Day", "Follow-ups due"]) {
       tabBar.appendChild(
         el("button", {
           type: "button",
@@ -88,17 +170,21 @@ export function renderCalendarScreen(container, ctx) {
 
   function renderBody() {
     if (activeTab === "Week") {
-      renderWeekTab(tabHost);
+      renderScheduleTab(tabHost, "week");
+    } else if (activeTab === "Day") {
+      renderScheduleTab(tabHost, "day");
     } else {
       renderFollowupsTab(tabHost);
     }
   }
 
-  function renderWeekTab(host) {
+  function renderScheduleTab(host, mode) {
     let weekStart = null;
+    let dayDate = null;
     let selectedStaffId = null;
     let staffInitialized = false;
-    let weekData = null;
+    let allDocs = [];
+    let scheduleData = null;
     let todayData = null;
 
     clear(host);
@@ -148,7 +234,7 @@ export function renderCalendarScreen(container, ctx) {
             modal.close();
             closeDrawer();
             showToast(res.message || "Checked in. Patient is now waiting for vitals.");
-            await loadWeekAndToday();
+            await loadScheduleAndToday();
           } catch (err) {
             errorBox.textContent = err.message || "Check-in failed.";
             errorBox.classList.remove("hidden");
@@ -161,7 +247,7 @@ export function renderCalendarScreen(container, ctx) {
       const modal = openModal({ title: "Select episode for check in", body: form });
     }
 
-    async function runCheckIn(appt) {
+    async function runCheckIn(appt, targetErrorBox = null) {
       try {
         const res = await apiRequest(`/api/appointments/${appt.id}/check-in`, {
           method: "POST",
@@ -169,163 +255,59 @@ export function renderCalendarScreen(container, ctx) {
         });
         closeDrawer();
         showToast(res.message || "Patient checked in and waiting for vitals.");
-        await loadWeekAndToday();
+        await loadScheduleAndToday();
       } catch (err) {
         if (err.code === "EPISODE_CHOICE_REQUIRED" && err.details) {
           openEpisodeChoiceModal(appt, err.details);
           return;
         }
-        showToast(err.message || "Check-in failed.", "error");
+        const msg = err.message || "Check-in failed.";
+        if (targetErrorBox) {
+          targetErrorBox.textContent = msg;
+          targetErrorBox.classList.remove("hidden");
+        }
+        showToast(msg, "error");
       }
     }
 
-    function openRescheduleModal(appt) {
-      const errorBox = el("div", { class: "error-box hidden" });
-      const noticeBox = el("div", { class: "notice-box hidden" });
-      let newStaffId = appt.staff_id;
-      let newTime = "";
-      let slots = [];
-
-      const fStaff = createFormField({
-        id: "rs-staff",
-        fieldName: "staff_id",
-        label: "Clinician",
-        type: "select",
-        required: true,
-        options: (weekData?.staff || []).map((s) => ({ value: String(s.id), label: s.full_name })),
-        value: String(appt.staff_id),
+    async function runMarkNoShow(appt, targetErrorBox = null) {
+      const res = await confirmDialog({
+        title: `Mark no-show (${appt.code})`,
+        message: `Mark ${appt.patient_name} as no-show?`,
+        confirmLabel: "Confirm no-show",
+        cancelLabel: "Keep booked",
+        requireReason: true,
+        reasonRule: "reason_500",
       });
-      const staffSel = fStaff.querySelector("#rs-staff");
-      const fDate = createFormField({
-        id: "rs-date",
-        fieldName: "date",
-        label: "New date",
-        type: "date",
-        rule: "booking_date",
-        value: appt.local_date,
-        required: true,
-      });
-      const dateIn = fDate.querySelector("#rs-date");
-      const slotGrid = el("div", { class: "cal-slot-grid" });
-      const fReason = createFormField({
-        id: "rs-reason",
-        fieldName: "reason",
-        label: "Reason for reschedule",
-        type: "textarea",
-        rule: "reason_500",
-        required: true,
-      });
-      const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save reschedule" });
-
-      async function loadRescheduleSlots() {
-        clear(slotGrid);
-        if (!newStaffId || !dateIn.value) return;
-        slotGrid.appendChild(el("div", { class: "muted-text", text: "Loading free slots..." }));
-        try {
-          const res = await apiRequest(
-            `/api/calendar/availability?staff_id=${newStaffId}&kind=${encodeURIComponent(appt.kind)}&date=${encodeURIComponent(dateIn.value)}`
-          );
-          slots = res.days?.[0]?.slots || [];
-          clear(slotGrid);
-          if (slots.length === 0) {
-            slotGrid.appendChild(el("div", { class: "muted-text", text: "No free slots on this date." }));
-            newTime = "";
-            return;
-          }
-          for (const sl of slots) {
-            const pill = el("button", {
-              type: "button",
-              class: `cal-slot-pill ${sl.start_time === newTime ? "selected" : ""}`,
-              text: sl.start_time,
-              onClick: () => {
-                newTime = sl.start_time;
-                for (const b of slotGrid.querySelectorAll(".cal-slot-pill")) {
-                  b.classList.toggle("selected", b.textContent === newTime);
-                }
-              },
-            });
-            slotGrid.appendChild(pill);
-          }
-        } catch (err) {
-          clear(slotGrid);
-          slotGrid.appendChild(el("div", { class: "muted-text", text: err.message || "Could not load slots." }));
+      if (!res.confirmed) return;
+      if (targetErrorBox) targetErrorBox.classList.add("hidden");
+      try {
+        await apiRequest(`/api/appointments/${appt.id}/no-show`, {
+          method: "POST",
+          body: { reason: res.reason },
+        });
+        closeDrawer();
+        showToast(`${appt.code} marked no-show.`);
+        await loadScheduleAndToday();
+      } catch (err) {
+        const msg = err.message || "Could not mark no-show.";
+        if (targetErrorBox) {
+          targetErrorBox.textContent = msg;
+          targetErrorBox.classList.remove("hidden");
         }
+        showToast(msg, "error");
       }
-
-      staffSel.addEventListener("change", () => {
-        newStaffId = Number(staffSel.value);
-        newTime = "";
-        loadRescheduleSlots();
-      });
-      dateIn.addEventListener("change", () => {
-        newTime = "";
-        loadRescheduleSlots();
-      });
-
-      const form = el("form", {
-        class: "stack-gap",
-        noValidate: true,
-        onSubmit: async (ev) => {
-          ev.preventDefault();
-          noticeBox.classList.add("hidden");
-          if (!validateForm(form, errorBox)) return;
-          if (!newTime) {
-            noticeBox.textContent = "Select a free time slot.";
-            noticeBox.classList.remove("hidden");
-            return;
-          }
-          submitBtn.disabled = true;
-          try {
-            await apiRequest(`/api/appointments/${appt.id}/reschedule`, {
-              method: "POST",
-              body: {
-                staff_id: Number(staffSel.value),
-                date: dateIn.value,
-                start_time: newTime,
-                reason: fReason.querySelector("#rs-reason").value.trim(),
-              },
-            });
-            modal.close();
-            closeDrawer();
-            showToast(`Rescheduled ${appt.code}.`);
-            await loadWeekAndToday();
-          } catch (err) {
-            if (err.code === "SLOT_TAKEN") {
-              noticeBox.textContent = "That slot was just taken. Refreshing free times.";
-              noticeBox.classList.remove("hidden");
-              newTime = "";
-              await loadRescheduleSlots();
-              return;
-            }
-            applyFormApiErrors(form, err, errorBox);
-          } finally {
-            submitBtn.disabled = false;
-          }
-        },
-      }, [
-        errorBox,
-        noticeBox,
-        el("div", { class: "form-grid" }, [fStaff, fDate]),
-        el("div", { class: "form-field" }, [el("label", { text: "New start time" }), slotGrid]),
-        fReason,
-        submitBtn,
-      ]);
-
-      const modal = openModal({ title: `Reschedule ${appt.code}`, body: form });
-      loadRescheduleSlots();
     }
 
     async function openAppointmentDrawer(apptOrId) {
       const id = typeof apptOrId === "number" ? apptOrId : apptOrId.id;
       const body = el("div", { class: "stack-gap" });
-      const headerMore = el("span");
-      openDrawer({ title: "Appointment details", headerExtra: headerMore, body });
+      openDrawer({ title: "Appointment details", body });
       renderLoading(body, "Loading appointment...");
 
       try {
         const appt = await apiRequest(`/api/appointments/${id}`);
         clear(body);
-        clear(headerMore);
 
         if (appt.is_busy) {
           body.append(
@@ -338,65 +320,11 @@ export function renderCalendarScreen(container, ctx) {
           return;
         }
 
-        const isToday = weekData?.branch_today === appt.local_date || todayData?.local_date === appt.local_date;
-        const canCheckIn = canEdit && isToday && (appt.status === "booked" || appt.status === "no_show");
+        const drawerError = el("div", { class: "error-box hidden" });
+        body.appendChild(drawerError);
 
-        const moreItems = [];
-        if (canEdit && appt.status === "booked") {
-          moreItems.push({ label: "Reschedule", onClick: () => openRescheduleModal(appt) });
-          moreItems.push({
-            label: "Cancel",
-            danger: true,
-            onClick: async () => {
-              const res = await confirmDialog({
-                title: `Cancel ${appt.code}`,
-                message: `Cancel ${appt.kind.replace("_", " ")} appointment for ${appt.patient_name}?`,
-                confirmLabel: "Cancel appointment",
-                danger: true,
-                requireReason: true,
-                reasonRule: "reason_500",
-              });
-              if (!res.confirmed) return;
-              try {
-                await apiRequest(`/api/appointments/${appt.id}/cancel`, {
-                  method: "POST",
-                  body: { reason: res.reason },
-                });
-                closeDrawer();
-                showToast(`Cancelled ${appt.code}.`);
-                await loadWeekAndToday();
-              } catch (err) {
-                showToast(err.message || "Cancel failed.", "error");
-              }
-            },
-          });
-          if (appt.not_arrived_yet) {
-            moreItems.push({
-              label: "Mark no-show",
-              onClick: async () => {
-                const res = await confirmDialog({
-                  title: `Mark no-show (${appt.code})`,
-                  message: `Mark ${appt.patient_name} as no-show? (You can still check in later today if they arrive late.)`,
-                  confirmLabel: "Mark no-show",
-                });
-                if (!res.confirmed) return;
-                try {
-                  await apiRequest(`/api/appointments/${appt.id}/no-show`, {
-                    method: "POST",
-                    body: {},
-                  });
-                  closeDrawer();
-                  showToast(`${appt.code} marked no-show.`);
-                  await loadWeekAndToday();
-                } catch (err) {
-                  showToast(err.message || "Could not mark no-show.", "error");
-                }
-              },
-            });
-          }
-        }
-        const menu = createMoreMenu(moreItems);
-        if (menu) headerMore.appendChild(menu);
+        const isToday = scheduleData?.branch_today === appt.local_date || todayData?.local_date === appt.local_date;
+        const canCheckIn = canEdit && isToday && appt.status === "booked";
 
         body.appendChild(
           el("div", { class: "soft-panel stack-gap" }, [
@@ -441,15 +369,77 @@ export function renderCalendarScreen(container, ctx) {
           );
         }
 
-        if (canCheckIn) {
+        if (appt.status === "arrived" || appt.status === "in_progress" || appt.status === "completed") {
           body.appendChild(
-            el("button", {
-              type: "button",
-              class: "btn btn-primary",
-              text: "Check in",
-              onClick: () => runCheckIn(appt),
+            el("div", {
+              class: "notice-box",
+              text: "Checked-in appointments cannot be cancelled. Undo check-in is not available yet.",
             })
           );
+        }
+
+        if (canEdit && appt.status === "booked") {
+          const actionRow = el("div", { class: "inline-gap" }, [
+            canCheckIn
+              ? el("button", {
+                  type: "button",
+                  class: "btn btn-primary",
+                  text: "Check in",
+                  onClick: () => runCheckIn(appt, drawerError),
+                })
+              : null,
+            el("button", {
+              type: "button",
+              class: "btn",
+              text: "Reschedule",
+              onClick: () =>
+                openRescheduleModal(ctx, appt, {
+                  staffOptions: allDocs.length ? allDocs : scheduleData?.staff || [],
+                  onRescheduled: async () => {
+                    closeDrawer();
+                    await loadScheduleAndToday();
+                  },
+                }),
+            }),
+            el("button", {
+              type: "button",
+              class: "btn btn-danger",
+              text: "Cancel appointment",
+              onClick: async () => {
+                const res = await confirmDialog({
+                  title: `Cancel ${appt.code}`,
+                  message: `Cancel ${appt.kind.replace("_", " ")} appointment for ${appt.patient_name}?`,
+                  confirmLabel: "Confirm cancellation",
+                  cancelLabel: "Keep appointment",
+                  danger: true,
+                  requireReason: true,
+                  reasonRule: "reason_500",
+                });
+                if (!res.confirmed) return;
+                drawerError.classList.add("hidden");
+                try {
+                  await apiRequest(`/api/appointments/${appt.id}/cancel`, {
+                    method: "POST",
+                    body: { reason: res.reason },
+                  });
+                  closeDrawer();
+                  showToast(`Cancelled ${appt.code}.`);
+                  await loadScheduleAndToday();
+                } catch (err) {
+                  drawerError.textContent = err.message || "Cancel failed.";
+                  drawerError.classList.remove("hidden");
+                  showToast(err.message || "Cancel failed.", "error");
+                }
+              },
+            }),
+            el("button", {
+              type: "button",
+              class: "btn",
+              text: "Mark no-show",
+              onClick: () => runMarkNoShow(appt, drawerError),
+            }),
+          ].filter(Boolean));
+          body.appendChild(actionRow);
         }
       } catch (err) {
         renderError(body, err.message || "Failed to load appointment details.");
@@ -458,6 +448,7 @@ export function renderCalendarScreen(container, ctx) {
 
     function renderToolbar() {
       clear(toolbar);
+      const filterStaffList = allDocs.length > 0 ? allDocs : scheduleData?.staff || [];
       const staffSelect = el(
         "select",
         {
@@ -465,12 +456,12 @@ export function renderCalendarScreen(container, ctx) {
           "aria-label": "Filter clinician",
           onChange: () => {
             selectedStaffId = staffSelect.value ? Number(staffSelect.value) : null;
-            loadWeekAndToday();
+            loadScheduleAndToday();
           },
         },
         [
           el("option", { value: "", text: "All staff", selected: selectedStaffId === null }),
-          ...(weekData?.staff || []).map((st) =>
+          ...filterStaffList.map((st) =>
             el("option", {
               value: String(st.id),
               text: st.full_name,
@@ -480,38 +471,76 @@ export function renderCalendarScreen(container, ctx) {
         ]
       );
 
+      const navGroup =
+        mode === "week"
+          ? [
+              el("button", {
+                type: "button",
+                class: "btn",
+                text: "Previous week",
+                onClick: () => {
+                  weekStart = addDaysIso(weekStart || scheduleData.week_start, -7);
+                  loadScheduleAndToday();
+                },
+              }),
+              el("button", {
+                type: "button",
+                class: "btn",
+                text: "Today",
+                onClick: () => {
+                  weekStart = mondayOfIso(todayData?.local_date || scheduleData.branch_today);
+                  loadScheduleAndToday();
+                },
+              }),
+              el("button", {
+                type: "button",
+                class: "btn",
+                text: "Next week",
+                onClick: () => {
+                  weekStart = addDaysIso(weekStart || scheduleData.week_start, 7);
+                  loadScheduleAndToday();
+                },
+              }),
+              staffSelect,
+            ]
+          : [
+              el("button", {
+                type: "button",
+                class: "btn",
+                text: "Previous day",
+                onClick: () => {
+                  dayDate = addDaysIso(dayDate || scheduleData.date, -1);
+                  loadScheduleAndToday();
+                },
+              }),
+              el("button", {
+                type: "button",
+                class: "btn",
+                text: "Today",
+                onClick: () => {
+                  dayDate = todayData?.local_date || scheduleData.branch_today;
+                  loadScheduleAndToday();
+                },
+              }),
+              el("button", {
+                type: "button",
+                class: "btn",
+                text: "Next day",
+                onClick: () => {
+                  dayDate = addDaysIso(dayDate || scheduleData.date, 1);
+                  loadScheduleAndToday();
+                },
+              }),
+              el("span", {
+                class: "badge badge-soft mono",
+                text: scheduleData?.date || dayDate || "",
+              }),
+              staffSelect,
+            ];
+
       toolbar.append(
         ...[
-          el("div", { class: "toolbar-group" }, [
-            el("button", {
-              type: "button",
-              class: "btn",
-              text: "Previous week",
-              onClick: () => {
-                weekStart = addDaysIso(weekStart || weekData.week_start, -7);
-                loadWeekAndToday();
-              },
-            }),
-            el("button", {
-              type: "button",
-              class: "btn",
-              text: "Today",
-              onClick: () => {
-                weekStart = mondayOfIso(todayData?.local_date || weekData.branch_today);
-                loadWeekAndToday();
-              },
-            }),
-            el("button", {
-              type: "button",
-              class: "btn",
-              text: "Next week",
-              onClick: () => {
-                weekStart = addDaysIso(weekStart || weekData.week_start, 7);
-                loadWeekAndToday();
-              },
-            }),
-            staffSelect,
-          ]),
+          el("div", { class: "toolbar-group" }, navGroup),
           canEdit
             ? el("button", {
                 type: "button",
@@ -520,7 +549,8 @@ export function renderCalendarScreen(container, ctx) {
                 onClick: () =>
                   openBookingDrawer(ctx, {
                     staffId: selectedStaffId,
-                    onBooked: loadWeekAndToday,
+                    date: mode === "day" ? dayDate || scheduleData?.date : undefined,
+                    onBooked: loadScheduleAndToday,
                   }),
               })
             : null,
@@ -528,136 +558,193 @@ export function renderCalendarScreen(container, ctx) {
       );
     }
 
-    function renderWeekGrid() {
-      clear(gridCard);
-      if (!weekData) return;
-
+    function computeTimeBounds(centreConfigs, workingBlocks, appts) {
       let minStart = 9 * 60;
       let maxEnd = 18 * 60;
-      let anyOpen = false;
-      for (const wd of WEEKDAYS) {
-        const cfg = weekData.centre_hours?.[wd];
+      let anyBound = false;
+      const expand = (sM, eM) => {
+        if (!anyBound) {
+          minStart = sM;
+          maxEnd = eM;
+          anyBound = true;
+        } else {
+          minStart = Math.min(minStart, sM);
+          maxEnd = Math.max(maxEnd, eM);
+        }
+      };
+      for (const cfg of centreConfigs) {
         if (cfg && cfg.open && cfg.close) {
-          const op = hhmmToMinutes(cfg.open);
-          const cl = hhmmToMinutes(cfg.close);
-          if (!anyOpen) {
-            minStart = op;
-            maxEnd = cl;
-            anyOpen = true;
-          } else {
-            minStart = Math.min(minStart, op);
-            maxEnd = Math.max(maxEnd, cl);
-          }
+          expand(hhmmToMinutes(cfg.open), hhmmToMinutes(cfg.close));
         }
       }
+      for (const wh of workingBlocks || []) {
+        expand(hhmmToMinutes(wh.start_time), hhmmToMinutes(wh.end_time));
+      }
+      for (const a of appts || []) {
+        expand(hhmmToMinutes(a.local_start_time), hhmmToMinutes(a.local_end_time));
+      }
+      minStart = Math.floor(minStart / 60) * 60;
+      maxEnd = Math.ceil(maxEnd / 60) * 60;
+      if (maxEnd <= minStart) maxEnd = minStart + 8 * 60;
+      return { minStart, maxEnd };
+    }
 
+    function buildTimeAxis(minStart, maxEnd, gridMin, totalPx) {
+      const axis = el("div", { class: "cal-timeline-axis" });
+      axis.style.height = `${totalPx}px`;
+      const step = gridMin >= 30 ? gridMin : 30;
+      for (let m = minStart; m < maxEnd; m += step) {
+        const tick = el("div", { class: "cal-timeline-tick", text: minutesToHhmm(m) });
+        tick.style.top = `${(m - minStart) * PX_PER_MIN}px`;
+        axis.appendChild(tick);
+      }
+      return axis;
+    }
+
+    function makeAppointmentBlockEl(laidOutItem, minStart, colorMap, showStaffName) {
+      const { appt: a, sMin, eMin, lane, laneCount } = laidOutItem;
+      const docIdx = colorMap.get(a.staff_id) ?? 0;
+      let statusCls = `cal-doc-${docIdx}`;
+      if (a.status === "arrived") statusCls = "cal-appt-arrived";
+      else if (a.status === "no_show" || a.status === "cancelled") statusCls = "cal-appt-muted";
+
+      const btn = el("button", {
+        type: "button",
+        class: `cal-appt-block cal-appt-abs ${statusCls}`,
+        onClick: () => openAppointmentDrawer(a),
+      }, [
+        el("div", { text: a.is_busy ? "Busy" : a.patient_name }),
+        el("div", {
+          class: "cal-appt-meta",
+          text: `${a.local_start_time}-${a.local_end_time} | ${showStaffName ? a.staff_name + " | " : ""}${a.status.replace("_", " ")}`,
+        }),
+        a.kind !== "assessment"
+          ? el("div", { class: "cal-appt-meta", text: a.kind.replace("_", " ") })
+          : null,
+      ]);
+      btn.style.top = `${(sMin - minStart) * PX_PER_MIN}px`;
+      btn.style.height = `${Math.max((eMin - sMin) * PX_PER_MIN - 2, 24)}px`;
+      btn.style.left = `calc(${(lane / laneCount) * 100}% + 2px)`;
+      btn.style.width = `calc(${100 / laneCount}% - 4px)`;
+      return btn;
+    }
+
+    function renderWeekGrid() {
+      clear(gridCard);
+      if (!scheduleData) return;
+      const weekData = scheduleData;
+      const colorMap = buildStaffColorMap(allDocs.length ? allDocs : weekData.staff);
+      gridCard.appendChild(renderCalendarLegend(allDocs.length ? allDocs : weekData.staff, colorMap));
+
+      const { minStart, maxEnd } = computeTimeBounds(
+        WEEKDAYS.map((wd) => weekData.centre_hours?.[wd]),
+        weekData.working_hours_blocks,
+        weekData.appointments
+      );
+      const totalPx = (maxEnd - minStart) * PX_PER_MIN;
       const gridMin = weekData.grid_minutes || 15;
       const holidayByDate = new Map((weekData.holidays || []).map((h) => [h.holiday_date, h]));
       const dayDates = Array.from({ length: 7 }, (_, i) => addDaysIso(weekData.week_start, i));
-
-      const thead = el("thead", {}, [
-        el("tr", {}, [
-          el("th", { class: "cal-time-col", text: "Time" }),
-          ...dayDates.map((d, idx) => {
-            const hol = holidayByDate.get(d);
-            const isToday = d === weekData.branch_today;
-            return el("th", {
-              class: `cal-day-header ${isToday ? "cal-today" : ""} ${hol ? "cal-holiday" : ""}`,
-            }, [
-              el("div", { text: `${DAY_LABELS[idx]} ${d.slice(5)}` }),
-              hol ? el("div", { class: "cal-appt-meta", text: `Holiday: ${hol.name}` }) : null,
-            ]);
-          }),
-        ]),
-      ]);
-
-      const tbody = el("tbody");
       const singleStaff = selectedStaffId !== null ? Number(selectedStaffId) : null;
 
-      for (let m = minStart; m < maxEnd; m += gridMin) {
-        const tLabel = minutesToHhmm(m);
-        const cells = dayDates.map((d, wd) => {
+      const wrap = el("div", { class: "cal-timeline-wrap" });
+      const head = el("div", { class: "cal-timeline-head" }, [
+        el("div", { class: "cal-timeline-hcell", text: "Time" }),
+        ...dayDates.map((d, idx) => {
           const hol = holidayByDate.get(d);
-          const leave =
-            singleStaff !== null
-              ? (weekData.leave_blocks || []).find(
-                  (lv) => lv.staff_id === singleStaff && lv.from_date <= d && lv.to_date >= d
-                )
-              : null;
+          const isToday = d === weekData.branch_today;
+          return el("div", {
+            class: `cal-timeline-hcell ${isToday ? "cal-today" : ""} ${hol ? "cal-holiday" : ""}`,
+          }, [
+            el("div", { text: `${DAY_LABELS[idx]} ${d.slice(5)}` }),
+            hol ? el("div", { class: "cal-appt-meta", text: `Holiday: ${hol.name}` }) : null,
+          ]);
+        }),
+      ]);
+      head.style.gridTemplateColumns = "64px repeat(7, minmax(110px, 1fr))";
 
-          const cfg = weekData.centre_hours?.[WEEKDAYS[wd]];
-          const centreOpen = cfg?.open ? hhmmToMinutes(cfg.open) : null;
-          const centreClose = cfg?.close ? hhmmToMinutes(cfg.close) : null;
-          const inCentre = centreOpen !== null && centreClose !== null && m >= centreOpen && m < centreClose;
+      const bodyRow = el("div", { class: "cal-timeline-body" }, [
+        buildTimeAxis(minStart, maxEnd, gridMin, totalPx),
+      ]);
+      bodyRow.style.gridTemplateColumns = "64px repeat(7, minmax(110px, 1fr))";
 
-          const staffWinBlocks = (weekData.working_hours_blocks || []).filter(
-            (wh) => wh.weekday === wd && (singleStaff === null || wh.staff_id === singleStaff)
-          );
-          const inStaffHours = staffWinBlocks.some(
-            (wh) => m >= hhmmToMinutes(wh.start_time) && m < hhmmToMinutes(wh.end_time)
-          );
-          const isWorking = inCentre && inStaffHours && !hol && !leave;
+      dayDates.forEach((d, wd) => {
+        const col = el("div", { class: "cal-timeline-col" });
+        col.style.height = `${totalPx}px`;
+        const hol = holidayByDate.get(d);
+        const leave =
+          singleStaff !== null
+            ? (weekData.leave_blocks || []).find(
+                (lv) => lv.staff_id === singleStaff && lv.from_date <= d && lv.to_date >= d
+              )
+            : null;
+        const cfg = weekData.centre_hours?.[WEEKDAYS[wd]];
+        const cOpen = cfg?.open ? hhmmToMinutes(cfg.open) : null;
+        const cClose = cfg?.close ? hhmmToMinutes(cfg.close) : null;
+        const staffWinBlocks = (weekData.working_hours_blocks || []).filter(
+          (wh) => wh.weekday === wd && (singleStaff === null || wh.staff_id === singleStaff)
+        );
+        const dayAppts = (weekData.appointments || []).filter((a) => a.local_date === d);
 
-          const apptsHere = (weekData.appointments || []).filter((a) => {
-            if (a.local_date !== d) return false;
-            const sMin = hhmmToMinutes(a.local_start_time);
-            return sMin >= m && sMin < m + gridMin;
-          });
-          const hasActiveSpanHere = (weekData.appointments || []).some((a) => {
-            if (a.local_date !== d || a.status === "cancelled" || a.status === "no_show") return false;
-            const sMin = hhmmToMinutes(a.local_start_time);
-            const eMin = hhmmToMinutes(a.local_end_time);
-            return sMin < m + gridMin && eMin > m;
-          });
-
-          const cellClasses = ["cal-cell"];
-          if (hol) cellClasses.push("cal-holiday");
-          else if (leave) cellClasses.push("cal-leave");
-          else if (!isWorking) cellClasses.push("cal-nonworking");
-
-          const children = [];
-          if (leave && m === minStart) {
-            children.push(el("div", { class: "cal-appt-meta", text: `On leave (${leave.leave_type_value})` }));
-          }
-          for (const a of apptsHere) {
-            let statusCls = "";
-            if (a.status === "arrived") statusCls = "cal-appt-arrived";
-            else if (a.status === "no_show" || a.status === "cancelled") statusCls = "cal-appt-muted";
-
-            const kindBadge =
-              a.kind !== "assessment"
-                ? el("div", { class: "cal-appt-meta", text: a.kind.replace("_", " ") })
-                : null;
-
-            children.push(
-              el("button", {
-                type: "button",
-                class: `cal-appt-block ${statusCls}`,
-                onClick: () => openAppointmentDrawer(a),
-              }, [
-                el("div", { text: a.is_busy ? "Busy" : a.patient_name }),
-                el("div", {
-                  class: "cal-appt-meta",
-                  text: `${a.local_start_time} ${singleStaff === null ? a.staff_name + " | " : ""}${a.status.replace("_", " ")}`,
-                }),
-                kindBadge,
-              ])
-            );
+        if (hol) {
+          col.classList.add("cal-holiday");
+          col.appendChild(el("div", { class: "cal-band-label", text: `Holiday: ${hol.name}` }));
+        } else if (leave) {
+          col.classList.add("cal-leave");
+          col.appendChild(el("div", { class: "cal-band-label", text: `On leave (${leave.leave_type_value})` }));
+        } else if (cOpen !== null && cClose !== null) {
+          for (const wh of staffWinBlocks) {
+            const ws = Math.max(hhmmToMinutes(wh.start_time), cOpen);
+            const we = Math.min(hhmmToMinutes(wh.end_time), cClose);
+            if (we > ws) {
+              const band = el("div", { class: "cal-band-working" });
+              band.style.top = `${(ws - minStart) * PX_PER_MIN}px`;
+              band.style.height = `${(we - ws) * PX_PER_MIN}px`;
+              col.appendChild(band);
+            }
+            if (wh.break_start && wh.break_end) {
+              const bs = Math.max(hhmmToMinutes(wh.break_start), cOpen);
+              const be = Math.min(hhmmToMinutes(wh.break_end), cClose);
+              if (be > bs) {
+                const brBand = el("div", {
+                  class: "cal-band-break cal-break",
+                  text: singleStaff === null ? `Break (${wh.break_start}-${wh.break_end})` : "Break",
+                });
+                brBand.style.top = `${(bs - minStart) * PX_PER_MIN}px`;
+                brBand.style.height = `${(be - bs) * PX_PER_MIN}px`;
+                col.appendChild(brBand);
+              }
+            }
           }
 
-          const canClickSlot =
-            canEdit &&
-            singleStaff !== null &&
-            isWorking &&
-            apptsHere.length === 0 &&
-            !hasActiveSpanHere &&
-            (d > weekData.branch_today || (d === weekData.branch_today && tLabel > weekData.branch_time));
-
-          if (canClickSlot) {
-            children.push(
-              el("button", {
+          if (canEdit && singleStaff !== null) {
+            for (let m = cOpen; m < cClose; m += gridMin) {
+              const tLabel = minutesToHhmm(m);
+              if (!(d > weekData.branch_today || (d === weekData.branch_today && tLabel > weekData.branch_time))) {
+                continue;
+              }
+              const insideShift = staffWinBlocks.some((wh) => {
+                const ws = Math.max(hhmmToMinutes(wh.start_time), cOpen);
+                const we = Math.min(hhmmToMinutes(wh.end_time), cClose);
+                const inBreak =
+                  wh.break_start &&
+                  wh.break_end &&
+                  m >= hhmmToMinutes(wh.break_start) &&
+                  m < hhmmToMinutes(wh.break_end);
+                return m >= ws && m + gridMin <= we && !inBreak;
+              });
+              if (!insideShift) continue;
+              const overlapsActive = dayAppts.some(
+                (a) =>
+                  a.status !== "cancelled" &&
+                  a.status !== "no_show" &&
+                  hhmmToMinutes(a.local_start_time) < m + gridMin &&
+                  hhmmToMinutes(a.local_end_time) > m
+              );
+              if (overlapsActive) continue;
+              const slotBtn = el("button", {
                 type: "button",
-                class: "cal-slot-btn",
+                class: "cal-slot-overlay",
                 text: "+",
                 "aria-label": `Book ${d} at ${tLabel}`,
                 onClick: () =>
@@ -665,28 +752,165 @@ export function renderCalendarScreen(container, ctx) {
                     staffId: singleStaff,
                     date: d,
                     startTime: tLabel,
-                    onBooked: loadWeekAndToday,
+                    onBooked: loadScheduleAndToday,
                   }),
-              })
-            );
+              });
+              slotBtn.style.top = `${(m - minStart) * PX_PER_MIN}px`;
+              slotBtn.style.height = `${Math.max(gridMin * PX_PER_MIN - 2, 18)}px`;
+              col.appendChild(slotBtn);
+            }
           }
+        }
 
-          return el("td", { class: cellClasses.join(" ") }, children);
-        });
+        for (const item of layoutOverlappingEvents(dayAppts)) {
+          col.appendChild(makeAppointmentBlockEl(item, minStart, colorMap, singleStaff === null));
+        }
+        bodyRow.appendChild(col);
+      });
 
-        tbody.appendChild(el("tr", {}, [el("td", { class: "cal-time-col", text: tLabel }), ...cells]));
+      wrap.append(head, bodyRow);
+      gridCard.appendChild(wrap);
+    }
+
+    function renderDayGrid() {
+      clear(gridCard);
+      if (!scheduleData) return;
+      const dData = scheduleData;
+      const docs = dData.staff || [];
+      if (docs.length === 0) {
+        renderEmpty(gridCard, "No doctors have shifts configured on this date.");
+        return;
       }
 
-      gridCard.appendChild(el("table", { class: "cal-week-table" }, [thead, tbody]));
+      const colorMap = buildStaffColorMap(allDocs.length ? allDocs : docs);
+      gridCard.appendChild(renderCalendarLegend(docs, colorMap));
+
+      const { minStart, maxEnd } = computeTimeBounds(
+        [dData.centre_hours],
+        dData.working_hours_blocks,
+        dData.appointments
+      );
+      const totalPx = (maxEnd - minStart) * PX_PER_MIN;
+      const gridMin = dData.grid_minutes || 15;
+      const cOpen = dData.centre_hours?.open ? hhmmToMinutes(dData.centre_hours.open) : null;
+      const cClose = dData.centre_hours?.close ? hhmmToMinutes(dData.centre_hours.close) : null;
+
+      const wrap = el("div", { class: "cal-timeline-wrap" });
+      const head = el("div", { class: "cal-timeline-head" }, [
+        el("div", { class: "cal-timeline-hcell", text: "Time" }),
+        ...docs.map((doc) =>
+          el("div", { class: `cal-timeline-hcell ${dData.is_holiday ? "cal-holiday" : ""}` }, [
+            el("div", { text: doc.full_name }),
+            dData.is_holiday ? el("div", { class: "cal-appt-meta", text: `Holiday: ${dData.holiday_name}` }) : null,
+          ])
+        ),
+      ]);
+      head.style.gridTemplateColumns = `64px repeat(${docs.length}, minmax(160px, 1fr))`;
+
+      const bodyRow = el("div", { class: "cal-timeline-body" }, [
+        buildTimeAxis(minStart, maxEnd, gridMin, totalPx),
+      ]);
+      bodyRow.style.gridTemplateColumns = `64px repeat(${docs.length}, minmax(160px, 1fr))`;
+
+      for (const doc of docs) {
+        const col = el("div", { class: "cal-timeline-col" });
+        col.style.height = `${totalPx}px`;
+        const leave = (dData.leave_blocks || []).find((lv) => lv.staff_id === doc.id);
+        const docShifts = (dData.working_hours_blocks || []).filter((wh) => wh.staff_id === doc.id);
+        const docAppts = (dData.appointments || []).filter((a) => a.staff_id === doc.id);
+
+        if (dData.is_holiday) {
+          col.classList.add("cal-holiday");
+          col.appendChild(el("div", { class: "cal-band-label", text: `Holiday: ${dData.holiday_name}` }));
+        } else if (leave) {
+          col.classList.add("cal-leave");
+          col.appendChild(el("div", { class: "cal-band-label", text: `On leave (${leave.leave_type_value})` }));
+        } else if (cOpen !== null && cClose !== null) {
+          for (const wh of docShifts) {
+            const ws = Math.max(hhmmToMinutes(wh.start_time), cOpen);
+            const we = Math.min(hhmmToMinutes(wh.end_time), cClose);
+            if (we > ws) {
+              const band = el("div", { class: "cal-band-working" });
+              band.style.top = `${(ws - minStart) * PX_PER_MIN}px`;
+              band.style.height = `${(we - ws) * PX_PER_MIN}px`;
+              col.appendChild(band);
+            }
+            if (wh.break_start && wh.break_end) {
+              const bs = Math.max(hhmmToMinutes(wh.break_start), cOpen);
+              const be = Math.min(hhmmToMinutes(wh.break_end), cClose);
+              if (be > bs) {
+                const brBand = el("div", { class: "cal-band-break cal-break", text: "Break" });
+                brBand.style.top = `${(bs - minStart) * PX_PER_MIN}px`;
+                brBand.style.height = `${(be - bs) * PX_PER_MIN}px`;
+                col.appendChild(brBand);
+              }
+            }
+          }
+
+          if (canEdit) {
+            for (let m = cOpen; m < cClose; m += gridMin) {
+              const tLabel = minutesToHhmm(m);
+              if (!(dData.date > dData.branch_today || (dData.date === dData.branch_today && tLabel > dData.branch_time))) {
+                continue;
+              }
+              const insideShift = docShifts.some((wh) => {
+                const ws = Math.max(hhmmToMinutes(wh.start_time), cOpen);
+                const we = Math.min(hhmmToMinutes(wh.end_time), cClose);
+                const inBreak =
+                  wh.break_start &&
+                  wh.break_end &&
+                  m >= hhmmToMinutes(wh.break_start) &&
+                  m < hhmmToMinutes(wh.break_end);
+                return m >= ws && m + gridMin <= we && !inBreak;
+              });
+              if (!insideShift) continue;
+              const overlapsActive = docAppts.some(
+                (a) =>
+                  a.status !== "cancelled" &&
+                  a.status !== "no_show" &&
+                  hhmmToMinutes(a.local_start_time) < m + gridMin &&
+                  hhmmToMinutes(a.local_end_time) > m
+              );
+              if (overlapsActive) continue;
+              const slotBtn = el("button", {
+                type: "button",
+                class: "cal-slot-overlay",
+                text: "+",
+                "aria-label": `Book ${doc.full_name} on ${dData.date} at ${tLabel}`,
+                onClick: () =>
+                  openBookingDrawer(ctx, {
+                    staffId: doc.id,
+                    date: dData.date,
+                    startTime: tLabel,
+                    onBooked: loadScheduleAndToday,
+                  }),
+              });
+              slotBtn.style.top = `${(m - minStart) * PX_PER_MIN}px`;
+              slotBtn.style.height = `${Math.max(gridMin * PX_PER_MIN - 2, 18)}px`;
+              col.appendChild(slotBtn);
+            }
+          }
+        }
+
+        for (const item of layoutOverlappingEvents(docAppts)) {
+          col.appendChild(makeAppointmentBlockEl(item, minStart, colorMap, false));
+        }
+        bodyRow.appendChild(col);
+      }
+
+      wrap.append(head, bodyRow);
+      gridCard.appendChild(wrap);
     }
 
     function renderTodayPanel() {
       clear(todayCard);
-      todayCard.appendChild(
+      const todayError = el("div", { class: "error-box hidden" });
+      todayCard.append(
         el("div", { class: "toolbar" }, [
           el("h2", { class: "section-heading", text: "Today" }),
           el("span", { class: "muted-text mono", text: todayData ? `${todayData.local_date} ${todayData.local_time}` : "" }),
-        ])
+        ]),
+        todayError
       );
       if (!todayData) return;
 
@@ -727,21 +951,13 @@ export function renderCalendarScreen(container, ctx) {
                             type: "button",
                             class: "btn btn-sm",
                             text: "Check in",
-                            onClick: () => runCheckIn(row),
+                            onClick: () => runCheckIn(row, todayError),
                           }),
                           el("button", {
                             type: "button",
                             class: "btn btn-sm",
                             text: "No-show",
-                            onClick: async () => {
-                              try {
-                                await apiRequest(`/api/appointments/${row.id}/no-show`, { method: "POST", body: {} });
-                                showToast(`${row.code} marked no-show.`);
-                                await loadWeekAndToday();
-                              } catch (err) {
-                                showToast(err.message || "Could not mark no-show.", "error");
-                              }
-                            },
+                            onClick: () => runMarkNoShow(row, todayError),
                           }),
                         ])
                       : null,
@@ -753,44 +969,51 @@ export function renderCalendarScreen(container, ctx) {
       }
     }
 
-    async function loadWeekAndToday() {
+    async function loadScheduleAndToday() {
       renderLoading(gridCard, "Loading schedule...");
       try {
+        if (allDocs.length === 0) {
+          allDocs = await apiRequest("/api/calendar/bookable-staff?kind=assessment");
+        }
         const params = new URLSearchParams();
-        if (weekStart) params.set("start", weekStart);
+        if (mode === "week" && weekStart) params.set("start", weekStart);
+        if (mode === "day" && dayDate) params.set("date", dayDate);
         if (selectedStaffId !== null) params.set("staff_id", String(selectedStaffId));
 
         const tParams = new URLSearchParams();
         if (selectedStaffId !== null) tParams.set("staff_id", String(selectedStaffId));
 
-        const [wRes, tRes] = await Promise.all([
-          apiRequest(`/api/calendar/week${params.toString() ? "?" + params.toString() : ""}`),
+        const endpoint = mode === "week" ? "/api/calendar/week" : "/api/calendar/day";
+        const [sRes, tRes] = await Promise.all([
+          apiRequest(`${endpoint}${params.toString() ? "?" + params.toString() : ""}`),
           apiRequest(`/api/calendar/today${tParams.toString() ? "?" + tParams.toString() : ""}`),
         ]);
-        weekData = wRes;
+        scheduleData = sRes;
         todayData = tRes;
-        weekStart = wRes.week_start;
+        if (mode === "week") weekStart = sRes.week_start;
+        else dayDate = sRes.date;
 
         if (!staffInitialized) {
           staffInitialized = true;
           const isSeeAll = ctx.me.roles?.some((r) => r.name === "Admin") || ctx.me.permissions?.["patients.see_all"] === "yes";
-          const ownEntry = (wRes.staff || []).find((s) => s.id === ctx.me.staff_id);
+          const ownEntry = allDocs.find((s) => s.id === ctx.me.staff_id);
           if (!isSeeAll && ownEntry) {
             selectedStaffId = ownEntry.id;
-            await loadWeekAndToday();
+            await loadScheduleAndToday();
             return;
           }
         }
 
         renderToolbar();
-        renderWeekGrid();
+        if (mode === "week") renderWeekGrid();
+        else renderDayGrid();
         renderTodayPanel();
       } catch (err) {
-        renderError(gridCard, err.message || "Failed to load calendar.", loadWeekAndToday);
+        renderError(gridCard, err.message || "Failed to load calendar.", loadScheduleAndToday);
       }
     }
 
-    loadWeekAndToday();
+    loadScheduleAndToday();
   }
 
   function renderFollowupsTab(host) {
@@ -800,6 +1023,7 @@ export function renderCalendarScreen(container, ctx) {
     let page = 1;
 
     clear(host);
+    const fuError = el("div", { class: "error-box hidden" });
     const searchInput = createInput({
       type: "search",
       fieldName: "q",
@@ -864,18 +1088,24 @@ export function renderCalendarScreen(container, ctx) {
       ]),
     ]);
     const listArea = el("div");
-    host.append(toolbar, listArea);
+    host.append(toolbar, fuError, listArea);
 
     function openReminderModal(row) {
       const errorBox = el("div", { class: "error-box hidden" });
-      const fNote = createFormField({
+      const fNote = el("div");
+      clear(fNote);
+      const remInput = createInput({
         id: "fu-rem-note",
         fieldName: "note",
-        label: "Call summary note (recorded manually, no message is sent)",
         type: "textarea",
         rule: "reason_500",
         required: true,
       });
+      fNote.className = "form-field";
+      fNote.append(
+        el("label", { htmlFor: "fu-rem-note", text: "Call summary note (recorded manually, no message is sent)" }),
+        remInput
+      );
       const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save reminder" });
       const form = el("form", {
         noValidate: true,
@@ -886,7 +1116,7 @@ export function renderCalendarScreen(container, ctx) {
           try {
             await apiRequest(`/api/followups/${row.id}/reminders`, {
               method: "POST",
-              body: { note: fNote.querySelector("#fu-rem-note").value.trim() },
+              body: { note: remInput.value.trim() },
             });
             modal.close();
             showToast("Reminder recorded.");
@@ -903,23 +1133,29 @@ export function renderCalendarScreen(container, ctx) {
 
     function openMoveDueDateModal(row) {
       const errorBox = el("div", { class: "error-box hidden" });
-      const fDate = createFormField({
+      const dateIn = createInput({
         id: "fu-move-date",
         fieldName: "due_on",
-        label: "New due date",
         type: "date",
         rule: "due_date",
         value: row.due_on,
         required: true,
       });
-      const fReason = createFormField({
+      const reasonIn = createInput({
         id: "fu-move-reason",
         fieldName: "reason",
-        label: "Reason",
         type: "textarea",
         rule: "reason_500",
         required: true,
       });
+      const fDate = el("div", { class: "form-field" }, [
+        el("label", { htmlFor: "fu-move-date", text: "New due date" }),
+        dateIn,
+      ]);
+      const fReason = el("div", { class: "form-field" }, [
+        el("label", { htmlFor: "fu-move-reason", text: "Reason" }),
+        reasonIn,
+      ]);
       const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save due date" });
       const form = el("form", {
         noValidate: true,
@@ -931,8 +1167,8 @@ export function renderCalendarScreen(container, ctx) {
             await apiRequest(`/api/followups/${row.id}/move-due-date`, {
               method: "POST",
               body: {
-                due_on: fDate.querySelector("#fu-move-date").value,
-                reason: fReason.querySelector("#fu-move-reason").value.trim(),
+                due_on: dateIn.value,
+                reason: reasonIn.value.trim(),
               },
             });
             modal.close();
@@ -949,6 +1185,7 @@ export function renderCalendarScreen(container, ctx) {
     }
 
     async function loadFollowups() {
+      fuError.classList.add("hidden");
       renderLoading(listArea, "Loading follow-ups due...");
       try {
         const params = new URLSearchParams({ page: String(page), page_size: "25" });
@@ -991,6 +1228,7 @@ export function renderCalendarScreen(container, ctx) {
                           reasonRule: "reason_500",
                         });
                         if (!res.confirmed) return;
+                        fuError.classList.add("hidden");
                         try {
                           await apiRequest(`/api/followups/${r.id}/unreachable`, {
                             method: "POST",
@@ -999,6 +1237,8 @@ export function renderCalendarScreen(container, ctx) {
                           showToast("Marked unreachable.");
                           await loadFollowups();
                         } catch (err) {
+                          fuError.textContent = err.message || "Update failed.";
+                          fuError.classList.remove("hidden");
                           showToast(err.message || "Update failed.", "error");
                         }
                       },

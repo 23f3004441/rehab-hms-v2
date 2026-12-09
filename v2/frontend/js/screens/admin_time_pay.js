@@ -29,6 +29,8 @@ function groupWorkingHoursForEditor(rows) {
     const key = [
       r.start_time || "",
       r.end_time || "",
+      r.break_start || "",
+      r.break_end || "",
       r.shift_label || "",
       r.valid_from || "",
       r.valid_to || "",
@@ -39,6 +41,8 @@ function groupWorkingHoursForEditor(rows) {
         weekdays: new Set(),
         start_time: r.start_time || "09:00",
         end_time: r.end_time || "17:00",
+        break_start: r.break_start || "",
+        break_end: r.break_end || "",
         shift_label: r.shift_label || "",
         valid_from: r.valid_from || "",
         valid_to: r.valid_to || "",
@@ -407,6 +411,26 @@ export function renderAdminTimePayTab(container, ctx) {
             grp.end_time = e.target.value;
           },
         });
+        const brStartIn = createInput({
+          fieldName: `rows.${idx}.break_start`,
+          rule: "time_hhmm",
+          value: grp.break_start || "",
+          disabled: !canEdit,
+          placeholder: "HH:MM",
+          onInput: (e) => {
+            grp.break_start = e.target.value;
+          },
+        });
+        const brEndIn = createInput({
+          fieldName: `rows.${idx}.break_end`,
+          rule: "time_hhmm",
+          value: grp.break_end || "",
+          disabled: !canEdit,
+          placeholder: "HH:MM",
+          onInput: (e) => {
+            grp.break_end = e.target.value;
+          },
+        });
         const labelIn = createInput({
           fieldName: `rows.${idx}.shift_label`,
           rule: "short_text",
@@ -439,6 +463,8 @@ export function renderAdminTimePayTab(container, ctx) {
           },
         });
         grp._endIn = endIn;
+        grp._brStartIn = brStartIn;
+        grp._brEndIn = brEndIn;
         grp._vtIn = vtIn;
 
         rowsHost.appendChild(
@@ -447,6 +473,8 @@ export function renderAdminTimePayTab(container, ctx) {
             el("div", { class: "wh-row-fields" }, [
               el("div", { class: "form-field" }, [el("label", { text: "Start" }), startIn]),
               el("div", { class: "form-field" }, [el("label", { text: "End" }), endIn]),
+              el("div", { class: "form-field" }, [el("label", { text: "Lunch break from" }), brStartIn]),
+              el("div", { class: "form-field" }, [el("label", { text: "Lunch break to" }), brEndIn]),
               el("div", { class: "form-field" }, [el("label", { text: "Label" }), labelIn]),
               el("div", { class: "form-field" }, [el("label", { text: "Valid from" }), vfIn]),
               el("div", { class: "form-field" }, [el("label", { text: "Valid to" }), vtIn]),
@@ -499,6 +527,35 @@ export function renderAdminTimePayTab(container, ctx) {
             continue;
           }
           clearFieldError(grp._endIn);
+          const brS = String(grp.break_start || "").trim();
+          const brE = String(grp.break_end || "").trim();
+          clearFieldError(grp._brStartIn);
+          clearFieldError(grp._brEndIn);
+          if ((brS && !brE) || (!brS && brE)) {
+            setFieldError(
+              brS ? grp._brEndIn : grp._brStartIn,
+              "Enter both lunch break start and end times, or leave both blank."
+            );
+            validGroups = false;
+            continue;
+          }
+          if (brS && brE) {
+            if (brS <= st) {
+              setFieldError(grp._brStartIn, "Lunch break must start after shift start.");
+              validGroups = false;
+              continue;
+            }
+            if (brE <= brS) {
+              setFieldError(grp._brEndIn, "Lunch break to must be after lunch break from.");
+              validGroups = false;
+              continue;
+            }
+            if (brE >= en) {
+              setFieldError(grp._brEndIn, "Lunch break must end before shift end.");
+              validGroups = false;
+              continue;
+            }
+          }
           if (grp.valid_to && grp.valid_to < grp.valid_from) {
             setFieldError(grp._vtIn, "Valid to must be on or after valid from.");
             validGroups = false;
@@ -510,6 +567,8 @@ export function renderAdminTimePayTab(container, ctx) {
               weekday: wd,
               start_time: st,
               end_time: en,
+              break_start: brS || null,
+              break_end: brE || null,
               shift_label: String(grp.shift_label || "").trim() || null,
               valid_from: grp.valid_from,
               valid_to: grp.valid_to || null,
@@ -550,13 +609,17 @@ export function renderAdminTimePayTab(container, ctx) {
                 try {
                   const t = await apiRequest("/api/calendar/today");
                   todayStr = t?.local_date || "";
-                } catch (_e) {
-                  todayStr = new Date().toISOString().slice(0, 10);
+                } catch (err) {
+                  errorBox.textContent = err.message || "Could not load today's branch date.";
+                  errorBox.classList.remove("hidden");
+                  return;
                 }
                 draftGroups.push({
                   weekdays: new Set([0, 1, 2, 3, 4]),
                   start_time: "09:00",
                   end_time: "17:00",
+                  break_start: "",
+                  break_end: "",
                   shift_label: "",
                   valid_from: todayStr,
                   valid_to: "",
@@ -727,6 +790,7 @@ export function renderAdminTimePayTab(container, ctx) {
       ]
     );
 
+    const leaveError = el("div", { class: "error-box hidden" });
     const clashBox =
       clashes.length > 0
         ? el("div", { class: "notice-box stack-gap" }, [
@@ -771,6 +835,7 @@ export function renderAdminTimePayTab(container, ctx) {
                       reasonRule: "reason_500",
                     });
                     if (!res.confirmed) return;
+                    leaveError.classList.add("hidden");
                     try {
                       await apiRequest(`/api/leave/${r.id}/cancel`, {
                         method: "POST",
@@ -779,7 +844,7 @@ export function renderAdminTimePayTab(container, ctx) {
                       showToast("Leave cancelled.");
                       await loadLeaves();
                     } catch (err) {
-                      showToast(err.message || "Could not cancel leave.", "error");
+                      applyFormApiErrors(leaveCard, err, leaveError);
                     }
                   },
                 })
@@ -828,6 +893,7 @@ export function renderAdminTimePayTab(container, ctx) {
         el("div", { class: "form-field" }, [filterToIn]),
         filterStatusSel,
       ]),
+      leaveError,
       clashBox,
       leaveTableSection,
     ].filter(Boolean);

@@ -246,13 +246,26 @@ export function createMoreMenu(actions) {
   const valid = actions.filter(Boolean);
   if (valid.length === 0) return null;
   const dropdown = el("div", { class: "menu-dropdown hidden", role: "menu" });
+  const wrap = el("div", { class: "menu-wrap" });
+  const onDocClick = (ev) => {
+    if (!wrap.contains(ev.target)) {
+      dropdown.classList.add("hidden");
+      document.removeEventListener("click", onDocClick);
+    }
+  };
   const btn = el("button", {
     type: "button",
     class: "btn btn-sm",
     text: "More",
     onClick: (ev) => {
       ev.stopPropagation();
+      const willOpen = dropdown.classList.contains("hidden");
       dropdown.classList.toggle("hidden");
+      if (willOpen) {
+        document.addEventListener("click", onDocClick);
+      } else {
+        document.removeEventListener("click", onDocClick);
+      }
     },
   });
   for (const act of valid) {
@@ -265,13 +278,15 @@ export function createMoreMenu(actions) {
         onClick: (ev) => {
           ev.stopPropagation();
           dropdown.classList.add("hidden");
+          document.removeEventListener("click", onDocClick);
           act.onClick();
         },
       })
     );
   }
-  document.addEventListener("click", () => dropdown.classList.add("hidden"), { once: true });
-  return el("div", { class: "menu-wrap" }, [btn, dropdown]);
+  wrap.appendChild(btn);
+  wrap.appendChild(dropdown);
+  return wrap;
 }
 
 export function openDrawer({ title, body, headerExtra = null, onClose = null }) {
@@ -326,6 +341,7 @@ export function confirmDialog({
   title,
   message,
   confirmLabel = "Confirm",
+  cancelLabel = "Cancel",
   danger = false,
   requireReason = false,
   reasonRule = "reason_short",
@@ -368,7 +384,7 @@ export function confirmDialog({
         el("button", {
           type: "button",
           class: "btn",
-          text: "Cancel",
+          text: cancelLabel,
           onClick: () => {
             close();
             resolve({ confirmed: false, reason: null });
@@ -381,5 +397,8 @@ export function confirmDialog({
       body,
       onClose: () => resolve({ confirmed: false, reason: null }),
     });
+    if (reasonInput) {
+      reasonInput.focus();
+    }
   });
 }

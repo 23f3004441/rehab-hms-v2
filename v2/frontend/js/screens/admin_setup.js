@@ -350,9 +350,13 @@ export function renderAdminSetupTab(container, ctx) {
                         danger: true,
                       });
                       if (!res.confirmed) return;
-                      await apiRequest(`/api/holidays/${r.id}`, { method: "DELETE" });
-                      showToast("Holiday removed.");
-                      await loadAll();
+                      try {
+                        await apiRequest(`/api/holidays/${r.id}`, { method: "DELETE" });
+                        showToast("Holiday removed.");
+                        await loadAll();
+                      } catch (err) {
+                        applyFormApiErrors(holSection, err, holError);
+                      }
                     },
                   })
                 : "-",
@@ -425,9 +429,13 @@ export function renderAdminSetupTab(container, ctx) {
                     class: "btn btn-sm btn-danger",
                     text: "Remove",
                     onClick: async () => {
-                      await apiRequest(`/api/autocorrect/${r.id}`, { method: "DELETE" });
-                      showToast("Autocorrect entry removed.");
-                      await loadAll();
+                      try {
+                        await apiRequest(`/api/autocorrect/${r.id}`, { method: "DELETE" });
+                        showToast("Autocorrect entry removed.");
+                        await loadAll();
+                      } catch (err) {
+                        applyFormApiErrors(acSection, err, acError);
+                      }
                     },
                   })
                 : "-",
