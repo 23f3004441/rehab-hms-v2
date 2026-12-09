@@ -45,7 +45,7 @@ def test_alembic_upgrade_downgrade_upgrade_cycle(tmp_path: Path) -> None:
     try:
         cfg = make_alembic_config(url)
         command.upgrade(cfg, "head")
-        command.downgrade(cfg, "0010_views_and_triggers")
+        command.downgrade(cfg, "0011_patient_dob_approx_guardian_active")
         command.upgrade(cfg, "head")
         command.downgrade(cfg, "base")
         command.upgrade(cfg, "head")
@@ -60,8 +60,10 @@ def test_alembic_upgrade_downgrade_upgrade_cycle(tmp_path: Path) -> None:
             assert len(views) == 7
             patient_cols = {c["name"] for c in insp.get_columns("patient")}
             guardian_cols = {c["name"] for c in insp.get_columns("patient_guardian")}
+            wh_cols = {c["name"] for c in insp.get_columns("working_hours")}
             assert "dob_is_approximate" in patient_cols
             assert {"is_active", "deactivated_at", "deactivated_by_staff_id"}.issubset(guardian_cols)
+            assert {"break_start", "break_end"}.issubset(wh_cols)
         finally:
             engine.dispose()
     finally:

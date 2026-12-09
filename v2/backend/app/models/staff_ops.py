@@ -39,6 +39,8 @@ class WorkingHours(FullAuditMixin, Base):
     weekday: Mapped[int] = mapped_column(Integer, nullable=False)
     start_time: Mapped[time] = mapped_column(Time, nullable=False)
     end_time: Mapped[time] = mapped_column(Time, nullable=False)
+    break_start: Mapped[time | None] = mapped_column(Time, nullable=True)
+    break_end: Mapped[time | None] = mapped_column(Time, nullable=True)
     shift_label: Mapped[str | None] = mapped_column(Text, nullable=True)
     valid_from: Mapped[date] = mapped_column(Date, nullable=False)
     valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -47,6 +49,14 @@ class WorkingHours(FullAuditMixin, Base):
         CheckConstraint("weekday BETWEEN 0 AND 6", name="weekday_range"),
         CheckConstraint("end_time > start_time", name="end_after_start"),
         CheckConstraint("valid_to IS NULL OR valid_to >= valid_from", name="valid_to_after_from"),
+        CheckConstraint(
+            "(break_start IS NULL AND break_end IS NULL) OR (break_start IS NOT NULL AND break_end IS NOT NULL)",
+            name="break_both_or_neither",
+        ),
+        CheckConstraint(
+            "break_start IS NULL OR (break_start > start_time AND break_end > break_start AND break_end < end_time)",
+            name="break_inside_shift",
+        ),
     )
 
 

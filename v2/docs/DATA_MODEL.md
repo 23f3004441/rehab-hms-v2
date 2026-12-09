@@ -3722,6 +3722,8 @@ erDiagram
         INTEGER weekday
         TIME start_time
         TIME end_time
+        TIME break_start
+        TIME break_end
         TEXT shift_label
         DATE valid_from
         DATE valid_to
@@ -3931,6 +3933,8 @@ erDiagram
 | `weekday` | `INTEGER` | NO | - | - |
 | `start_time` | `TIME` | NO | - | - |
 | `end_time` | `TIME` | NO | - | - |
+| `break_start` | `TIME` | YES | - | - |
+| `break_end` | `TIME` | YES | - | - |
 | `shift_label` | `TEXT` | YES | - | - |
 | `valid_from` | `DATE` | NO | - | - |
 | `valid_to` | `DATE` | YES | - | - |
@@ -3942,6 +3946,8 @@ erDiagram
 - **CHECK** `ck_working_hours_valid_to_after_from`: `valid_to IS NULL OR valid_to >= valid_from`
 - **CHECK** `ck_working_hours_weekday_range`: `weekday BETWEEN 0 AND 6`
 - **CHECK** `ck_working_hours_end_after_start`: `end_time > start_time`
+- **CHECK** `ck_working_hours_break_both_or_neither`: `(break_start IS NULL AND break_end IS NULL) OR (break_start IS NOT NULL AND break_end IS NOT NULL)`
+- **CHECK** `ck_working_hours_break_inside_shift`: `break_start IS NULL OR (break_start > start_time AND break_end > break_start AND break_end < end_time)`
 - **INDEX** `ix_working_hours_updated_by_staff_id`: `(working_hours.updated_by_staff_id)`
 - **INDEX** `ix_working_hours_staff_id`: `(working_hours.staff_id)`
 - **INDEX** `ix_working_hours_created_by_staff_id`: `(working_hours.created_by_staff_id)`
