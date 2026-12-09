@@ -363,6 +363,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
       type: "checkbox",
       value: existing ? existing.is_primary : false,
     });
+    let modal = null;
     const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save guardian" });
     const form = el("form", {
       noValidate: true,
@@ -392,7 +393,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
         }
       },
     }, [errorBox, fName, fPhone, fRel, fPrimary, submitBtn]);
-    const modal = openModal({ title: existing ? "Edit guardian" : "Add guardian", body: form });
+    modal = openModal({ title: existing ? "Edit guardian" : "Add guardian", body: form });
   }
 
   function openReassignModal() {
@@ -400,28 +401,77 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
       showToast("No episodes recorded yet to reassign.", "error");
       return;
     }
-    const errorBox = el("div", { class: "error-box hidden" });
-    const fEp = createFormField({
-      id: "ra-ep",
-      fieldName: "episode_id",
-      label: "Episode",
-      type: "select",
-      required: true,
-      options: episodes.map((e) => ({ value: String(e.id), label: `${e.code} (${e.status})` })),
-    });
-    const fRole = createFormField({
-      id: "ra-role",
-      fieldName: "role",
-      label: "Role to reassign",
-      type: "select",
-      required: true,
-      value: "assessing_doctor",
-      options: [
-        { value: "assessing_doctor", label: "Assessing doctor" },
-        { value: "owner_doctor", label: "Owner doctor" },
-        { value: "treating_therapist", label: "Treating therapist" },
-      ],
-    });
+    const ROLE_OPTIONS = [
+      { value: "assessing_doctor", label: "Assessing doctor" },
+      { value: "owner_doctor", label: "Owner doctor" },
+      { value: "treating_therapist", label: "Treating therapist" },
+    ];
+    const ROLE_HELP_TEXT =
+      "Assessing doctor: who examined the patient first. Owner doctor: who is responsible for the care now. Therapist roles: who delivers the sessions.";
+
+    const roleBaseLabel = (roleKey) =>
+      ROLE_OPTIONS.find((r) => r.value === roleKey)?.label || roleKey.replace(/_/g, " ");
+
+    const roleOptionLabel = (ep, roleKey) => {
+      const base = roleBaseLabel(roleKey);
+      const holder = (ep?.clinicians || []).find((c) => c.role === roleKey);
+      return holder ? `${base} (currently ${holder.staff_name})` : `${base} (currently unassigned)`;
+    };
+
+    const errorBox = el("div", { class: "error-box hidden", role: "alert" });
+
+    let selectedEpisodeId = episodes[0].id;
+    let epSel = null;
+    let fEp = null;
+    if (episodes.length === 1) {
+      fEp = el("div", { class: "form-field" }, [
+        el("label", { text: "Episode" }),
+        el("div", { id: "ra-ep-text", text: `${episodes[0].code} (${episodes[0].status})` }),
+      ]);
+    } else {
+      fEp = createFormField({
+        id: "ra-ep",
+        fieldName: "episode_id",
+        label: "Episode",
+        type: "select",
+        required: true,
+        value: String(selectedEpisodeId),
+        options: episodes.map((e) => ({ value: String(e.id), label: `${e.code} (${e.status})` })),
+      });
+      epSel = fEp.querySelector("#ra-ep");
+    }
+
+    function currentEpisode() {
+      const epId = epSel ? Number(epSel.value) : selectedEpisodeId;
+      return episodes.find((e) => e.id === epId) || episodes[0];
+    }
+
+    let selectedRole = ROLE_OPTIONS[0].value;
+    let roleSel = null;
+    let fRole = null;
+    if (ROLE_OPTIONS.length === 1) {
+      fRole = el("div", { class: "form-field" }, [
+        el("label", { text: "Role to reassign" }),
+        el("div", { id: "ra-role-text", text: roleOptionLabel(currentEpisode(), selectedRole) }),
+        el("span", { class: "form-help", text: ROLE_HELP_TEXT }),
+      ]);
+    } else {
+      fRole = createFormField({
+        id: "ra-role",
+        fieldName: "role",
+        label: "Role to reassign",
+        type: "select",
+        required: true,
+        value: selectedRole,
+        help: ROLE_HELP_TEXT,
+        options: ROLE_OPTIONS.map((r) => ({
+          value: r.value,
+          label: roleOptionLabel(currentEpisode(), r.value),
+        })),
+      });
+      roleSel = fRole.querySelector("#ra-role");
+    }
+
     const fStaff = createFormField({
       id: "ra-staff",
       fieldName: "new_staff_id",
@@ -430,10 +480,11 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
       required: true,
       options: [{ value: "", label: "Loading..." }],
     });
-    const epSel = fEp.querySelector("#ra-ep");
-    const roleSel = fRole.querySelector("#ra-role");
     const staffSel = fStaff.querySelector("#ra-staff");
-    const apptsHost = el("div", { class: "stack-gap" });
+    const noEligibleNotice = el("div", { class: "form-help hidden", id: "ra-staff-empty" });
+    fStaff.appendChild(noEligibleNotice);
+
+    const apptsHost = el("div", { class: "stack-gap", id: "ra-appts-host" });
     const fReason = createFormField({
       id: "ra-reason",
       fieldName: "reason",
@@ -442,55 +493,88 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
       rule: "reason_500",
       required: true,
     });
+    let modal = null;
     const submitBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Confirm reassignment" });
 
     let staffList = [];
-    const decisions = new Map();
+    let previewData = null;
+    let previewError = "";
+    let bulkChoice = null;
+    let hasEligibleClinicians = false;
+    let loadSeq = 0;
 
-    function currentEpisode() {
-      const epId = Number(epSel.value);
-      return episodes.find((e) => e.id === epId) || episodes[0];
+    function activeRoleValue() {
+      return roleSel ? roleSel.value : selectedRole;
     }
 
     function currentRoleClinician(ep) {
-      return (ep?.clinicians || []).find((c) => c.role === roleSel.value) || null;
+      const r = activeRoleValue();
+      return (ep?.clinicians || []).find((c) => c.role === r) || null;
     }
 
-    function upcomingApptsForRole(ep) {
-      const oldClin = currentRoleClinician(ep);
-      if (!oldClin) return [];
-      return (ep.upcoming_booked_appointments || []).filter((a) => a.staff_id === oldClin.staff_id);
+    function syncRoleOptions() {
+      const ep = currentEpisode();
+      if (roleSel) {
+        for (const opt of roleSel.querySelectorAll("option")) {
+          opt.textContent = roleOptionLabel(ep, opt.value);
+        }
+      } else {
+        const txt = fRole.querySelector("#ra-role-text");
+        if (txt) txt.textContent = roleOptionLabel(ep, selectedRole);
+      }
+    }
+
+    function syncSubmitButton() {
+      submitBtn.disabled = !hasEligibleClinicians;
     }
 
     function renderUpcomingAppts(conflictsById = new Map()) {
       clear(apptsHost);
       const ep = currentEpisode();
+      const roleKey = activeRoleValue();
       const oldClin = currentRoleClinician(ep);
-      const upcoming = upcomingApptsForRole(ep);
+      const oldLabel = previewData?.current_staff_name || (oldClin ? oldClin.staff_name : "");
       const newStaffObj = staffList.find((s) => s.id === Number(staffSel.value));
-      const oldLabel = oldClin ? oldClin.staff_name : "previous clinician";
       const newLabel = newStaffObj ? newStaffObj.full_name : "new clinician";
 
       apptsHost.appendChild(el("strong", { text: "Upcoming booked appointments" }));
-      if (upcoming.length === 0) {
-        apptsHost.appendChild(
-          el("div", {
-            class: "form-help",
-            text: "No upcoming booked appointments with this clinician. Checked-in appointments are never changed.",
-          })
-        );
+
+      if (previewError) {
+        apptsHost.appendChild(el("div", { class: "error-box", role: "alert", text: previewError }));
         return;
       }
 
+      if (!previewData) {
+        apptsHost.appendChild(el("div", { class: "form-help", text: "Loading upcoming booked appointments..." }));
+        return;
+      }
+
+      if (previewData.arrived_today_count > 0) {
+        apptsHost.appendChild(
+          el("div", {
+            class: "form-help",
+            text: "Arrived appointments today are never touched by reassignment.",
+          })
+        );
+      }
+
+      const upcoming = previewData.upcoming_booked_appointments || [];
+      if (upcoming.length === 0) {
+        const emptyLine = oldLabel
+          ? `No upcoming booked appointments with ${oldLabel}. Nothing to move.`
+          : `No clinician currently holds ${roleBaseLabel(roleKey)}. Nothing to move.`;
+        apptsHost.appendChild(el("div", { class: "form-help", text: emptyLine }));
+        return;
+      }
+
+      const listPanel = el("div", { class: "soft-panel stack-gap" });
       for (const appt of upcoming) {
-        if (!decisions.has(appt.id)) decisions.set(appt.id, "keep");
-        const curChoice = decisions.get(appt.id);
         const conflictReason = conflictsById.get(appt.id) || "";
         const conflictArea = el("div", {
           class: conflictReason ? "error-box stack-gap" : "error-box stack-gap hidden",
         });
         if (conflictReason) {
-          conflictArea.appendChild(el("div", { text: conflictReason }));
+          conflictArea.appendChild(el("div", { text: `${appt.code} (${appt.local_date} ${appt.local_start_time}): ${conflictReason}` }));
           conflictArea.appendChild(
             el("button", {
               type: "button",
@@ -507,77 +591,176 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
             })
           );
         }
-
-        apptsHost.appendChild(
-          el("div", { class: "soft-panel stack-gap" }, [
+        listPanel.appendChild(
+          el("div", { class: "stack-gap" }, [
             el("div", {
-              text: `${appt.code} | ${appt.local_date} ${appt.local_start_time} - ${appt.local_end_time} (${appt.kind.replace("_", " ")})`,
+              text: `${appt.local_date} ${appt.local_start_time} - ${appt.local_end_time} | ${appt.kind.replace(/_/g, " ")} (${appt.code})`,
             }),
-            el("div", { class: "inline-gap" }, [
-              el("label", { class: "checkbox-row" }, [
-                el("input", {
-                  type: "radio",
-                  name: `ra-appt-${appt.id}`,
-                  value: "keep",
-                  checked: curChoice === "keep",
-                  onChange: () => decisions.set(appt.id, "keep"),
-                }),
-                el("span", { text: `Keep with ${oldLabel}` }),
-              ]),
-              el("label", { class: "checkbox-row" }, [
-                el("input", {
-                  type: "radio",
-                  name: `ra-appt-${appt.id}`,
-                  value: "move",
-                  checked: curChoice === "move",
-                  onChange: () => decisions.set(appt.id, "move"),
-                }),
-                el("span", { text: `Move to ${newLabel}` }),
-              ]),
-            ]),
             conflictArea,
           ])
         );
       }
+      apptsHost.appendChild(listPanel);
+
+      const apptsError = el("div", { class: "field-error hidden", id: "ra-appts-error", role: "alert" });
+      const oldChoiceLabel = oldLabel ? `Keep them with ${oldLabel}` : "Keep them with current clinician";
+      const choiceRow = el("div", { class: "inline-gap" }, [
+        el("label", { class: "checkbox-row" }, [
+          el("input", {
+            type: "radio",
+            id: "ra-appt-keep",
+            name: "ra-appt-choice",
+            value: "keep",
+            checked: bulkChoice === "keep",
+            onChange: () => {
+              bulkChoice = "keep";
+              apptsError.textContent = "";
+              apptsError.classList.add("hidden");
+            },
+          }),
+          el("span", { text: oldChoiceLabel }),
+        ]),
+        el("label", { class: "checkbox-row" }, [
+          el("input", {
+            type: "radio",
+            id: "ra-appt-move",
+            name: "ra-appt-choice",
+            value: "move",
+            checked: bulkChoice === "move",
+            onChange: () => {
+              bulkChoice = "move";
+              apptsError.textContent = "";
+              apptsError.classList.add("hidden");
+            },
+          }),
+          el("span", { text: `Move them to ${newLabel}` }),
+        ]),
+      ]);
+      apptsHost.appendChild(choiceRow);
+      apptsHost.appendChild(apptsError);
     }
 
-    async function loadRoleStaff() {
-      const kind = roleSel.value === "treating_therapist" ? "session" : "assessment";
+    function rebuildStaffSelect() {
+      const ep = currentEpisode();
+      const oldClin = currentRoleClinician(ep);
+      const excludeId = oldClin ? oldClin.staff_id : null;
+      const eligible = staffList.filter((st) => excludeId === null || st.id !== excludeId);
+
       clear(staffSel);
-      staffSel.appendChild(el("option", { value: "", text: "Select clinician" }));
-      try {
-        staffList = await apiRequest(`/api/calendar/bookable-staff?kind=${kind}`);
-        for (const st of staffList) {
+      staffSel.value = "";
+      clearFieldError(staffSel);
+
+      if (eligible.length === 0) {
+        staffSel.appendChild(el("option", { value: "", text: "No other eligible clinician available" }));
+        staffSel.disabled = true;
+        noEligibleNotice.textContent = "No other eligible clinician available";
+        noEligibleNotice.classList.remove("hidden");
+        hasEligibleClinicians = false;
+      } else {
+        staffSel.disabled = false;
+        noEligibleNotice.textContent = "";
+        noEligibleNotice.classList.add("hidden");
+        hasEligibleClinicians = true;
+        staffSel.appendChild(el("option", { value: "", text: "Select clinician" }));
+        for (const st of eligible) {
           staffSel.appendChild(el("option", { value: String(st.id), text: `${st.full_name} (${st.code})` }));
         }
+      }
+      syncSubmitButton();
+    }
+
+    async function loadRoleData() {
+      const seq = ++loadSeq;
+      const ep = currentEpisode();
+      const roleKey = activeRoleValue();
+      const kind = roleKey === "treating_therapist" ? "session" : "assessment";
+
+      syncRoleOptions();
+      bulkChoice = null;
+      previewData = null;
+      previewError = "";
+      clear(staffSel);
+      staffSel.value = "";
+      staffSel.appendChild(el("option", { value: "", text: "Loading..." }));
+      staffSel.disabled = true;
+      noEligibleNotice.textContent = "";
+      noEligibleNotice.classList.add("hidden");
+      hasEligibleClinicians = false;
+      syncSubmitButton();
+      renderUpcomingAppts();
+
+      try {
+        const [loadedStaff, loadedPreview] = await Promise.all([
+          apiRequest(`/api/calendar/bookable-staff?kind=${kind}`),
+          apiRequest(`/api/episodes/${ep.id}/reassign-preview?role=${encodeURIComponent(roleKey)}`),
+        ]);
+        if (seq !== loadSeq) return;
+        staffList = Array.isArray(loadedStaff) ? loadedStaff : [];
+        previewData = loadedPreview;
+        rebuildStaffSelect();
         renderUpcomingAppts();
       } catch (err) {
+        if (seq !== loadSeq) return;
+        previewError = err?.message || "Could not load reassignment preview.";
         applyFormApiErrors(form, err, errorBox);
+        renderUpcomingAppts();
       }
     }
 
-    epSel.addEventListener("change", () => renderUpcomingAppts());
-    roleSel.addEventListener("change", loadRoleStaff);
-    staffSel.addEventListener("change", () => renderUpcomingAppts());
+    if (epSel) {
+      epSel.addEventListener("change", () => {
+        selectedEpisodeId = Number(epSel.value);
+        loadRoleData();
+      });
+    }
+    if (roleSel) {
+      roleSel.addEventListener("change", () => {
+        selectedRole = roleSel.value;
+        loadRoleData();
+      });
+    }
+    staffSel.addEventListener("change", () => {
+      clearFieldError(staffSel);
+      renderUpcomingAppts();
+    });
 
     const form = el("form", {
       noValidate: true,
       onSubmit: async (ev) => {
         ev.preventDefault();
         errorBox.classList.add("hidden");
-        if (!validateForm(form, errorBox)) return;
+        const validFields = validateForm(form, errorBox);
+        const upcoming = previewData?.upcoming_booked_appointments || [];
+        if (upcoming.length > 0 && !bulkChoice) {
+          const apptsError = apptsHost.querySelector("#ra-appts-error");
+          if (apptsError) {
+            apptsError.textContent = "Choose whether to keep or move the upcoming booked appointments.";
+            apptsError.classList.remove("hidden");
+          }
+          if (validFields) {
+            const firstRadio = apptsHost.querySelector("#ra-appt-keep");
+            if (firstRadio) firstRadio.focus();
+          }
+          return;
+        }
+        if (!validFields) return;
+        if (!hasEligibleClinicians) return;
+
         submitBtn.disabled = true;
         try {
           const ep = currentEpisode();
-          const upcoming = upcomingApptsForRole(ep);
+          const roleKey = activeRoleValue();
+          const oldClin = currentRoleClinician(ep);
+          const newStaffObj = staffList.find((s) => s.id === Number(staffSel.value));
+          const newLabel = newStaffObj ? newStaffObj.full_name : "new clinician";
           const apptsPayload = upcoming.map((a) => ({
             appointment_id: a.id,
-            action: decisions.get(a.id) || "keep",
+            action: bulkChoice || "keep",
           }));
           const res = await apiRequest(`/api/episodes/${ep.id}/reassign`, {
             method: "POST",
             body: {
-              role: roleSel.value,
+              role: roleKey,
               new_staff_id: Number(staffSel.value),
               reason: fReason.querySelector("#ra-reason").value.trim(),
               move_future_appointments: false,
@@ -586,22 +769,38 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
           });
           modal.close();
           const movedCount = (res.moved_appointment_ids || []).length;
-          showToast(`Clinician reassigned (${movedCount} future appointment(s) moved).`);
+          const keptCount = Array.isArray(res.kept_appointment_ids)
+            ? res.kept_appointment_ids.length
+            : Math.max(0, upcoming.length - movedCount);
+          const roleTitle = roleBaseLabel(roleKey);
+          const movedWord = movedCount === 1 ? "appointment" : "appointments";
+          const oldName = previewData?.current_staff_name || (oldClin ? oldClin.staff_name : "");
+          const transition = oldName
+            ? `${roleTitle} changed from ${oldName} to ${newLabel}.`
+            : `${roleTitle} assigned to ${newLabel}.`;
+          showToast(`${transition} ${movedCount} ${movedWord} moved, ${keptCount} kept.`);
           await loadPatient();
         } catch (err) {
+          applyFormApiErrors(form, err, errorBox);
           if (err.code === "REASSIGN_APPOINTMENT_CONFLICT" && Array.isArray(err.details?.conflicts)) {
             const byId = new Map(err.details.conflicts.map((c) => [c.appointment_id, c.reason]));
             renderUpcomingAppts(byId);
+            const summary = err.details.conflicts
+              .map((c) => `${c.code || "#" + c.appointment_id}: ${c.reason}`)
+              .join(" | ");
+            if (summary) {
+              errorBox.textContent = `${err.message} (${summary})`;
+              errorBox.classList.remove("hidden");
+            }
           }
-          applyFormApiErrors(form, err, errorBox);
         } finally {
-          submitBtn.disabled = false;
+          syncSubmitButton();
         }
       },
     }, [errorBox, fEp, fRole, fStaff, apptsHost, fReason, submitBtn]);
 
-    const modal = openModal({ title: "Reassign doctor or therapist", body: form });
-    loadRoleStaff();
+    modal = openModal({ title: "Reassign doctor or therapist", body: form });
+    loadRoleData();
   }
 
   function renderRecord() {

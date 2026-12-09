@@ -614,5 +614,5 @@ def test_c1_fix2_frontend_screens_hygiene_and_markers() -> None:
     assert "exclude_appointment_id" in bk_js
     assert "No free slot for " in bk_js
     assert "Lunch break from" in tp_js
-    assert "Keep with " in pr_js and "Move to " in pr_js and "Pick a new time" in pr_js
+    assert "Keep them with " in pr_js and "Move them to " in pr_js and "Pick a new time" in pr_js
     assert "\u2014" not in cal_js + bk_js + tp_js + pr_js

@@ -1,10 +1,11 @@
 """Check-in episode lifecycle, episode clinician reassign, and patient episodes services."""
 from __future__ import annotations
 
+from datetime import time, timedelta
 from typing import Any
 
 from fastapi import status
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.audit import write_audit
@@ -35,9 +36,16 @@ from app.schemas.calendar import (
     EpisodeOut,
     ReassignClinicianRequest,
     ReassignClinicianResponseOut,
+    ReassignPreviewOut,
     UnmovedAppointmentOut,
 )
-from app.services.availability import branch_today_local, is_staff_bookable, is_staff_permitted_for_role, utc_to_local
+from app.services.availability import (
+    branch_today_local,
+    is_staff_bookable,
+    is_staff_permitted_for_role,
+    local_to_utc,
+    utc_to_local,
+)
 from app.services.calendar_service import (
     acquire_staff_lock,
     appointment_snapshot,
@@ -390,15 +398,99 @@ def list_patient_episodes(db: Session, ctx: CurrentUser, patient_id: int) -> lis
     return [episode_to_out(db, ep, ctx=ctx) for ep in episodes]
 
 
+def _ensure_episode_in_scope(db: Session, ctx: CurrentUser, episode_id: int) -> Episode:
+    ep = db.get(Episode, episode_id)
+    if ep is None or ep.branch_id != ctx.branch_id:
+        raise AppError(status.HTTP_404_NOT_FOUND, "EPISODE_NOT_FOUND", "Episode not found.")
+    pt_in_scope = db.scalar(
+        select(Patient.id).where(
+            Patient.id == ep.patient_id,
+            Patient.home_branch_id == ctx.branch_id,
+            visible_patient_filter(ctx),
+        )
+    )
+    if pt_in_scope is None:
+        raise AppError(status.HTTP_403_FORBIDDEN, "OUT_OF_SCOPE", "Patient is outside your scope.")
+    return ep
+
+
+def get_reassign_preview(
+    db: Session,
+    ctx: CurrentUser,
+    episode_id: int,
+    role: EpisodeClinicianRole,
+) -> ReassignPreviewOut:
+    ep = _ensure_episode_in_scope(db, ctx, episode_id)
+    active_rows = db.execute(
+        select(EpisodeClinician, Staff)
+        .join(Staff, Staff.id == EpisodeClinician.staff_id)
+        .where(
+            EpisodeClinician.episode_id == ep.id,
+            EpisodeClinician.role == role.value,
+            EpisodeClinician.to_at.is_(None),
+        )
+        .order_by(EpisodeClinician.id.asc())
+    ).all()
+
+    active_staff_ids = {ec.staff_id for ec, _ in active_rows}
+    current_staff = active_rows[0][1] if active_rows else None
+
+    now_dt = utc_now()
+    upcoming_booked: list[AppointmentOut] = []
+    if active_staff_ids:
+        appts = db.scalars(
+            select(Appointment)
+            .where(
+                Appointment.patient_id == ep.patient_id,
+                Appointment.branch_id == ctx.branch_id,
+                Appointment.staff_id.in_(active_staff_ids),
+                Appointment.status == AppointmentStatus.BOOKED.value,
+                Appointment.starts_at > now_dt,
+            )
+            .order_by(Appointment.starts_at.asc(), Appointment.id.asc())
+        ).all()
+        upcoming_booked = [appointment_to_out(db, ctx, a, force_visible=True) for a in appts]
+
+    local_today = branch_today_local(ctx.branch_timezone)
+    day_start_utc = local_to_utc(local_today, time.min, ctx.branch_timezone)
+    day_end_utc = local_to_utc(local_today + timedelta(days=1), time.min, ctx.branch_timezone)
+    arrived_filter = (
+        or_(Appointment.staff_id.in_(active_staff_ids), Appointment.episode_id == ep.id)
+        if active_staff_ids
+        else (Appointment.episode_id == ep.id)
+    )
+    arrived_today_count = int(
+        db.scalar(
+            select(func.count(Appointment.id)).where(
+                Appointment.patient_id == ep.patient_id,
+                Appointment.branch_id == ctx.branch_id,
+                Appointment.status == AppointmentStatus.ARRIVED.value,
+                Appointment.starts_at >= day_start_utc,
+                Appointment.starts_at < day_end_utc,
+                arrived_filter,
+            )
+        )
+        or 0
+    )
+
+    return ReassignPreviewOut(
+        episode_id=ep.id,
+        episode_code=ep.code,
+        role=role,
+        current_staff_id=current_staff.id if current_staff else None,
+        current_staff_name=current_staff.full_name if current_staff else None,
+        upcoming_booked_appointments=upcoming_booked,
+        arrived_today_count=arrived_today_count,
+    )
+
+
 def reassign_episode_clinician(
     db: Session,
     ctx: CurrentUser,
     episode_id: int,
     payload: ReassignClinicianRequest,
 ) -> ReassignClinicianResponseOut:
-    ep = db.get(Episode, episode_id)
-    if ep is None or ep.branch_id != ctx.branch_id:
-        raise AppError(status.HTTP_404_NOT_FOUND, "EPISODE_NOT_FOUND", "Episode not found.")
+    ep = _ensure_episode_in_scope(db, ctx, episode_id)
 
     acquire_staff_lock(db, payload.new_staff_id)
     ep = db.get(Episode, episode_id)
@@ -406,10 +498,12 @@ def reassign_episode_clinician(
 
     new_staff = db.get(Staff, payload.new_staff_id)
     if new_staff is None or new_staff.status != StaffStatus.ACTIVE.value:
+        db.rollback()
         raise FieldValidationError({"new_staff_id": "Selected staff member is not active."})
     if not is_staff_permitted_for_role(
         db, branch_id=ctx.branch_id, staff_id=payload.new_staff_id, role=payload.role.value
     ):
+        db.rollback()
         raise FieldValidationError({"new_staff_id": f"Selected staff member is not permitted for role {payload.role.value}."})
 
     now = utc_now()
@@ -420,11 +514,34 @@ def reassign_episode_clinician(
             EpisodeClinician.to_at.is_(None),
         )
     ).all()
-    old_staff_ids: set[int] = set()
+    old_staff_ids: set[int] = {row.staff_id for row in active_rows}
+    if payload.new_staff_id in old_staff_ids:
+        db.rollback()
+        role_label = payload.role.value.replace("_", " ")
+        raise AppError(
+            status.HTTP_409_CONFLICT,
+            "REASSIGN_SAME_CLINICIAN",
+            f"{new_staff.full_name} already holds the {role_label} role for this episode.",
+        )
+
+    old_staff_map: dict[int, Staff] = {}
+    if old_staff_ids:
+        for st in db.scalars(select(Staff).where(Staff.id.in_(old_staff_ids))).all():
+            old_staff_map[st.id] = st
+    primary_old_staff = old_staff_map.get(active_rows[0].staff_id) if active_rows else None
+
     before_clinicians = []
     for row in active_rows:
-        old_staff_ids.add(row.staff_id)
-        before_clinicians.append({"id": row.id, "staff_id": row.staff_id, "role": row.role, "to_at": None})
+        st_old = old_staff_map.get(row.staff_id)
+        before_clinicians.append(
+            {
+                "id": row.id,
+                "staff_id": row.staff_id,
+                "staff_name": st_old.full_name if st_old else None,
+                "role": row.role,
+                "to_at": None,
+            }
+        )
         row.to_at = now
         row.updated_by_staff_id = ctx.staff_id
 
@@ -441,6 +558,7 @@ def reassign_episode_clinician(
     db.flush()
 
     moved_ids: list[int] = []
+    kept_ids: list[int] = []
     unmoved: list[UnmovedAppointmentOut] = []
 
     if payload.appointments is not None:
@@ -467,6 +585,8 @@ def reassign_episode_clinician(
         conflicts: list[UnmovedAppointmentOut] = []
         for dec in payload.appointments:
             if dec.action != "move":
+                if dec.appointment_id in eligible_by_id:
+                    kept_ids.append(dec.appointment_id)
                 continue
             appt = eligible_by_id.get(dec.appointment_id)
             if appt is None:
@@ -545,67 +665,72 @@ def reassign_episode_clinician(
                 reason=payload.reason,
             )
             moved_ids.append(appt.id)
-    elif payload.move_future_appointments and old_staff_ids:
+    elif old_staff_ids:
         future_appts = db.scalars(
             select(Appointment)
             .where(
                 Appointment.patient_id == ep.patient_id,
+                Appointment.branch_id == ctx.branch_id,
                 Appointment.staff_id.in_(old_staff_ids),
                 Appointment.status == AppointmentStatus.BOOKED.value,
                 Appointment.starts_at > now,
             )
             .order_by(Appointment.starts_at.asc(), Appointment.id.asc())
         ).all()
-        for appt in future_appts:
-            if appt.staff_id == payload.new_staff_id:
-                continue
-            s_local = utc_to_local(appt.starts_at, ctx.branch_timezone)
-            try:
-                if not is_staff_bookable(
-                    db, branch_id=ctx.branch_id, staff_id=payload.new_staff_id, kind=appt.kind
-                ):
-                    raise AppError(status.HTTP_409_CONFLICT, "NOT_BOOKABLE", "New clinician is not bookable for this appointment kind.")
-                validate_slot_and_overlaps(
-                    db,
-                    branch_id=ctx.branch_id,
-                    branch_timezone=ctx.branch_timezone,
-                    staff_id=payload.new_staff_id,
-                    patient_id=appt.patient_id,
-                    kind=appt.kind,
-                    target_date=s_local.date(),
-                    start_time_str=s_local.strftime("%H:%M"),
-                    exclude_appt_id=appt.id,
-                )
-            except (AppError, FieldValidationError) as exc:
-                msg = exc.message if isinstance(exc, AppError) else next(iter(exc.fields.values()))
-                unmoved.append(
-                    UnmovedAppointmentOut(
-                        appointment_id=appt.id,
-                        code=appt.code,
-                        local_date=s_local.date().isoformat(),
-                        local_start_time=s_local.strftime("%H:%M"),
-                        reason=msg,
+        if payload.move_future_appointments:
+            for appt in future_appts:
+                if appt.staff_id == payload.new_staff_id:
+                    continue
+                s_local = utc_to_local(appt.starts_at, ctx.branch_timezone)
+                try:
+                    if not is_staff_bookable(
+                        db, branch_id=ctx.branch_id, staff_id=payload.new_staff_id, kind=appt.kind
+                    ):
+                        raise AppError(status.HTTP_409_CONFLICT, "NOT_BOOKABLE", "New clinician is not bookable for this appointment kind.")
+                    validate_slot_and_overlaps(
+                        db,
+                        branch_id=ctx.branch_id,
+                        branch_timezone=ctx.branch_timezone,
+                        staff_id=payload.new_staff_id,
+                        patient_id=appt.patient_id,
+                        kind=appt.kind,
+                        target_date=s_local.date(),
+                        start_time_str=s_local.strftime("%H:%M"),
+                        exclude_appt_id=appt.id,
                     )
-                )
-                continue
+                except (AppError, FieldValidationError) as exc:
+                    msg = exc.message if isinstance(exc, AppError) else next(iter(exc.fields.values()))
+                    unmoved.append(
+                        UnmovedAppointmentOut(
+                            appointment_id=appt.id,
+                            code=appt.code,
+                            local_date=s_local.date().isoformat(),
+                            local_start_time=s_local.strftime("%H:%M"),
+                            reason=msg,
+                        )
+                    )
+                    kept_ids.append(appt.id)
+                    continue
 
-            appt_before = appointment_snapshot(appt)
-            appt.staff_id = payload.new_staff_id
-            appt.updated_by_staff_id = ctx.staff_id
-            db.flush()
-            write_audit(
-                db,
-                ctx,
-                action="appointment.reassign_move",
-                entity_type="appointment",
-                entity_id=appt.id,
-                before=appt_before,
-                after=appointment_snapshot(appt),
-                patient_id=appt.patient_id,
-                episode_id=ep.id,
-                reason=payload.reason,
-            )
-            moved_ids.append(appt.id)
+                appt_before = appointment_snapshot(appt)
+                appt.staff_id = payload.new_staff_id
+                appt.updated_by_staff_id = ctx.staff_id
+                db.flush()
+                write_audit(
+                    db,
+                    ctx,
+                    action="appointment.reassign_move",
+                    entity_type="appointment",
+                    entity_id=appt.id,
+                    before=appt_before,
+                    after=appointment_snapshot(appt),
+                    patient_id=appt.patient_id,
+                    episode_id=ep.id,
+                    reason=payload.reason,
+                )
+                moved_ids.append(appt.id)
+        else:
+            kept_ids = [a.id for a in future_appts]
 
     write_audit(
         db,
@@ -613,11 +738,28 @@ def reassign_episode_clinician(
         action="episode.reassign_clinician",
         entity_type="episode",
         entity_id=ep.id,
-        before={"clinicians": before_clinicians},
+        before={
+            "role": payload.role.value,
+            "staff_id": primary_old_staff.id if primary_old_staff else None,
+            "staff_name": primary_old_staff.full_name if primary_old_staff else None,
+            "clinicians": before_clinicians,
+        },
         after={
             "role": payload.role.value,
+            "staff_id": new_staff.id,
+            "staff_name": new_staff.full_name,
             "new_staff_id": payload.new_staff_id,
+            "clinicians": [
+                {
+                    "id": new_row.id,
+                    "staff_id": new_staff.id,
+                    "staff_name": new_staff.full_name,
+                    "role": new_row.role,
+                    "to_at": None,
+                }
+            ],
             "moved_appointment_ids": moved_ids,
+            "kept_appointment_ids": kept_ids,
             "unmoved_count": len(unmoved),
         },
         patient_id=ep.patient_id,
@@ -628,5 +770,6 @@ def reassign_episode_clinician(
     return ReassignClinicianResponseOut(
         episode=episode_to_out(db, ep),
         moved_appointment_ids=moved_ids,
+        kept_appointment_ids=kept_ids,
         unmoved_appointments=unmoved,
     )

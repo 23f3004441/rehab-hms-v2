@@ -12,7 +12,7 @@ from app.core.permissions import CurrentUser, require_permission
 from app.core.security import enforce_csrf
 from app.core.validation import MAX_POSITIVE_ID, FieldValidationError
 from app.db.deps import get_db
-from app.models.enums import AppointmentKind
+from app.models.enums import AppointmentKind, EpisodeClinicianRole
 from app.models.foundation import Staff
 from app.schemas.calendar import (
     AppointmentBookRequest,
@@ -29,6 +29,7 @@ from app.schemas.calendar import (
     EpisodeOut,
     ReassignClinicianRequest,
     ReassignClinicianResponseOut,
+    ReassignPreviewOut,
     SlotOut,
     TodayQueueOut,
     WeekResponseOut,
@@ -51,6 +52,7 @@ from app.services.calendar_service import (
 )
 from app.services.episode_service import (
     check_in_appointment,
+    get_reassign_preview,
     list_patient_episodes,
     reassign_episode_clinician,
 )
@@ -227,6 +229,16 @@ def api_checkin_appointment(
     db: Session = Depends(get_db),
 ) -> CheckInResponseOut:
     return check_in_appointment(db, ctx, appointment_id, payload)
+
+
+@router.get("/api/episodes/{episode_id}/reassign-preview", response_model=ReassignPreviewOut)
+def api_reassign_preview(
+    episode_id: PositiveId,
+    role: EpisodeClinicianRole = Query(...),
+    ctx: CurrentUser = Depends(require_permission("calendar.book", "view")),
+    db: Session = Depends(get_db),
+) -> ReassignPreviewOut:
+    return get_reassign_preview(db, ctx, episode_id, role)
 
 
 @router.post("/api/episodes/{episode_id}/reassign", response_model=ReassignClinicianResponseOut)

@@ -68,6 +68,11 @@
 38. **Day view endpoint (`GET /api/calendar/day`) added (`119` total routes)**: Added `GET /api/calendar/day?date=YYYY-MM-DD&staff_id=` alongside `GET /api/calendar/week` so the Day view reliably fetches doctors with shifts on that exact date, holiday/leave status, break bands, and privacy-masked `Busy` blocks without altering the Monday-aligned Week endpoint contract.
 39. **Atomic per-appointment reassign (`appointments` list) vs legacy auto-move**: When `POST /api/episodes/{episode_id}/reassign` receives an explicit `appointments: [{appointment_id, action}]` array, all `"move"` decisions are validated in one transaction and any conflict returns `409 REASSIGN_APPOINTMENT_CONFLICT` with `error.conflicts` while rolling back the entire transaction (`episode_clinician`, `appointment`, `audit_log`). When `appointments` is omitted (`None`), existing `move_future_appointments` behavior remains compatible for older API callers and tests.
 
+## Phase C-1 Fix 4 Assumptions
+
+40. **Assessing doctor lock deferred to Phase 5**: Parked (do not build yet): when Phase 5 lands, the `assessing_doctor` should be locked once the assessment is signed.
+41. **Reassign preview endpoint added (`120` total routes)**: Added scope-checked read-only `GET /api/episodes/{episode_id}/reassign-preview?role=...` returning the role's current holder, upcoming `booked` appointments with that holder, and `arrived_today_count`.
+
 ## Schema change requests
 
 - **(Phase V-1 optional DB hardening, no migration added in V-1)**: When scheduling the next schema migration batch, consider adding portable `CHECK` constraints for defense-in-depth at the database layer:

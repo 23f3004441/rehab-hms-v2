@@ -137,7 +137,7 @@ All state-changing routes (`POST`, `PUT`, `PATCH`, `DELETE`) require header `X-R
 | `POST` | `/api/enquiries/{enquiry_id}/lost` | `patients.register` (`edit`) | Yes | Mandatory `reason`, sets status `lost` |
 | `POST` | `/api/enquiries/{enquiry_id}/convert` | `patients.register` (`edit`) | Yes | Marks `converted` and links `converted_patient_id` |
 
-## 9. Calendar, Booking, Check-in & Episodes (`14` endpoints)
+## 9. Calendar, Booking, Check-in & Episodes (`15` endpoints)
 
 | Method | Path | Permission Needed | Audited | Notes |
 |---|---|---|---|---|
@@ -153,7 +153,8 @@ All state-changing routes (`POST`, `PUT`, `PATCH`, `DELETE`) require header `X-R
 | `POST` | `/api/appointments/{appointment_id}/cancel` | `calendar.book` (`edit`) | Yes | Cancels `booked` appointment with mandatory `reason` (10..500 chars), frees slot, clears `followup.appointment_id` |
 | `POST` | `/api/appointments/{appointment_id}/no-show` | `calendar.book` (`edit`) | Yes | Marks `booked` appointment as `no_show` only after `starts_at` has passed |
 | `POST` | `/api/appointments/{appointment_id}/check-in` | `calendar.book` (`edit`) | Yes | Same-date check-in strictly from `booked` (`409` for `cancelled`, `no_show`, `completed`, or wrong date); links/opens/reopens `Episode` atomically (`409 EPISODE_CHOICE_REQUIRED` when returning) |
-| `POST` | `/api/episodes/{episode_id}/reassign` | `calendar.book` (`edit`) | Yes | Reassigns active `assessing_doctor` / `owner_doctor` / `treating_therapist`; accepts optional `appointments: [{appointment_id, action}]` (`keep`/`move`) failing atomically (`409 REASSIGN_APPOINTMENT_CONFLICT`) if any `move` slot is unavailable |
+| `GET` | `/api/episodes/{episode_id}/reassign-preview` | `calendar.book` (`view`) | No | Scope-checked preview returning active holder for `role`, upcoming `booked` appointments with that holder, and `arrived_today_count` |
+| `POST` | `/api/episodes/{episode_id}/reassign` | `calendar.book` (`edit`) | Yes | Scope-checked reassign of `assessing_doctor` / `owner_doctor` / `treating_therapist`; refuses same clinician (`409 REASSIGN_SAME_CLINICIAN`); accepts `appointments: [{appointment_id, action}]` (`keep`/`move`) failing atomically (`409 REASSIGN_APPOINTMENT_CONFLICT`) if any `move` slot is unavailable |
 | `GET` | `/api/patients/{patient_id}/episodes` | `patients.list` (`view`) | No | Lists patient episodes (`open`/`closed`), active clinicians, and `upcoming_booked_appointments`; scope enforced (`403 OUT_OF_SCOPE`) |
 
 ## 10. Follow-ups Due (`4` endpoints)

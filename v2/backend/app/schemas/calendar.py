@@ -313,7 +313,18 @@ class UnmovedAppointmentOut(BaseModel):
 class ReassignClinicianResponseOut(BaseModel):
     episode: EpisodeOut
     moved_appointment_ids: list[int] = Field(default_factory=list)
+    kept_appointment_ids: list[int] = Field(default_factory=list)
     unmoved_appointments: list[UnmovedAppointmentOut] = Field(default_factory=list)
+
+
+class ReassignPreviewOut(BaseModel):
+    episode_id: int
+    episode_code: str
+    role: EpisodeClinicianRole
+    current_staff_id: int | None = None
+    current_staff_name: str | None = None
+    upcoming_booked_appointments: list[AppointmentOut] = Field(default_factory=list)
+    arrived_today_count: int = 0
 
 
 # ---- Follow-ups Due ----

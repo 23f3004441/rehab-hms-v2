@@ -113,6 +113,7 @@ globalThis.fetch = async (url, opts = {}) => {
   if (url.startsWith("/api/patients/5?")) return ok({ id: 5, code: "PT-000001", full_name: "Asha", date_of_birth: "1992-01-01", age: 34, sex: "female", phone: "9876543210", address_line: "1 Road", city: "BLR", status: "active", guardians: [], allergies: [] });
   if (url === "/api/patients/5") return ok({ id: 5, code: "PT-000001", full_name: "Asha", date_of_birth: "1992-01-01", age: 34, sex: "female", phone: "9876543210", address_line: "1 Road", city: "BLR", status: "active", guardians: [], allergies: [] });
   if (url === "/api/patients/5/episodes") return ok([{ id: 10, code: "EP-000001", status: "open", opened_at: "2026-12-08T09:00:00Z", clinicians: [{ id: 1, staff_id: 1, staff_name: "Dr. Old", role: "assessing_doctor" }], upcoming_booked_appointments: [{ id: 1, code: "AP-000001", staff_id: 1, kind: "assessment", local_date: "2026-12-10", local_start_time: "10:00", local_end_time: "10:45" }] }]);
+  if (url.startsWith("/api/episodes/10/reassign-preview")) return ok({ episode_id: 10, episode_code: "EP-000001", role: "assessing_doctor", current_staff_id: 1, current_staff_name: "Dr. Old", upcoming_booked_appointments: [{ id: 1, code: "AP-000001", staff_id: 1, kind: "assessment", local_date: "2026-12-10", local_start_time: "10:00", local_end_time: "10:45" }], arrived_today_count: 0 });
   if (url === "/api/episodes/10/reassign") {
     if (conflictMode) return ok({ error: { code: "REASSIGN_APPOINTMENT_CONFLICT", message: "Conflict on moved slot.", conflicts: [{ appointment_id: 1, reason: "Dr. New is busy at 10:00." }] } }, 409);
     return ok({ moved_appointment_ids: [1], unmoved_appointments: [] });
@@ -157,8 +158,13 @@ await raBtn.click();
 for (let i = 0; i < 6; i += 1) await flush();
 const raForm = roots["modal-root"].querySelector("form");
 assert(raForm && raForm.querySelector("#ra-reason"), "reassign modal renders fReason");
-assert(raForm.textContent.includes("Keep with Dr. Old") && raForm.textContent.includes("Move to Dr. New"), "keep/move choices rendered");
+assert(raForm.textContent.includes("Keep them with Dr. Old") && raForm.textContent.includes("Move them to Dr. New"), "keep/move choices rendered");
 raForm.querySelector("#ra-staff").value = "2";
+await raForm.querySelector("#ra-staff").dispatchEvent({ type: "change" });
+const moveRadio = raForm.querySelector("#ra-appt-move");
+assert(moveRadio, "move radio rendered");
+moveRadio.checked = true;
+await moveRadio.dispatchEvent({ type: "change" });
 raForm.querySelector("#ra-reason").value = "Doctor reassignment requested by patient";
 conflictMode = true;
 await raForm.dispatchEvent({ type: "submit" });
