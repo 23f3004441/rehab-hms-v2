@@ -137,23 +137,24 @@ All state-changing routes (`POST`, `PUT`, `PATCH`, `DELETE`) require header `X-R
 | `POST` | `/api/enquiries/{enquiry_id}/lost` | `patients.register` (`edit`) | Yes | Mandatory `reason`, sets status `lost` |
 | `POST` | `/api/enquiries/{enquiry_id}/convert` | `patients.register` (`edit`) | Yes | Marks `converted` and links `converted_patient_id` |
 
-## 9. Calendar, Booking, Check-in & Episodes (`13` endpoints)
+## 9. Calendar, Booking, Check-in & Episodes (`14` endpoints)
 
 | Method | Path | Permission Needed | Audited | Notes |
 |---|---|---|---|---|
-| `GET` | `/api/calendar/bookable-staff` | `calendar.book` (`view`) | No | Active branch staff permitted (`edit`) for `kind` (`assessment` or `sessions`) |
-| `GET` | `/api/calendar/availability` | `calendar.book` (`view`) | No | Free grid slots for one `date` or a `from`..`to` range (up to 14 days), computed live |
-| `GET` | `/api/calendar/next-available` | `calendar.book` (`view`) | No | Searches forward day-by-day up to `booking_horizon_days` |
-| `GET` | `/api/calendar/week` | `calendar.book` (`view`) | No | Week grid data (`holidays`, `leave_blocks`, `working_hours_blocks`, `centre_hours`, privacy-masked `appointments`) |
+| `GET` | `/api/calendar/bookable-staff` | `calendar.book` (`view`) | No | Active branch staff permitted (`edit`) for `kind` (`assessment` requires active non-admin Doctor role; `session` requires Doctor/Therapist) |
+| `GET` | `/api/calendar/availability` | `calendar.book` (`view`) | No | Free grid slots for one `date` or a `from`..`to` range (up to 14 days), computed live minus lunch breaks; optional `exclude_appointment_id` ignores that appointment for reschedule |
+| `GET` | `/api/calendar/next-available` | `calendar.book` (`view`) | No | Searches forward day-by-day up to `booking_horizon_days`; optional `exclude_appointment_id` ignores that appointment for reschedule |
+| `GET` | `/api/calendar/week` | `calendar.book` (`view`) | No | Week grid data (`holidays`, `leave_blocks`, `working_hours_blocks` incl. `break_start`/`break_end`, `centre_hours`, privacy-masked `appointments`) |
+| `GET` | `/api/calendar/day` | `calendar.book` (`view`) | No | Day view data (`date`, `centre_hours`, `is_holiday`, `holiday_name`, only `staff` with shifts on `date`, `working_hours_blocks` incl. `break_start`/`break_end`, `leave_blocks`, privacy-masked `appointments`) |
 | `GET` | `/api/calendar/today` | `calendar.book` (`view`) | No | Today's queue grouped into `booked`, `arrived`, `no_show`, `cancelled` for user's visibility (`not_arrived_yet` flag) |
 | `POST` | `/api/appointments` | `calendar.book` (`edit`) | Yes | Books `assessment`, `reconsultation`, or `follow_up` under staff lock; `409 SLOT_TAKEN`, `PATIENT_OVERLAP`, `ALREADY_BOOKED`; 12m `noshow_limit` warning |
 | `GET` | `/api/appointments/{appointment_id}` | `calendar.book` (`view`) | No | Appointment detail; masks patient fields as `"Busy"` outside scope |
 | `POST` | `/api/appointments/{appointment_id}/reschedule` | `calendar.book` (`edit`) | Yes | Reschedules `booked` slot keeping `AP` code; mandatory `reason` (10..500 chars); `409` once `arrived` |
-| `POST` | `/api/appointments/{appointment_id}/cancel` | `calendar.book` (`edit`) | Yes | Cancels `booked` appointment with mandatory `reason`, frees slot, clears `followup.appointment_id` |
+| `POST` | `/api/appointments/{appointment_id}/cancel` | `calendar.book` (`edit`) | Yes | Cancels `booked` appointment with mandatory `reason` (10..500 chars), frees slot, clears `followup.appointment_id` |
 | `POST` | `/api/appointments/{appointment_id}/no-show` | `calendar.book` (`edit`) | Yes | Marks `booked` appointment as `no_show` only after `starts_at` has passed |
-| `POST` | `/api/appointments/{appointment_id}/check-in` | `calendar.book` (`edit`) | Yes | Same-date check-in from `booked` or `no_show`; links/opens/reopens `Episode` atomically (`409 EPISODE_CHOICE_REQUIRED` when returning) |
-| `POST` | `/api/episodes/{episode_id}/reassign` | `calendar.book` (`edit`) | Yes | Reassigns active `assessing_doctor` / `owner_doctor` / `treating_therapist` and moves free future `booked` slots (reports conflicts) |
-| `GET` | `/api/patients/{patient_id}/episodes` | `patients.list` (`view`) | No | Lists patient episodes (`open`/`closed`) and active clinicians; scope enforced (`403 OUT_OF_SCOPE`) |
+| `POST` | `/api/appointments/{appointment_id}/check-in` | `calendar.book` (`edit`) | Yes | Same-date check-in strictly from `booked` (`409` for `cancelled`, `no_show`, `completed`, or wrong date); links/opens/reopens `Episode` atomically (`409 EPISODE_CHOICE_REQUIRED` when returning) |
+| `POST` | `/api/episodes/{episode_id}/reassign` | `calendar.book` (`edit`) | Yes | Reassigns active `assessing_doctor` / `owner_doctor` / `treating_therapist`; accepts optional `appointments: [{appointment_id, action}]` (`keep`/`move`) failing atomically (`409 REASSIGN_APPOINTMENT_CONFLICT`) if any `move` slot is unavailable |
+| `GET` | `/api/patients/{patient_id}/episodes` | `patients.list` (`view`) | No | Lists patient episodes (`open`/`closed`), active clinicians, and `upcoming_booked_appointments`; scope enforced (`403 OUT_OF_SCOPE`) |
 
 ## 10. Follow-ups Due (`4` endpoints)
 
@@ -169,8 +170,8 @@ All state-changing routes (`POST`, `PUT`, `PATCH`, `DELETE`) require header `X-R
 | Method | Path | Permission Needed | Audited | Notes |
 |---|---|---|---|---|
 | `GET` | `/api/staff/{staff_id}/working-hours` | `admin` (`view`) | No | Lists weekly recurring shifts with `valid_from`..`valid_to` |
-| `PUT` | `/api/staff/{staff_id}/working-hours` | `admin` (`edit`) | Yes | Atomically replaces staff schedule; validates grid alignment & overlaps; warns on future booked clashes |
-| `POST` | `/api/hr/working-hours/copy` | `admin` (`edit`) | Yes | Copies shifts (`replace` or `add`) to up to `50` schedulable targets in one transaction (`422` on overlap or non-schedulable target); audits once per target |
+| `PUT` | `/api/staff/{staff_id}/working-hours` | `admin` (`edit`) | Yes | Atomically replaces staff schedule incl. optional `break_start`/`break_end`; validates grid alignment, break bounds & overlaps; warns on future booked clashes |
+| `POST` | `/api/hr/working-hours/copy` | `admin` (`edit`) | Yes | Copies shifts & breaks (`replace` or `add`) to up to `50` schedulable targets in one transaction (`422` on overlap or non-schedulable target); audits once per target |
 | `GET` | `/api/leave` | `admin` (`view`) | No | Lists leave records filtered by `staff_id`, `from`, `to`, `status` |
 | `POST` | `/api/leave` | `admin` (`edit`) | Yes | Records `approved` staff leave (`leave_type` ref item, mandatory `reason`); returns `clashing_appointments` without cancelling |
 | `POST` | `/api/leave/{leave_id}/cancel` | `admin` (`edit`) | Yes | Cancels leave with mandatory `reason` |
