@@ -25,6 +25,7 @@ from app.schemas.calendar import (
     AvailabilityResponse,
     BookableStaffOut,
     CheckInResponseOut,
+    DayResponseOut,
     EpisodeOut,
     ReassignClinicianRequest,
     ReassignClinicianResponseOut,
@@ -42,6 +43,7 @@ from app.services.calendar_service import (
     book_appointment,
     cancel_appointment,
     get_appointment_detail,
+    get_day_schedule,
     get_today_queue,
     get_week_schedule,
     mark_appointment_noshow,
@@ -75,6 +77,7 @@ def api_availability(
     target_date: date | None = Query(default=None, alias="date"),
     from_date: date | None = Query(default=None, alias="from"),
     to_date: date | None = Query(default=None, alias="to"),
+    exclude_appointment_id: int | None = Query(default=None, ge=1, le=MAX_POSITIVE_ID),
     ctx: CurrentUser = Depends(require_permission("calendar.book", "view")),
     db: Session = Depends(get_db),
 ) -> AvailabilityResponse:
@@ -104,6 +107,7 @@ def api_availability(
             staff_id=staff_id,
             target_date=cursor,
             kind=kind.value,
+            exclude_appointment_id=exclude_appointment_id,
         )
         days.append(AvailabilityDayOut(date=cursor.isoformat(), slots=[SlotOut(**s) for s in slots]))
         cursor += timedelta(days=1)
@@ -116,6 +120,7 @@ def api_next_available(
     staff_id: int = Query(..., ge=1, le=MAX_POSITIVE_ID),
     kind: AppointmentKind = Query(...),
     from_date: date | None = Query(default=None),
+    exclude_appointment_id: int | None = Query(default=None, ge=1, le=MAX_POSITIVE_ID),
     ctx: CurrentUser = Depends(require_permission("calendar.book", "view")),
     db: Session = Depends(get_db),
 ) -> SlotOut | None:
@@ -128,6 +133,7 @@ def api_next_available(
         staff_id=staff_id,
         kind=kind.value,
         from_date=from_date,
+        exclude_appointment_id=exclude_appointment_id,
     )
     return SlotOut(**slot) if slot else None
 
@@ -143,6 +149,17 @@ def api_calendar_week(
         local_today = branch_today_local(ctx.branch_timezone)
         start = local_today - timedelta(days=local_today.weekday())
     return get_week_schedule(db, ctx, week_start=start, staff_id=staff_id)
+
+
+@router.get("/api/calendar/day", response_model=DayResponseOut)
+def api_calendar_day(
+    target_date: date | None = Query(default=None, alias="date"),
+    staff_id: int | None = Query(default=None, ge=1, le=MAX_POSITIVE_ID),
+    ctx: CurrentUser = Depends(require_permission("calendar.book", "view")),
+    db: Session = Depends(get_db),
+) -> DayResponseOut:
+    d = target_date or branch_today_local(ctx.branch_timezone)
+    return get_day_schedule(db, ctx, target_date=d, staff_id=staff_id)
 
 
 @router.get("/api/calendar/today", response_model=TodayQueueOut)

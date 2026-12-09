@@ -29,6 +29,7 @@ from app.models.foundation import Staff
 from app.models.patients import Patient
 from app.schemas.calendar import (
     AppointmentCheckInRequest,
+    AppointmentOut,
     CheckInResponseOut,
     EpisodeClinicianOut,
     EpisodeOut,
@@ -45,7 +46,7 @@ from app.services.calendar_service import (
 )
 
 
-def episode_to_out(db: Session, ep: Episode) -> EpisodeOut:
+def episode_to_out(db: Session, ep: Episode, *, ctx: CurrentUser | None = None) -> EpisodeOut:
     clin_rows = db.execute(
         select(EpisodeClinician, Staff)
         .join(Staff, Staff.id == EpisodeClinician.staff_id)
@@ -65,6 +66,23 @@ def episode_to_out(db: Session, ep: Episode) -> EpisodeOut:
         for ec, st in clin_rows
         if ec.to_at is None
     ]
+    upcoming_booked: list[AppointmentOut] = []
+    if ctx is not None:
+        active_staff_ids = {c.staff_id for c in clinicians}
+        if active_staff_ids:
+            now_dt = utc_now()
+            appts = db.scalars(
+                select(Appointment)
+                .where(
+                    Appointment.patient_id == ep.patient_id,
+                    Appointment.branch_id == ep.branch_id,
+                    Appointment.staff_id.in_(active_staff_ids),
+                    Appointment.status == AppointmentStatus.BOOKED.value,
+                    Appointment.starts_at > now_dt,
+                )
+                .order_by(Appointment.starts_at.asc(), Appointment.id.asc())
+            ).all()
+            upcoming_booked = [appointment_to_out(db, ctx, a, force_visible=True) for a in appts]
     return EpisodeOut(
         id=ep.id,
         code=ep.code,
@@ -77,6 +95,7 @@ def episode_to_out(db: Session, ep: Episode) -> EpisodeOut:
         closed_at=ensure_utc(ep.closed_at) if ep.closed_at else None,
         close_reason=ep.close_reason,
         clinicians=clinicians,
+        upcoming_booked_appointments=upcoming_booked,
     )
 
 
@@ -135,8 +154,12 @@ def check_in_appointment(
     if appt is None or appt.branch_id != ctx.branch_id:
         raise AppError(status.HTTP_404_NOT_FOUND, "APPOINTMENT_NOT_FOUND", "Appointment not found.")
 
-    if appt.status not in (AppointmentStatus.BOOKED.value, AppointmentStatus.NO_SHOW.value):
-        raise AppError(status.HTTP_409_CONFLICT, "INVALID_STATUS", "Only booked or today's no-show appointments can be checked in.")
+    if appt.status != AppointmentStatus.BOOKED.value:
+        raise AppError(
+            status.HTTP_409_CONFLICT,
+            "INVALID_STATUS",
+            f"Cannot check in an appointment with status '{appt.status}'. Only booked appointments can be checked in.",
+        )
 
     local_today = branch_today_local(ctx.branch_timezone)
     appt_local_date = utc_to_local(appt.starts_at, ctx.branch_timezone).date()
@@ -364,7 +387,7 @@ def list_patient_episodes(db: Session, ctx: CurrentUser, patient_id: int) -> lis
         .where(Episode.patient_id == pt.id)
         .order_by(Episode.episode_no.desc(), Episode.id.desc())
     ).all()
-    return [episode_to_out(db, ep) for ep in episodes]
+    return [episode_to_out(db, ep, ctx=ctx) for ep in episodes]
 
 
 def reassign_episode_clinician(
@@ -420,7 +443,109 @@ def reassign_episode_clinician(
     moved_ids: list[int] = []
     unmoved: list[UnmovedAppointmentOut] = []
 
-    if payload.move_future_appointments and old_staff_ids:
+    if payload.appointments is not None:
+        seen_appt_ids: set[int] = set()
+        for dec in payload.appointments:
+            if dec.appointment_id in seen_appt_ids:
+                db.rollback()
+                raise FieldValidationError({"appointments": "Duplicate appointment decision."})
+            seen_appt_ids.add(dec.appointment_id)
+
+        eligible_appts = db.scalars(
+            select(Appointment)
+            .where(
+                Appointment.patient_id == ep.patient_id,
+                Appointment.branch_id == ctx.branch_id,
+                Appointment.staff_id.in_(old_staff_ids) if old_staff_ids else Appointment.id == -1,
+                Appointment.status == AppointmentStatus.BOOKED.value,
+                Appointment.starts_at > now,
+            )
+        ).all()
+        eligible_by_id = {a.id: a for a in eligible_appts}
+
+        move_targets: list[Appointment] = []
+        conflicts: list[UnmovedAppointmentOut] = []
+        for dec in payload.appointments:
+            if dec.action != "move":
+                continue
+            appt = eligible_by_id.get(dec.appointment_id)
+            if appt is None:
+                raw_appt = db.get(Appointment, dec.appointment_id)
+                if raw_appt is None or raw_appt.patient_id != ep.patient_id or raw_appt.branch_id != ctx.branch_id:
+                    db.rollback()
+                    raise AppError(status.HTTP_404_NOT_FOUND, "APPOINTMENT_NOT_FOUND", "Appointment not found for this patient.")
+                s_loc = utc_to_local(raw_appt.starts_at, ctx.branch_timezone)
+                conflicts.append(
+                    UnmovedAppointmentOut(
+                        appointment_id=raw_appt.id,
+                        code=raw_appt.code,
+                        local_date=s_loc.date().isoformat(),
+                        local_start_time=s_loc.strftime("%H:%M"),
+                        reason="Only upcoming booked appointments with the previous clinician can be moved.",
+                    )
+                )
+                continue
+            if appt.staff_id == payload.new_staff_id:
+                continue
+            s_local = utc_to_local(appt.starts_at, ctx.branch_timezone)
+            try:
+                if not is_staff_bookable(
+                    db, branch_id=ctx.branch_id, staff_id=payload.new_staff_id, kind=appt.kind
+                ):
+                    raise AppError(status.HTTP_409_CONFLICT, "NOT_BOOKABLE", "New clinician is not bookable for this appointment kind.")
+                validate_slot_and_overlaps(
+                    db,
+                    branch_id=ctx.branch_id,
+                    branch_timezone=ctx.branch_timezone,
+                    staff_id=payload.new_staff_id,
+                    patient_id=appt.patient_id,
+                    kind=appt.kind,
+                    target_date=s_local.date(),
+                    start_time_str=s_local.strftime("%H:%M"),
+                    exclude_appt_id=appt.id,
+                )
+            except (AppError, FieldValidationError) as exc:
+                msg = exc.message if isinstance(exc, AppError) else next(iter(exc.fields.values()))
+                conflicts.append(
+                    UnmovedAppointmentOut(
+                        appointment_id=appt.id,
+                        code=appt.code,
+                        local_date=s_local.date().isoformat(),
+                        local_start_time=s_local.strftime("%H:%M"),
+                        reason=msg,
+                    )
+                )
+                continue
+            move_targets.append(appt)
+
+        if conflicts:
+            db.rollback()
+            raise AppError(
+                status.HTTP_409_CONFLICT,
+                "REASSIGN_APPOINTMENT_CONFLICT",
+                "One or more selected appointments cannot be moved to the new clinician.",
+                extra={"conflicts": [c.model_dump() for c in conflicts]},
+            )
+
+        for appt in move_targets:
+            appt_before = appointment_snapshot(appt)
+            appt.staff_id = payload.new_staff_id
+            appt.updated_by_staff_id = ctx.staff_id
+            db.flush()
+            write_audit(
+                db,
+                ctx,
+                action="appointment.reassign_move",
+                entity_type="appointment",
+                entity_id=appt.id,
+                before=appt_before,
+                after=appointment_snapshot(appt),
+                patient_id=appt.patient_id,
+                episode_id=ep.id,
+                reason=payload.reason,
+            )
+            moved_ids.append(appt.id)
+    elif payload.move_future_appointments and old_staff_ids:
         future_appts = db.scalars(
             select(Appointment)
             .where(

@@ -182,6 +182,17 @@ class WeekWorkingBlockOut(BaseModel):
     weekday: int
     start_time: str
     end_time: str
+    break_start: str | None = None
+    break_end: str | None = None
+    shift_label: str | None = None
+
+
+class DayWorkingBlockOut(BaseModel):
+    staff_id: int
+    start_time: str
+    end_time: str
+    break_start: str | None = None
+    break_end: str | None = None
     shift_label: str | None = None
 
 
@@ -215,6 +226,20 @@ class WeekResponseOut(BaseModel):
     appointments: list[AppointmentOut]
 
 
+class DayResponseOut(BaseModel):
+    date: date
+    branch_today: date
+    branch_time: str
+    grid_minutes: int
+    centre_hours: dict[str, str | None]
+    is_holiday: bool = False
+    holiday_name: str | None = None
+    staff: list[BookableStaffOut]
+    leave_blocks: list[WeekLeaveBlockOut]
+    working_hours_blocks: list[DayWorkingBlockOut]
+    appointments: list[AppointmentOut]
+
+
 class EpisodeClinicianOut(BaseModel):
     id: int
     staff_id: int
@@ -237,6 +262,7 @@ class EpisodeOut(BaseModel):
     closed_at: datetime | None = None
     close_reason: str | None = None
     clinicians: list[EpisodeClinicianOut] = Field(default_factory=list)
+    upcoming_booked_appointments: list[AppointmentOut] = Field(default_factory=list)
 
 
 class CheckInResponseOut(BaseModel):
@@ -246,11 +272,22 @@ class CheckInResponseOut(BaseModel):
     message: str
 
 
+class AppointmentReassignDecision(StrictRequestModel):
+    appointment_id: int
+    action: Literal["keep", "move"]
+
+    @field_validator("appointment_id", mode="before")
+    @classmethod
+    def _v_appt_id(cls, v: int) -> int:
+        return validate_whole_int(v, minimum=1, field_label="Appointment ID")
+
+
 class ReassignClinicianRequest(StrictRequestModel):
     role: EpisodeClinicianRole
     new_staff_id: int
     reason: str
     move_future_appointments: bool = True
+    appointments: list[AppointmentReassignDecision] | None = Field(default=None, max_length=50)
 
     @field_validator("new_staff_id", mode="before")
     @classmethod
@@ -365,6 +402,8 @@ class WorkingHoursRowIn(StrictRequestModel):
     weekday: int
     start_time: str
     end_time: str
+    break_start: str | None = None
+    break_end: str | None = None
     shift_label: str | None = None
     valid_from: date
     valid_to: date | None = None
@@ -380,6 +419,14 @@ class WorkingHoursRowIn(StrictRequestModel):
         t = validate_time_hhmm(v, required=True, field_label="Shift time")
         assert t is not None
         return t.strftime("%H:%M")
+
+    @field_validator("break_start", "break_end")
+    @classmethod
+    def _v_bt(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        t = validate_time_hhmm(v, required=False, field_label="Break time")
+        return t.strftime("%H:%M") if t is not None else None
 
     @field_validator("shift_label")
     @classmethod
@@ -418,6 +465,8 @@ class WorkingHoursRowOut(BaseModel):
     weekday: int
     start_time: str
     end_time: str
+    break_start: str | None = None
+    break_end: str | None = None
     shift_label: str | None = None
     valid_from: date
     valid_to: date | None = None

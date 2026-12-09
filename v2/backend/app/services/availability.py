@@ -289,7 +289,14 @@ def get_staff_working_windows(
     for wh in wh_rows:
         s_t = max(wh.start_time, c_open)
         e_t = min(wh.end_time, c_close)
-        if e_t > s_t:
+        if e_t <= s_t:
+            continue
+        if wh.break_start is not None and wh.break_end is not None and wh.break_start < e_t and wh.break_end > s_t:
+            if wh.break_start > s_t:
+                windows.append((s_t, min(e_t, wh.break_start)))
+            if wh.break_end < e_t:
+                windows.append((max(s_t, wh.break_end), e_t))
+        else:
             windows.append((s_t, e_t))
     return windows
 
@@ -302,6 +309,7 @@ def get_free_slots(
     staff_id: int,
     target_date: date,
     kind: str,
+    exclude_appointment_id: int | None = None,
 ) -> list[dict[str, Any]]:
     """Compute exact free start slots for `(staff_id, target_date, kind)` on the branch grid."""
     tz = branch_tz(branch_timezone)
@@ -351,7 +359,7 @@ def get_free_slots(
     day_start_utc = day_midnight_local.astimezone(timezone.utc)
     day_end_utc = (day_midnight_local + timedelta(days=1)).astimezone(timezone.utc)
 
-    busy_rows = db.scalars(
+    busy_stmt = (
         select(Appointment)
         .where(
             Appointment.staff_id == staff_id,
@@ -360,7 +368,10 @@ def get_free_slots(
             Appointment.ends_at > day_start_utc,
         )
         .order_by(Appointment.starts_at.asc())
-    ).all()
+    )
+    if exclude_appointment_id is not None:
+        busy_stmt = busy_stmt.where(Appointment.id != exclude_appointment_id)
+    busy_rows = db.scalars(busy_stmt).all()
     busy_intervals = [
         (ensure_utc(a.starts_at), ensure_utc(a.ends_at)) for a in busy_rows
     ]
@@ -406,6 +417,7 @@ def next_available(
     staff_id: int,
     kind: str,
     from_date: date | None = None,
+    exclude_appointment_id: int | None = None,
 ) -> dict[str, Any] | None:
     """Search forward day-by-day up to `booking_horizon_days` for the first free slot."""
     local_today = branch_today_local(branch_timezone)
@@ -421,6 +433,7 @@ def next_available(
             staff_id=staff_id,
             target_date=cursor,
             kind=kind,
+            exclude_appointment_id=exclude_appointment_id,
         )
         if day_slots:
             return day_slots[0]

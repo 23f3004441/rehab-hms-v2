@@ -530,23 +530,34 @@ def test_c1_lifecycle_reschedule_cancel_noshow_and_late_checkin(api_env, monkeyp
     early_ns = client.post(f"/api/appointments/{appt['id']}/no-show", json={}, headers=CSRF_HEADERS)
     assert early_ns.status_code == 409
 
-    # Advance past 11:00 -> mark no-show allowed, then late same-day check-in allowed!
+    # Advance past 11:00 -> mark no-show allowed; check-in of a no-show appointment is refused (409)
     _freeze_utc(monkeypatch, datetime.combine(tue, time(11, 15), tzinfo=IST).astimezone(timezone.utc))
     ns = client.post(f"/api/appointments/{appt['id']}/no-show", json={"reason": "Patient did not arrive by 11:15"}, headers=CSRF_HEADERS)
     assert ns.status_code == 200 and ns.json()["status"] == "no_show"
 
     late_ci = client.post(f"/api/appointments/{appt['id']}/check-in", json={}, headers=CSRF_HEADERS)
-    assert late_ci.status_code == 200
-    assert late_ci.json()["appointment"]["status"] == "arrived"
+    assert late_ci.status_code == 409
+    assert late_ci.json()["error"]["code"] == "INVALID_STATUS"
 
-    # Cancelling or rescheduling arrived appointment is refused (409)
+    # Book a fresh slot on Tue afternoon, check it in cleanly -> cancelling or rescheduling arrived is refused (409)
+    bk_arr = client.post(
+        "/api/appointments",
+        json={"patient_id": pt["id"], "kind": "assessment", "staff_id": doc["id"], "date": tue.isoformat(), "start_time": "12:00"},
+        headers=CSRF_HEADERS,
+    )
+    assert bk_arr.status_code == 201
+    arr_appt = bk_arr.json()
+    ci_ok = client.post(f"/api/appointments/{arr_appt['id']}/check-in", json={}, headers=CSRF_HEADERS)
+    assert ci_ok.status_code == 200
+    assert ci_ok.json()["appointment"]["status"] == "arrived"
+
     assert client.post(
-        f"/api/appointments/{appt['id']}/cancel",
+        f"/api/appointments/{arr_appt['id']}/cancel",
         json={"reason": "Attempting invalid cancel after check-in"},
         headers=CSRF_HEADERS,
     ).status_code == 409
     assert client.post(
-        f"/api/appointments/{appt['id']}/reschedule",
+        f"/api/appointments/{arr_appt['id']}/reschedule",
         json={"date": tue.isoformat(), "start_time": "14:00", "reason": "Attempting invalid reschedule after check-in"},
         headers=CSRF_HEADERS,
     ).status_code == 409

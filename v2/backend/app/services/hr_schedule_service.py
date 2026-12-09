@@ -67,6 +67,8 @@ def _wh_row_out(row: WorkingHours) -> WorkingHoursRowOut:
         weekday=row.weekday,
         start_time=row.start_time.strftime("%H:%M"),
         end_time=row.end_time.strftime("%H:%M"),
+        break_start=row.break_start.strftime("%H:%M") if row.break_start else None,
+        break_end=row.break_end.strftime("%H:%M") if row.break_end else None,
         shift_label=row.shift_label,
         valid_from=row.valid_from,
         valid_to=row.valid_to,
@@ -79,6 +81,8 @@ def _wh_snapshot(rows: list[WorkingHours]) -> list[dict[str, Any]]:
             "weekday": r.weekday,
             "start_time": r.start_time.strftime("%H:%M"),
             "end_time": r.end_time.strftime("%H:%M"),
+            "break_start": r.break_start.strftime("%H:%M") if r.break_start else None,
+            "break_end": r.break_end.strftime("%H:%M") if r.break_end else None,
             "shift_label": r.shift_label,
             "valid_from": r.valid_from.isoformat(),
             "valid_to": r.valid_to.isoformat() if r.valid_to else None,
@@ -116,6 +120,26 @@ def replace_staff_working_hours(
             raise FieldValidationError(
                 {f"rows.{idx}": f"Shift times must align with the {grid_minutes}-minute grid."}
             )
+        if (item.break_start is None) != (item.break_end is None):
+            missing_key = f"rows.{idx}.break_end" if item.break_start else f"rows.{idx}.break_start"
+            raise FieldValidationError(
+                {missing_key: "Enter both lunch break start and end times, or leave both blank."}
+            )
+        br_s = time.fromisoformat(item.break_start) if item.break_start else None
+        br_e = time.fromisoformat(item.break_end) if item.break_end else None
+        if br_s is not None and br_e is not None:
+            if br_s <= s_t:
+                raise FieldValidationError(
+                    {f"rows.{idx}.break_start": "Lunch break must start after the shift starts."}
+                )
+            if br_e <= br_s:
+                raise FieldValidationError(
+                    {f"rows.{idx}.break_end": "Lunch break end time must be after its start time."}
+                )
+            if br_e >= e_t:
+                raise FieldValidationError(
+                    {f"rows.{idx}.break_end": "Lunch break must end before the shift ends."}
+                )
         for prev in parsed_rows:
             if prev["weekday"] == item.weekday and _date_windows_overlap(
                 prev["valid_from"], prev["valid_to"], item.valid_from, item.valid_to
@@ -129,6 +153,8 @@ def replace_staff_working_hours(
                 "weekday": item.weekday,
                 "start_time": s_t,
                 "end_time": e_t,
+                "break_start": br_s,
+                "break_end": br_e,
                 "shift_label": item.shift_label,
                 "valid_from": item.valid_from,
                 "valid_to": item.valid_to,
@@ -156,6 +182,8 @@ def replace_staff_working_hours(
             weekday=row_data["weekday"],
             start_time=row_data["start_time"],
             end_time=row_data["end_time"],
+            break_start=row_data["break_start"],
+            break_end=row_data["break_end"],
             shift_label=row_data["shift_label"],
             valid_from=row_data["valid_from"],
             valid_to=row_data["valid_to"],
@@ -305,6 +333,8 @@ def copy_staff_working_hours(
                 weekday=src.weekday,
                 start_time=src.start_time,
                 end_time=src.end_time,
+                break_start=src.break_start,
+                break_end=src.break_end,
                 shift_label=src.shift_label,
                 valid_from=src.valid_from,
                 valid_to=src.valid_to,

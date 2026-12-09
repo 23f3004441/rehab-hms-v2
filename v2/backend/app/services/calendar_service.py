@@ -37,6 +37,8 @@ from app.schemas.calendar import (
     AppointmentOut,
     AppointmentRescheduleRequest,
     BookableStaffOut,
+    DayResponseOut,
+    DayWorkingBlockOut,
     TodayQueueOut,
     WeekHolidayOut,
     WeekLeaveBlockOut,
@@ -665,6 +667,8 @@ def get_week_schedule(
                         weekday=wh.weekday,
                         start_time=wh.start_time.strftime("%H:%M"),
                         end_time=wh.end_time.strftime("%H:%M"),
+                        break_start=wh.break_start.strftime("%H:%M") if wh.break_start else None,
+                        break_end=wh.break_end.strftime("%H:%M") if wh.break_end else None,
                         shift_label=wh.shift_label,
                     )
                 )
@@ -694,6 +698,133 @@ def get_week_schedule(
         centre_hours=centre_hours,
         staff=staff_out,
         holidays=holidays,
+        leave_blocks=leave_blocks,
+        working_hours_blocks=working_blocks,
+        appointments=appt_outs,
+    )
+
+
+def get_day_schedule(
+    db: Session,
+    ctx: CurrentUser,
+    *,
+    target_date: date,
+    staff_id: int | None = None,
+) -> DayResponseOut:
+    """Return Day view data: doctors with shifts valid on `target_date`, breaks, leaves, and privacy-masked appointments."""
+    from app.services.availability import WEEKDAY_NAMES
+
+    tz = branch_tz(ctx.branch_timezone)
+    local_now = utc_now().astimezone(tz)
+    local_today = local_now.date()
+
+    grid_minutes = int(get_setting(db, ctx.branch_id, "calendar_grid_minutes"))
+    centre_hours_all = get_setting(db, ctx.branch_id, "centre_hours")
+    centre_day = centre_hours_all.get(WEEKDAY_NAMES[target_date.weekday()]) or {"open": None, "close": None}
+
+    bookable_assess = list_bookable_staff(db, branch_id=ctx.branch_id, kind=AppointmentKind.ASSESSMENT.value)
+    staff_by_id: dict[int, dict[str, Any]] = {s["id"]: s for s in bookable_assess}
+    if staff_id is not None:
+        if staff_id not in staff_by_id:
+            st = db.get(Staff, staff_id)
+            if st is None:
+                raise AppError(status.HTTP_404_NOT_FOUND, "STAFF_NOT_FOUND", "Staff member not found.")
+            staff_by_id = {st.id: {"id": st.id, "code": st.code, "full_name": st.full_name, "designation": st.designation, "roles": []}}
+        else:
+            staff_by_id = {staff_id: staff_by_id[staff_id]}
+
+    candidate_ids = list(staff_by_id.keys())
+    wh_rows = []
+    if candidate_ids:
+        wh_rows = db.scalars(
+            select(WorkingHours)
+            .where(
+                WorkingHours.branch_id == ctx.branch_id,
+                WorkingHours.staff_id.in_(candidate_ids),
+                WorkingHours.weekday == target_date.weekday(),
+                WorkingHours.valid_from <= target_date,
+                or_(WorkingHours.valid_to.is_(None), WorkingHours.valid_to >= target_date),
+            )
+            .order_by(WorkingHours.staff_id.asc(), WorkingHours.start_time.asc(), WorkingHours.id.asc())
+        ).all()
+
+    staff_ids_with_shifts = {wh.staff_id for wh in wh_rows}
+    staff_out = [
+        BookableStaffOut(**staff_by_id[sid])
+        for sid in sorted(staff_ids_with_shifts, key=lambda i: (staff_by_id[i]["full_name"], i))
+    ]
+    visible_staff_ids = [s.id for s in staff_out]
+
+    working_blocks = [
+        DayWorkingBlockOut(
+            staff_id=wh.staff_id,
+            start_time=wh.start_time.strftime("%H:%M"),
+            end_time=wh.end_time.strftime("%H:%M"),
+            break_start=wh.break_start.strftime("%H:%M") if wh.break_start else None,
+            break_end=wh.break_end.strftime("%H:%M") if wh.break_end else None,
+            shift_label=wh.shift_label,
+        )
+        for wh in wh_rows
+    ]
+
+    holiday = db.scalar(
+        select(Holiday).where(
+            Holiday.branch_id == ctx.branch_id,
+            Holiday.holiday_date == target_date,
+        )
+    )
+
+    leave_blocks: list[WeekLeaveBlockOut] = []
+    if visible_staff_ids:
+        lrows = db.execute(
+            select(LeaveRequest, Staff.full_name)
+            .join(Staff, Staff.id == LeaveRequest.staff_id)
+            .where(
+                LeaveRequest.staff_id.in_(visible_staff_ids),
+                LeaveRequest.status == LeaveRequestStatus.APPROVED.value,
+                LeaveRequest.from_date <= target_date,
+                LeaveRequest.to_date >= target_date,
+            )
+            .order_by(LeaveRequest.id.asc())
+        ).all()
+        leave_blocks = [
+            WeekLeaveBlockOut(
+                id=lv.id,
+                staff_id=lv.staff_id,
+                staff_name=st_name,
+                leave_type_value=lv.leave_type_value,
+                from_date=lv.from_date,
+                to_date=lv.to_date,
+                status=LeaveRequestStatus(lv.status),
+            )
+            for lv, st_name in lrows
+        ]
+
+    day_start_utc = datetime.combine(target_date, time(0, 0), tzinfo=tz).astimezone(timezone.utc)
+    day_end_utc = datetime.combine(target_date + timedelta(days=1), time(0, 0), tzinfo=tz).astimezone(timezone.utc)
+    appt_outs: list[AppointmentOut] = []
+    if visible_staff_ids:
+        appts = db.scalars(
+            select(Appointment)
+            .where(
+                Appointment.branch_id == ctx.branch_id,
+                Appointment.staff_id.in_(visible_staff_ids),
+                Appointment.starts_at >= day_start_utc,
+                Appointment.starts_at < day_end_utc,
+            )
+            .order_by(Appointment.starts_at.asc(), Appointment.id.asc())
+        ).all()
+        appt_outs = [appointment_to_out(db, ctx, a) for a in appts]
+
+    return DayResponseOut(
+        date=target_date,
+        branch_today=local_today,
+        branch_time=local_now.strftime("%H:%M"),
+        grid_minutes=grid_minutes,
+        centre_hours=centre_day,
+        is_holiday=holiday is not None,
+        holiday_name=holiday.name if holiday is not None else None,
+        staff=staff_out,
         leave_blocks=leave_blocks,
         working_hours_blocks=working_blocks,
         appointments=appt_outs,
