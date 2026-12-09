@@ -1135,10 +1135,10 @@ def test_c1_availability_status_grid_and_duration_matrix(api_env, monkeypatch: p
         [{"weekday": 0, "start_time": "09:00", "end_time": "17:00", "valid_from": "2026-01-01"}],
     )
 
-    # Bookable staff strictly checks role permission (Doctor + Therapist have assessment edit; only Therapist has sessions edit; Nurse has neither)
+    # Bookable staff strictly checks Doctor role for assessment/reconsultation/follow_up, and Therapist role for session/home_visit
     assess_staff = {s["id"] for s in client.get("/api/calendar/bookable-staff?kind=assessment").json()}
     sess_staff = {s["id"] for s in client.get("/api/calendar/bookable-staff?kind=session").json()}
-    assert doc["id"] in assess_staff and ther["id"] in assess_staff and nurse["id"] not in assess_staff
+    assert doc["id"] in assess_staff and ther["id"] not in assess_staff and nurse["id"] not in assess_staff
     assert ther["id"] in sess_staff and doc["id"] not in sess_staff and nurse["id"] not in sess_staff
 
     pt1 = _create_patient(client, full_name="Mat One", phone="9876501001", aadhaar="2345 6789 1001")

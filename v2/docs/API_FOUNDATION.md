@@ -164,12 +164,13 @@ All state-changing routes (`POST`, `PUT`, `PATCH`, `DELETE`) require header `X-R
 | `POST` | `/api/followups/{followup_id}/unreachable` | `calendar.book` (`edit`) | Yes | Marks follow-up `unreachable` with mandatory `reason` (10..500 chars) |
 | `POST` | `/api/followups/{followup_id}/move-due-date` | `calendar.book` (`edit`) | Yes | Moves `due_on` (`>= today`) and marks `rescheduled` with mandatory `reason` |
 
-## 11. Admin Time & Pay - Working Hours & Leave (`5` endpoints)
+## 11. Admin Time & Pay - Working Hours & Leave (`6` endpoints)
 
 | Method | Path | Permission Needed | Audited | Notes |
 |---|---|---|---|---|
 | `GET` | `/api/staff/{staff_id}/working-hours` | `admin` (`view`) | No | Lists weekly recurring shifts with `valid_from`..`valid_to` |
 | `PUT` | `/api/staff/{staff_id}/working-hours` | `admin` (`edit`) | Yes | Atomically replaces staff schedule; validates grid alignment & overlaps; warns on future booked clashes |
+| `POST` | `/api/hr/working-hours/copy` | `admin` (`edit`) | Yes | Copies shifts (`replace` or `add`) to up to `50` schedulable targets in one transaction (`422` on overlap or non-schedulable target); audits once per target |
 | `GET` | `/api/leave` | `admin` (`view`) | No | Lists leave records filtered by `staff_id`, `from`, `to`, `status` |
 | `POST` | `/api/leave` | `admin` (`edit`) | Yes | Records `approved` staff leave (`leave_type` ref item, mandatory `reason`); returns `clashing_appointments` without cancelling |
 | `POST` | `/api/leave/{leave_id}/cancel` | `admin` (`edit`) | Yes | Cancels leave with mandatory `reason` |
