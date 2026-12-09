@@ -228,7 +228,7 @@ class PatientCreateRequest(StrictRequestModel):
     @field_validator("id_number")
     @classmethod
     def _v_id_num(cls, v: str | None) -> str | None:
-        return clean_text(v, min_length=1, max_length=40, allow_newlines=False, required=False, field_label="ID number")
+        return clean_text(v, min_length=1, max_length=20, allow_newlines=False, required=False, field_label="ID number")
 
     @field_validator("no_id_basis")
     @classmethod
@@ -259,10 +259,15 @@ class PatientDuplicateCheckGuardian(StrictRequestModel):
     relationship_value: str | None = None
     is_primary: bool = True
 
-    @field_validator("name", "phone", "relationship_value")
+    @field_validator("name", "relationship_value")
     @classmethod
     def _v_opt(cls, v: str | None) -> str | None:
         return clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=False, field_label="Guardian field")
+
+    @field_validator("phone")
+    @classmethod
+    def _v_phone(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=25, allow_newlines=False, required=False, field_label="Guardian phone")
 
 
 class PatientDuplicateCheckRequest(StrictRequestModel):
@@ -274,10 +279,20 @@ class PatientDuplicateCheckRequest(StrictRequestModel):
     id_number: str | None = None
     guardians: list[PatientDuplicateCheckGuardian] = Field(default_factory=list, max_length=10)
 
-    @field_validator("full_name", "phone", "id_type_value", "id_number")
+    @field_validator("full_name", "id_type_value")
     @classmethod
     def _v_clean(cls, v: str | None) -> str | None:
         return clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=False, field_label="Field")
+
+    @field_validator("phone")
+    @classmethod
+    def _v_phone(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=25, allow_newlines=False, required=False, field_label="Phone")
+
+    @field_validator("id_number")
+    @classmethod
+    def _v_id_num(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=20, allow_newlines=False, required=False, field_label="ID number")
 
 
 class PatientDuplicateCandidateOut(BaseModel):
@@ -351,10 +366,15 @@ class PatientUpdateRequest(StrictRequestModel):
     def _v_pin(cls, v: str | None) -> str | None:
         return validate_pincode(v, required=False)
 
-    @field_validator("id_type_value", "id_number", "referral_source_value")
+    @field_validator("id_type_value", "referral_source_value")
     @classmethod
     def _v_opt_id(cls, v: str | None) -> str | None:
         return clean_text(v, min_length=1, max_length=100, allow_newlines=False, required=False, field_label="Identity or source")
+
+    @field_validator("id_number")
+    @classmethod
+    def _v_id_num(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=20, allow_newlines=False, required=False, field_label="ID number")
 
     @field_validator("referred_by")
     @classmethod

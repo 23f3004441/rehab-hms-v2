@@ -4,12 +4,13 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, status
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.audit import write_audit
-from app.core.validation import MAX_POSITIVE_ID
+from app.core.validation import MAX_POSITIVE_ID, FieldValidationError
 from app.core.errors import AppError
 from app.core.permissions import CurrentUser, require_permission
 from app.core.security import enforce_csrf
@@ -67,6 +68,18 @@ def update_setting(
     defn = SETTINGS_REGISTRY[key]
     try:
         normalized = validate_setting_value(key, payload.value)
+    except ValidationError as exc:
+        fields: dict[str, str] = {}
+        for err in exc.errors():
+            loc = list(err.get("loc") or ())
+            if key == "centre_hours" and len(loc) == 1:
+                field_path = f"value.{loc[0]}.close"
+            elif loc:
+                field_path = "value." + ".".join(str(p) for p in loc)
+            else:
+                field_path = "value"
+            fields.setdefault(field_path, str(err.get("msg") or "Invalid setting value.").removeprefix("Value error, "))
+        raise FieldValidationError(fields) from exc
     except Exception as exc:
         raise AppError(status.HTTP_422_UNPROCESSABLE_CONTENT, "INVALID_SETTING_VALUE", str(exc)) from exc
 

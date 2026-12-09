@@ -35,18 +35,23 @@ class DayHoursValue(BaseModel):
     @field_validator("open", "close")
     @classmethod
     def _validate_hhmm(cls, value: str | None) -> str | None:
-        if value is None or value == "":
+        if value is None:
             return None
-        if not _TIME_RE.match(value):
-            raise ValueError("Time must be HH:MM in 24-hour format")
-        return value
+        if not isinstance(value, str):
+            raise ValueError("Time must be HH:MM in 24-hour format (00:00 to 23:59).")
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if not _TIME_RE.match(cleaned):
+            raise ValueError("Time must be HH:MM in 24-hour format (00:00 to 23:59).")
+        return cleaned
 
     @model_validator(mode="after")
     def _validate_order(self) -> "DayHoursValue":
         if (self.open is None) != (self.close is None):
-            raise ValueError("Both open and close times must be set, or leave both blank for closed")
+            raise ValueError("Both open and close times must be set, or tick Closed.")
         if self.open is not None and self.close is not None and self.close <= self.open:
-            raise ValueError("Closing time must be after opening time")
+            raise ValueError("Closing time must be after opening time.")
         return self
 
 

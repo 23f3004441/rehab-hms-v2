@@ -17,12 +17,15 @@ from app.schemas.calendar import (
     LeaveCreateRequest,
     LeaveCreateResponse,
     LeaveOut,
+    WorkingHoursCopyRequest,
+    WorkingHoursCopyResponse,
     WorkingHoursReplaceRequest,
     WorkingHoursReplaceResponse,
     WorkingHoursRowOut,
 )
 from app.services.hr_schedule_service import (
     cancel_leave,
+    copy_staff_working_hours,
     create_approved_leave,
     get_staff_working_hours,
     list_leaves,
@@ -51,6 +54,15 @@ def api_replace_working_hours(
     db: Session = Depends(get_db),
 ) -> WorkingHoursReplaceResponse:
     return replace_staff_working_hours(db, ctx, staff_id, payload)
+
+
+@router.post("/api/hr/working-hours/copy", response_model=WorkingHoursCopyResponse)
+def api_copy_working_hours(
+    payload: WorkingHoursCopyRequest,
+    ctx: CurrentUser = Depends(require_permission("admin", "edit")),
+    db: Session = Depends(get_db),
+) -> WorkingHoursCopyResponse:
+    return copy_staff_working_hours(db, ctx, payload)
 
 
 @router.get("/api/leave", response_model=list[LeaveOut])

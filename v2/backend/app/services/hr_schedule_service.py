@@ -31,11 +31,14 @@ from app.schemas.calendar import (
     LeaveCreateResponse,
     LeaveOut,
     ScheduleClashOut,
+    WorkingHoursCopyRequest,
+    WorkingHoursCopyResponse,
+    WorkingHoursCopyTargetOut,
     WorkingHoursReplaceRequest,
     WorkingHoursReplaceResponse,
     WorkingHoursRowOut,
 )
-from app.services.availability import get_staff_working_windows, utc_to_local
+from app.services.availability import get_staff_working_windows, is_staff_schedulable, utc_to_local
 
 
 def _ensure_branch_staff(db: Session, branch_id: int, staff_id: int) -> Staff:
@@ -164,6 +167,30 @@ def replace_staff_working_hours(
     db.flush()
 
     # Check future booked appointments outside the replaced schedule
+    warnings = _find_future_working_hours_clashes(db, ctx, staff_id)
+
+    write_audit(
+        db,
+        ctx,
+        action="working_hours.replace",
+        entity_type="staff",
+        entity_id=staff_id,
+        before={"rows": before},
+        after={"rows": _wh_snapshot(new_objs), "clashing_future_appointments": len(warnings)},
+    )
+    db.commit()
+    ordered = sorted(new_objs, key=lambda r: (r.weekday, r.start_time, r.id))
+    return WorkingHoursReplaceResponse(
+        rows=[_wh_row_out(r) for r in ordered],
+        warnings=warnings,
+    )
+
+
+def _find_future_working_hours_clashes(
+    db: Session,
+    ctx: CurrentUser,
+    staff_id: int,
+) -> list[ScheduleClashOut]:
     now = utc_now()
     future_appts = db.execute(
         select(Appointment, Patient.full_name)
@@ -205,21 +232,119 @@ def replace_staff_working_hours(
                     kind=AppointmentKind(appt.kind),
                 )
             )
+    return warnings
 
-    write_audit(
-        db,
-        ctx,
-        action="working_hours.replace",
-        entity_type="staff",
-        entity_id=staff_id,
-        before={"rows": before},
-        after={"rows": _wh_snapshot(new_objs), "clashing_future_appointments": len(warnings)},
-    )
+
+def copy_staff_working_hours(
+    db: Session,
+    ctx: CurrentUser,
+    payload: WorkingHoursCopyRequest,
+) -> WorkingHoursCopyResponse:
+    """Copy a staff member's shifts to one or more schedulable branch clinicians atomically."""
+    _ensure_branch_staff(db, ctx.branch_id, payload.from_staff_id)
+    src_rows = db.scalars(
+        select(WorkingHours)
+        .where(WorkingHours.staff_id == payload.from_staff_id, WorkingHours.branch_id == ctx.branch_id)
+        .order_by(WorkingHours.weekday.asc(), WorkingHours.start_time.asc(), WorkingHours.id.asc())
+    ).all()
+    if not src_rows:
+        raise FieldValidationError({"from_staff_id": "Source staff member has no saved shifts to copy."})
+
+    target_summaries: list[WorkingHoursCopyTargetOut] = []
+    for target_id in payload.to_staff_ids:
+        target_staff = db.scalar(
+            select(Staff)
+            .join(StaffBranch, StaffBranch.staff_id == Staff.id)
+            .where(Staff.id == target_id, StaffBranch.branch_id == ctx.branch_id)
+        )
+        if target_staff is None or target_staff.status != StaffStatus.ACTIVE.value:
+            raise FieldValidationError({"to_staff_ids": f"Target staff #{target_id} is not active in this branch."})
+        if not is_staff_schedulable(db, branch_id=ctx.branch_id, staff_id=target_id):
+            raise FieldValidationError(
+                {"to_staff_ids": f"{target_staff.full_name} is not schedulable (requires an active Doctor or Therapist role)."}
+            )
+
+        existing_rows = list(
+            db.scalars(
+                select(WorkingHours)
+                .where(WorkingHours.staff_id == target_id, WorkingHours.branch_id == ctx.branch_id)
+                .order_by(WorkingHours.weekday.asc(), WorkingHours.start_time.asc(), WorkingHours.id.asc())
+            ).all()
+        )
+        before_snap = _wh_snapshot(existing_rows)
+
+        if payload.mode == "replace":
+            db.execute(
+                delete(WorkingHours).where(
+                    WorkingHours.staff_id == target_id,
+                    WorkingHours.branch_id == ctx.branch_id,
+                )
+            )
+            final_rows: list[WorkingHours] = []
+        else:
+            final_rows = list(existing_rows)
+            for src in src_rows:
+                for ex in existing_rows:
+                    if ex.weekday == src.weekday and _date_windows_overlap(
+                        ex.valid_from, ex.valid_to, src.valid_from, src.valid_to
+                    ):
+                        if src.start_time < ex.end_time and src.end_time > ex.start_time:
+                            raise FieldValidationError(
+                                {
+                                    "to_staff_ids": (
+                                        f"Copied shift ({src.start_time.strftime('%H:%M')}-{src.end_time.strftime('%H:%M')}) "
+                                        f"overlaps an existing shift for {target_staff.full_name}."
+                                    )
+                                }
+                            )
+
+        for src in src_rows:
+            cloned = WorkingHours(
+                staff_id=target_id,
+                branch_id=ctx.branch_id,
+                weekday=src.weekday,
+                start_time=src.start_time,
+                end_time=src.end_time,
+                shift_label=src.shift_label,
+                valid_from=src.valid_from,
+                valid_to=src.valid_to,
+                created_by_staff_id=ctx.staff_id,
+                updated_by_staff_id=ctx.staff_id,
+            )
+            db.add(cloned)
+            final_rows.append(cloned)
+
+        db.flush()
+        warnings = _find_future_working_hours_clashes(db, ctx, target_id)
+        write_audit(
+            db,
+            ctx,
+            action="working_hours.copy",
+            entity_type="staff",
+            entity_id=target_id,
+            before={"rows": before_snap},
+            after={
+                "rows": _wh_snapshot(final_rows),
+                "copied_from_staff_id": payload.from_staff_id,
+                "mode": payload.mode,
+                "clashing_future_appointments": len(warnings),
+            },
+            reason=f"Copied working hours from staff #{payload.from_staff_id} ({payload.mode})",
+        )
+        target_summaries.append(
+            WorkingHoursCopyTargetOut(
+                staff_id=target_id,
+                staff_name=target_staff.full_name,
+                copied_count=len(src_rows),
+                warnings=warnings,
+            )
+        )
+
     db.commit()
-    ordered = sorted(new_objs, key=lambda r: (r.weekday, r.start_time, r.id))
-    return WorkingHoursReplaceResponse(
-        rows=[_wh_row_out(r) for r in ordered],
-        warnings=warnings,
+    return WorkingHoursCopyResponse(
+        mode=payload.mode,
+        from_staff_id=payload.from_staff_id,
+        targets=target_summaries,
     )
 
 

@@ -438,6 +438,48 @@ class WorkingHoursReplaceResponse(BaseModel):
     warnings: list[ScheduleClashOut] = Field(default_factory=list)
 
 
+class WorkingHoursCopyRequest(StrictRequestModel):
+    from_staff_id: int
+    to_staff_ids: list[int] = Field(min_length=1, max_length=50)
+    mode: Literal["replace", "add"]
+
+    @field_validator("from_staff_id", mode="before")
+    @classmethod
+    def _v_from_id(cls, v: int) -> int:
+        return validate_whole_int(v, minimum=1, field_label="Source staff ID")
+
+    @field_validator("to_staff_ids", mode="before")
+    @classmethod
+    def _v_to_ids(cls, v: list[int]) -> list[int]:
+        if not isinstance(v, list):
+            raise ValueError("Target staff IDs must be a list.")
+        if len(v) < 1 or len(v) > 50:
+            raise ValueError("Select between 1 and 50 target staff members.")
+        cleaned = [validate_whole_int(x, minimum=1, field_label="Target staff ID") for x in v]
+        if len(set(cleaned)) != len(cleaned):
+            raise ValueError("Duplicate staff members in target list.")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _v_not_self(self) -> "WorkingHoursCopyRequest":
+        if self.from_staff_id in self.to_staff_ids:
+            raise ValueError("Source staff member cannot be included in target staff list.")
+        return self
+
+
+class WorkingHoursCopyTargetOut(BaseModel):
+    staff_id: int
+    staff_name: str
+    copied_count: int
+    warnings: list[ScheduleClashOut] = Field(default_factory=list)
+
+
+class WorkingHoursCopyResponse(BaseModel):
+    mode: Literal["replace", "add"]
+    from_staff_id: int
+    targets: list[WorkingHoursCopyTargetOut] = Field(default_factory=list)
+
+
 class LeaveCreateRequest(StrictRequestModel):
     staff_id: int
     leave_type_value: str
