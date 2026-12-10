@@ -1,0 +1,103 @@
+{
+  "menus": [
+    "Home",
+    "Patients",
+    "Calendar",
+    "Inpatient",
+    "Billing",
+    "Pharmacy",
+    "Lab",
+    "Reports",
+    "Admin"
+  ],
+  "screens": [
+    {
+      "id": "Admin",
+      "label": "Admin",
+      "module": "screens/admin.js",
+      "permission": "admin",
+      "route": null,
+      "sidebar_group": "Admin"
+    },
+    {
+      "id": "Billing",
+      "label": "Billing",
+      "module": "screens/placeholder.js",
+      "permission": null,
+      "route": null,
+      "sidebar_group": "Billing"
+    },
+    {
+      "id": "Calendar",
+      "label": "Calendar",
+      "module": "screens/calendar.js",
+      "permission": "calendar.book",
+      "route": "#/calendar",
+      "sidebar_group": "Calendar"
+    },
+    {
+      "id": "Home",
+      "label": "Home",
+      "module": "screens/home.js",
+      "permission": null,
+      "route": null,
+      "sidebar_group": "Home"
+    },
+    {
+      "id": "Inpatient",
+      "label": "Inpatient",
+      "module": "screens/placeholder.js",
+      "permission": null,
+      "route": null,
+      "sidebar_group": "Inpatient"
+    },
+    {
+      "id": "Lab",
+      "label": "Lab",
+      "module": "screens/placeholder.js",
+      "permission": null,
+      "route": null,
+      "sidebar_group": "Lab"
+    },
+    {
+      "id": "Patients",
+      "label": "Patients",
+      "module": "screens/patients.js",
+      "permission": "patients.list",
+      "route": "#/patients",
+      "sidebar_group": "Patients"
+    },
+    {
+      "id": "PatientRecord",
+      "label": "Patient record",
+      "module": "screens/patient_record.js",
+      "permission": "patients.list",
+      "route": "#/patients/:id",
+      "sidebar_group": "Patients"
+    },
+    {
+      "id": "PatientRegister",
+      "label": "Register patient",
+      "module": "screens/patient_register.js",
+      "permission": "patients.register",
+      "route": "#/patients/register",
+      "sidebar_group": "Patients"
+    },
+    {
+      "id": "Pharmacy",
+      "label": "Pharmacy",
+      "module": "screens/placeholder.js",
+      "permission": null,
+      "route": null,
+      "sidebar_group": "Pharmacy"
+    },
+    {
+      "id": "Reports",
+      "label": "Reports",
+      "module": "screens/placeholder.js",
+      "permission": null,
+      "route": null,
+      "sidebar_group": "Reports"
+    }
+  ]
+}

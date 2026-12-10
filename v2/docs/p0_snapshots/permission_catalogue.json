@@ -1,0 +1,156 @@
+[
+  {
+    "area": "admin",
+    "key": "admin",
+    "kind": "access",
+    "label": "Configure branch, staff, roles, and catalogues",
+    "max_level": "edit"
+  },
+  {
+    "area": "approvals",
+    "key": "approve.discount",
+    "kind": "approval",
+    "label": "Approve discounts above limit",
+    "max_level": "yes"
+  },
+  {
+    "area": "approvals",
+    "key": "approve.refund",
+    "kind": "approval",
+    "label": "Approve patient refunds",
+    "max_level": "yes"
+  },
+  {
+    "area": "approvals",
+    "key": "approve.reopen_day",
+    "kind": "approval",
+    "label": "Approve reopening a closed business date",
+    "max_level": "yes"
+  },
+  {
+    "area": "approvals",
+    "key": "approve.waive_dues",
+    "kind": "approval",
+    "label": "Approve dues waivers",
+    "max_level": "yes"
+  },
+  {
+    "area": "clinical",
+    "key": "assessment",
+    "kind": "access",
+    "label": "Perform and view clinical assessments",
+    "max_level": "edit"
+  },
+  {
+    "area": "billing",
+    "key": "billing.collect",
+    "kind": "access",
+    "label": "Create invoices and collect payments",
+    "max_level": "edit"
+  },
+  {
+    "area": "scheduling",
+    "key": "calendar.book",
+    "kind": "access",
+    "label": "View and book appointments",
+    "max_level": "edit"
+  },
+  {
+    "area": "care_plan",
+    "key": "careplan.clinical",
+    "kind": "access",
+    "label": "Author and view clinical care plans",
+    "max_level": "edit"
+  },
+  {
+    "area": "care_plan",
+    "key": "careplan.pricing",
+    "kind": "access",
+    "label": "Price care plans and quotations",
+    "max_level": "edit"
+  },
+  {
+    "area": "inpatient",
+    "key": "inpatient.admit",
+    "kind": "access",
+    "label": "Admit and assign beds for inpatients",
+    "max_level": "edit"
+  },
+  {
+    "area": "inpatient",
+    "key": "inpatient.ward",
+    "kind": "access",
+    "label": "Manage inpatient ward nursing tasks and handovers",
+    "max_level": "edit"
+  },
+  {
+    "area": "lab",
+    "key": "lab",
+    "kind": "access",
+    "label": "Manage lab requests, results, and referrals",
+    "max_level": "edit"
+  },
+  {
+    "area": "scope",
+    "key": "patients.break_glass",
+    "kind": "scope",
+    "label": "Emergency break-glass patient access",
+    "max_level": "yes"
+  },
+  {
+    "area": "patients",
+    "key": "patients.list",
+    "kind": "access",
+    "label": "View patient list and search",
+    "max_level": "edit"
+  },
+  {
+    "area": "patients",
+    "key": "patients.register",
+    "kind": "access",
+    "label": "Register and edit patients",
+    "max_level": "edit"
+  },
+  {
+    "area": "scope",
+    "key": "patients.see_all",
+    "kind": "scope",
+    "label": "View patients across all clinicians",
+    "max_level": "yes"
+  },
+  {
+    "area": "pharmacy",
+    "key": "pharmacy",
+    "kind": "access",
+    "label": "Manage pharmacy stock and dispenses",
+    "max_level": "edit"
+  },
+  {
+    "area": "treatment",
+    "key": "progress_discharge",
+    "kind": "access",
+    "label": "Manage progress reviews, discharge, and follow-ups",
+    "max_level": "edit"
+  },
+  {
+    "area": "reports",
+    "key": "reports",
+    "kind": "access",
+    "label": "Access clinical and financial reports",
+    "max_level": "edit"
+  },
+  {
+    "area": "treatment",
+    "key": "sessions",
+    "kind": "access",
+    "label": "Document and view therapy sessions",
+    "max_level": "edit"
+  },
+  {
+    "area": "clinical",
+    "key": "vitals.record",
+    "kind": "access",
+    "label": "View and record vitals",
+    "max_level": "edit"
+  }
+]

@@ -1,0 +1,173 @@
+[
+  {
+    "default": 90,
+    "description": "Maximum days ahead appointments can be booked (7 to 365).",
+    "group": "Appointments",
+    "key": "booking_horizon_days",
+    "label": "Booking horizon (days)",
+    "value_type": "int"
+  },
+  {
+    "default": 15,
+    "description": "Slot start alignment grid in minutes (5 to 60).",
+    "group": "Appointments",
+    "key": "calendar_grid_minutes",
+    "label": "Calendar grid interval (minutes)",
+    "value_type": "int"
+  },
+  {
+    "default": {
+      "friday": {
+        "close": "19:00",
+        "open": "09:00"
+      },
+      "monday": {
+        "close": "19:00",
+        "open": "09:00"
+      },
+      "saturday": {
+        "close": "17:00",
+        "open": "09:00"
+      },
+      "sunday": {
+        "close": null,
+        "open": null
+      },
+      "thursday": {
+        "close": "19:00",
+        "open": "09:00"
+      },
+      "tuesday": {
+        "close": "19:00",
+        "open": "09:00"
+      },
+      "wednesday": {
+        "close": "19:00",
+        "open": "09:00"
+      }
+    },
+    "description": "Per-weekday centre opening and closing times (HH:MM or null when closed).",
+    "group": "Appointments",
+    "key": "centre_hours",
+    "label": "Centre operating hours",
+    "value_type": "object"
+  },
+  {
+    "default": 30,
+    "description": "Days within which a returning patient reopens the previous episode (0 means every return opens a new episode).",
+    "group": "Follow-ups",
+    "key": "episode_window_days",
+    "label": "Episode reopen window (days)",
+    "value_type": "int"
+  },
+  {
+    "default": [
+      2,
+      6
+    ],
+    "description": "Post-discharge follow-up schedule in weeks.",
+    "group": "Follow-ups",
+    "key": "followup_weeks",
+    "label": "Follow-up weeks",
+    "value_type": "list[int]"
+  },
+  {
+    "default": 3,
+    "description": "No-show threshold before flagging patient appointments.",
+    "group": "Appointments",
+    "key": "noshow_limit",
+    "label": "No-show alert threshold",
+    "value_type": "int"
+  },
+  {
+    "default": [],
+    "description": "Header lines printed on receipts and clinical documents.",
+    "group": "Printing",
+    "key": "print_letterhead_lines",
+    "label": "Letterhead lines",
+    "value_type": "list[str]"
+  },
+  {
+    "default": null,
+    "description": "Document ID for the branch print logo, or null.",
+    "group": "Printing",
+    "key": "print_logo_document_id",
+    "label": "Print logo document ID",
+    "value_type": "int|null"
+  },
+  {
+    "default": "",
+    "description": "Branch print prefix string.",
+    "group": "Printing",
+    "key": "print_prefix",
+    "label": "Print document prefix",
+    "value_type": "str"
+  },
+  {
+    "default": "",
+    "description": "Footer text printed on billing receipts.",
+    "group": "Printing",
+    "key": "print_receipt_footer",
+    "label": "Receipt footer text",
+    "value_type": "str"
+  },
+  {
+    "default": 15,
+    "description": "Default quotation validity in days.",
+    "group": "Money rules",
+    "key": "quotation_valid_days",
+    "label": "Quotation validity (days)",
+    "value_type": "int"
+  },
+  {
+    "default": {
+      "mode": "partial",
+      "partial_percent": 100
+    },
+    "description": "Refund mode (full|partial|none) and partial_percent (0-100).",
+    "group": "Money rules",
+    "key": "refund_policy",
+    "label": "Refund policy",
+    "value_type": "object"
+  },
+  {
+    "default": 45,
+    "description": "Default duration in minutes for assessment slots.",
+    "group": "Appointments",
+    "key": "slot_minutes_assessment",
+    "label": "Assessment slot duration (minutes)",
+    "value_type": "int"
+  },
+  {
+    "default": 20,
+    "description": "Default duration in minutes for follow-up slots.",
+    "group": "Appointments",
+    "key": "slot_minutes_followup",
+    "label": "Follow-up slot duration (minutes)",
+    "value_type": "int"
+  },
+  {
+    "default": 60,
+    "description": "Default duration in minutes for home-visit slots.",
+    "group": "Appointments",
+    "key": "slot_minutes_home_visit",
+    "label": "Home visit slot duration (minutes)",
+    "value_type": "int"
+  },
+  {
+    "default": 45,
+    "description": "Default duration in minutes for therapy session slots.",
+    "group": "Appointments",
+    "key": "slot_minutes_session",
+    "label": "Therapy session slot duration (minutes)",
+    "value_type": "int"
+  },
+  {
+    "default": 7,
+    "description": "Days after registration with no appointment before flagging.",
+    "group": "Follow-ups",
+    "key": "unattended_registration_flag_days",
+    "label": "Unattended registration flag (days)",
+    "value_type": "int"
+  }
+]

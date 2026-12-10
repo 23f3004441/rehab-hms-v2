@@ -1,0 +1,450 @@
+{
+  "max_body_bytes": 1048576,
+  "rules": {
+    "aadhaar": {
+      "autocomplete": "off",
+      "filter_mode": "fixed_digits",
+      "first_digit": "[2-9]",
+      "html_type": "tel",
+      "input_mode": "numeric",
+      "kind": "aadhaar",
+      "max_length": 12,
+      "message": "Enter a 12 digit Aadhaar number starting with 2 to 9 (digits only).",
+      "min_length": 12,
+      "pattern": "^[2-9][0-9]{11}$",
+      "reject_all_identical": true
+    },
+    "age_years": {
+      "filter_mode": "digits",
+      "html_type": "text",
+      "input_mode": "numeric",
+      "kind": "integer",
+      "max": 120,
+      "max_length": 3,
+      "message": "Enter a whole number between 0 and 120.",
+      "min": 0,
+      "step": 1
+    },
+    "autocorrect_replacement": {
+      "html_type": "text",
+      "kind": "text",
+      "max_length": 60,
+      "message": "Replacement must be 1 to 60 characters.",
+      "min_length": 1
+    },
+    "autocorrect_typed": {
+      "html_type": "text",
+      "kind": "text",
+      "max_length": 60,
+      "message": "Shortcut must be 1 to 60 characters.",
+      "min_length": 1
+    },
+    "booking_date": {
+      "html_type": "date",
+      "kind": "date",
+      "max": "2027-03-10",
+      "message": "Booking date must be between 2026-12-10 and 2027-03-10.",
+      "min": "2026-12-10"
+    },
+    "clinical_decimal": {
+      "decimals": 2,
+      "filter_mode": "signed_decimal",
+      "html_type": "text",
+      "input_mode": "decimal",
+      "kind": "decimal",
+      "max": 100000,
+      "max_length": 12,
+      "message": "Enter a valid number with at most 2 decimal places.",
+      "min": -100000,
+      "pattern": "^-?[0-9]+(?:\\.[0-9]{1,2})?$"
+    },
+    "dob": {
+      "html_type": "date",
+      "kind": "date",
+      "max": "2026-12-10",
+      "message": "Date of birth must be between 1906-01-01 and 2026-12-10.",
+      "min": "1906-01-01"
+    },
+    "due_date": {
+      "html_type": "date",
+      "kind": "date",
+      "max": "2100-12-31",
+      "message": "Due date must be between 2000-01-01 and 2100-12-31.",
+      "min": "2000-01-01"
+    },
+    "email": {
+      "filter_mode": "no_spaces",
+      "html_type": "email",
+      "kind": "email",
+      "lowercase": true,
+      "max_length": 254,
+      "message": "Enter a valid email address, for example name@example.com.",
+      "min_length": 5,
+      "pattern": "^[^\\s@,;<>()]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+$"
+    },
+    "expected_duration_weeks": {
+      "filter_mode": "digits",
+      "html_type": "text",
+      "input_mode": "numeric",
+      "kind": "integer",
+      "max": 104,
+      "max_length": 3,
+      "message": "Enter a whole number between 1 and 104 weeks.",
+      "min": 1,
+      "step": 1
+    },
+    "followup_label": {
+      "html_type": "text",
+      "kind": "code",
+      "max_length": 60,
+      "message": "Use 2 to 60 characters: letters, digits, spaces, hyphens, or slashes.",
+      "min_length": 2,
+      "pattern": "^[A-Za-z0-9 /-]{2,60}$"
+    },
+    "holiday_date": {
+      "html_type": "date",
+      "kind": "date",
+      "max": "2031-12-10",
+      "message": "Holiday date must be between 2021-12-10 and 2031-12-10.",
+      "min": "2021-12-10"
+    },
+    "joined_on": {
+      "html_type": "date",
+      "kind": "date",
+      "max": "2026-12-10",
+      "message": "Joined date must be between 1950-01-01 and 2026-12-10.",
+      "min": "1950-01-01"
+    },
+    "long_text": {
+      "html_type": "textarea",
+      "kind": "long_text",
+      "max_length": 2000,
+      "message": "Must be 1 to 2000 characters.",
+      "min_length": 1,
+      "multiline": true
+    },
+    "money": {
+      "allow_zero": true,
+      "decimals": 2,
+      "filter_mode": "money",
+      "html_type": "text",
+      "input_mode": "decimal",
+      "kind": "decimal",
+      "max": 9999999.99,
+      "max_length": 10,
+      "message": "Enter an amount up to 99,99,999.99 with at most 2 decimal places.",
+      "min": 0,
+      "pattern": "^[0-9]+(?:\\.[0-9]{1,2})?$"
+    },
+    "money_nonzero": {
+      "allow_zero": false,
+      "decimals": 2,
+      "filter_mode": "money",
+      "html_type": "text",
+      "input_mode": "decimal",
+      "kind": "decimal",
+      "max": 9999999.99,
+      "max_length": 10,
+      "message": "Enter an amount greater than 0 with at most 2 decimal places.",
+      "min": 0.01,
+      "pattern": "^[0-9]+(?:\\.[0-9]{1,2})?$"
+    },
+    "other_id": {
+      "autocomplete": "off",
+      "filter_mode": "alnum",
+      "html_type": "tel",
+      "input_mode": "text",
+      "kind": "other_id",
+      "max_length": 20,
+      "message": "Enter 5 to 20 letters or digits with no spaces or symbols.",
+      "min_length": 5,
+      "pattern": "^[A-Za-z0-9]{5,20}$"
+    },
+    "page": {
+      "filter_mode": "digits",
+      "html_type": "text",
+      "input_mode": "numeric",
+      "kind": "integer",
+      "max": 1000000,
+      "max_length": 7,
+      "message": "Page must be at least 1.",
+      "min": 1,
+      "step": 1
+    },
+    "page_size": {
+      "filter_mode": "digits",
+      "html_type": "text",
+      "input_mode": "numeric",
+      "kind": "integer",
+      "max": 100,
+      "max_length": 3,
+      "message": "Page size must be between 1 and 100.",
+      "min": 1,
+      "step": 1
+    },
+    "password": {
+      "html_type": "password",
+      "kind": "password",
+      "max_length": 128,
+      "message": "Password must be 8 to 128 characters.",
+      "min_length": 8
+    },
+    "password_login": {
+      "html_type": "password",
+      "kind": "password",
+      "max_length": 128,
+      "message": "Password is required (max 128 characters).",
+      "min_length": 1
+    },
+    "percent": {
+      "decimals": 2,
+      "filter_mode": "money",
+      "html_type": "text",
+      "input_mode": "decimal",
+      "kind": "decimal",
+      "max": 100,
+      "max_length": 6,
+      "message": "Enter a percentage between 0 and 100 with up to 2 decimal places.",
+      "min": 0,
+      "pattern": "^[0-9]+(?:\\.[0-9]{1,2})?$"
+    },
+    "percent_int": {
+      "filter_mode": "digits",
+      "html_type": "text",
+      "input_mode": "numeric",
+      "kind": "integer",
+      "max": 100,
+      "max_length": 3,
+      "message": "Enter a whole number between 0 and 100.",
+      "min": 0,
+      "step": 1
+    },
+    "person_name": {
+      "filter_mode": "person_name",
+      "flags": "u",
+      "html_type": "text",
+      "kind": "person_name",
+      "max_length": 100,
+      "message": "Enter a valid name (2 to 100 letters; spaces, dots, hyphens, and apostrophes only).",
+      "min_length": 2,
+      "min_letters": 2,
+      "pattern": "^[\\p{L}][\\p{L}\\p{M} .'\\-]*[\\p{L}\\p{M}.]$"
+    },
+    "phone_org": {
+      "filter_mode": "phone_org",
+      "html_type": "tel",
+      "input_mode": "numeric",
+      "kind": "phone_org",
+      "max_length": 12,
+      "message": "Enter a valid mobile number or 8 to 12 digit landline number.",
+      "min_length": 8,
+      "pattern": "^(?:0[1-9][0-9]{6,10}|[1-9][0-9]{7,11})$",
+      "reject_all_identical": true,
+      "strip_india_prefix_on_paste": true
+    },
+    "phone_person": {
+      "filter_mode": "phone",
+      "first_digit": "[6-9]",
+      "html_type": "tel",
+      "input_mode": "numeric",
+      "kind": "phone_person",
+      "max_length": 10,
+      "message": "Enter a 10 digit mobile number starting with 6 to 9 (for example 9876543210).",
+      "min_length": 10,
+      "pattern": "^[6-9][0-9]{9}$",
+      "reject_all_identical": true,
+      "strip_india_prefix_on_paste": true
+    },
+    "pincode": {
+      "filter_mode": "fixed_digits",
+      "first_digit": "[1-9]",
+      "html_type": "tel",
+      "input_mode": "numeric",
+      "kind": "pincode",
+      "max_length": 6,
+      "message": "Enter a valid 6 digit pincode starting with 1 to 9.",
+      "min_length": 6,
+      "pattern": "^[1-9][0-9]{5}$"
+    },
+    "positive_id": {
+      "filter_mode": "digits",
+      "html_type": "text",
+      "input_mode": "numeric",
+      "kind": "integer",
+      "max": 2147483647,
+      "max_length": 10,
+      "message": "Enter a positive whole number.",
+      "min": 1,
+      "step": 1
+    },
+    "reason_500": {
+      "html_type": "textarea",
+      "kind": "reason",
+      "max_length": 500,
+      "message": "Please enter a clear reason between 10 and 500 characters.",
+      "min_length": 10,
+      "multiline": true,
+      "reject_repeated_char": true
+    },
+    "reason_long": {
+      "html_type": "textarea",
+      "kind": "reason",
+      "max_length": 2000,
+      "message": "Please enter a clear reason of at least 10 characters.",
+      "min_length": 10,
+      "multiline": true,
+      "reject_repeated_char": true
+    },
+    "reason_short": {
+      "html_type": "textarea",
+      "kind": "reason",
+      "max_length": 2000,
+      "message": "Please enter a clear reason of at least 3 characters.",
+      "min_length": 3,
+      "multiline": true,
+      "reject_repeated_char": true
+    },
+    "registration_no": {
+      "filter_mode": "reg_no",
+      "html_type": "text",
+      "kind": "code",
+      "max_length": 30,
+      "message": "Use 3 to 30 letters, digits, slashes, or hyphens.",
+      "min_length": 3,
+      "pattern": "^[A-Za-z0-9/-]{3,30}$"
+    },
+    "reorder_level": {
+      "filter_mode": "digits",
+      "html_type": "text",
+      "input_mode": "numeric",
+      "kind": "integer",
+      "max": 1000000,
+      "max_length": 7,
+      "message": "Enter a whole number between 0 and 1000000.",
+      "min": 0,
+      "step": 1
+    },
+    "search_query": {
+      "html_type": "search",
+      "kind": "search",
+      "max_length": 100,
+      "message": "Search text must be 100 characters or fewer.",
+      "min_length": 0
+    },
+    "sessions_count": {
+      "filter_mode": "digits",
+      "html_type": "text",
+      "input_mode": "numeric",
+      "kind": "integer",
+      "max": 200,
+      "max_length": 3,
+      "message": "Enter a whole number between 1 and 200.",
+      "min": 1,
+      "step": 1
+    },
+    "short_code": {
+      "html_type": "text",
+      "kind": "code",
+      "max_length": 60,
+      "message": "Use 1 to 60 letters, digits, dots, underscores, slashes, or hyphens.",
+      "min_length": 1,
+      "pattern": "^[A-Za-z0-9._/-]{1,60}$"
+    },
+    "short_text": {
+      "html_type": "text",
+      "kind": "text",
+      "max_length": 200,
+      "message": "Must be 1 to 200 characters.",
+      "min_length": 1
+    },
+    "sort_order": {
+      "filter_mode": "digits",
+      "html_type": "text",
+      "input_mode": "numeric",
+      "kind": "integer",
+      "max": 10000,
+      "max_length": 5,
+      "message": "Enter a whole number between 0 and 10000.",
+      "min": 0,
+      "step": 1
+    },
+    "tax_basis_points": {
+      "filter_mode": "digits",
+      "html_type": "text",
+      "input_mode": "numeric",
+      "kind": "integer",
+      "max": 10000,
+      "max_length": 5,
+      "message": "Enter a whole number between 0 and 10000.",
+      "min": 0,
+      "step": 1
+    },
+    "time_hhmm": {
+      "filter_mode": "time_hhmm",
+      "html_type": "text",
+      "input_mode": "numeric",
+      "kind": "text",
+      "max_length": 5,
+      "message": "Enter time as HH:MM in 24-hour format (00:00 to 23:59).",
+      "min_length": 5,
+      "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+    },
+    "username": {
+      "filter_mode": "username",
+      "html_type": "text",
+      "kind": "code",
+      "lowercase": true,
+      "max_length": 30,
+      "message": "Use 3 to 30 lowercase letters, digits, dots, underscores, or hyphens, starting with a letter.",
+      "min_length": 3,
+      "pattern": "^[a-z][a-z0-9._-]{2,29}$"
+    },
+    "username_login": {
+      "html_type": "text",
+      "kind": "text",
+      "max_length": 100,
+      "message": "Enter your username.",
+      "min_length": 1
+    },
+    "valid_days": {
+      "filter_mode": "digits",
+      "html_type": "text",
+      "input_mode": "numeric",
+      "kind": "integer",
+      "max": 3650,
+      "max_length": 4,
+      "message": "Enter a whole number between 1 and 3650.",
+      "min": 1,
+      "step": 1
+    },
+    "vital_age_years": {
+      "filter_mode": "digits",
+      "html_type": "text",
+      "input_mode": "numeric",
+      "kind": "integer",
+      "max": 150,
+      "max_length": 3,
+      "message": "Enter a whole number between 0 and 150.",
+      "min": 0,
+      "step": 1
+    },
+    "weekday": {
+      "filter_mode": "digits",
+      "html_type": "text",
+      "input_mode": "numeric",
+      "kind": "integer",
+      "max": 6,
+      "max_length": 1,
+      "message": "Weekday must be between 0 (Monday) and 6 (Sunday).",
+      "min": 0,
+      "step": 1
+    },
+    "working_hours_date": {
+      "html_type": "date",
+      "kind": "date",
+      "max": "2036-12-10",
+      "message": "Date must be between 1950-01-01 and 2036-12-10.",
+      "min": "1950-01-01"
+    }
+  }
+}

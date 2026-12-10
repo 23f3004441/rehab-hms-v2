@@ -1,0 +1,602 @@
+[
+  {
+    "method": "POST",
+    "path": "/api/appointments",
+    "permission": "calendar.book:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/appointments/{appointment_id}",
+    "permission": "calendar.book:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/appointments/{appointment_id}/cancel",
+    "permission": "calendar.book:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/appointments/{appointment_id}/check-in",
+    "permission": "calendar.book:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/appointments/{appointment_id}/no-show",
+    "permission": "calendar.book:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/appointments/{appointment_id}/reschedule",
+    "permission": "calendar.book:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/audit",
+    "permission": "admin:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/change-password",
+    "permission": "auth:allow_pw_change"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/login",
+    "permission": "public"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/logout",
+    "permission": "auth:allow_pw_change"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/logout-all",
+    "permission": "auth:allow_pw_change"
+  },
+  {
+    "method": "GET",
+    "path": "/api/autocorrect",
+    "permission": "admin:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/autocorrect",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/autocorrect/{entry_id}",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/autocorrect/{entry_id}",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/branches",
+    "permission": "admin:view"
+  },
+  {
+    "method": "GET",
+    "path": "/api/calendar/availability",
+    "permission": "calendar.book:view"
+  },
+  {
+    "method": "GET",
+    "path": "/api/calendar/bookable-staff",
+    "permission": "calendar.book:view"
+  },
+  {
+    "method": "GET",
+    "path": "/api/calendar/day",
+    "permission": "calendar.book:view"
+  },
+  {
+    "method": "GET",
+    "path": "/api/calendar/next-available",
+    "permission": "calendar.book:view"
+  },
+  {
+    "method": "GET",
+    "path": "/api/calendar/today",
+    "permission": "calendar.book:view"
+  },
+  {
+    "method": "GET",
+    "path": "/api/calendar/week",
+    "permission": "calendar.book:view"
+  },
+  {
+    "method": "GET",
+    "path": "/api/catalogues/diagnoses",
+    "permission": "admin:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/diagnoses",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/catalogues/diagnoses/{diag_id}",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/diagnoses/{diag_id}/deactivate",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/catalogues/exercises",
+    "permission": "admin:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/exercises",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/catalogues/exercises/{exercise_id}",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/exercises/{exercise_id}/deactivate",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/catalogues/inventory-items",
+    "permission": "admin:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/inventory-items",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/catalogues/inventory-items/{item_id}",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/inventory-items/{item_id}/deactivate",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/catalogues/lab-tests",
+    "permission": "admin:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/lab-tests",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/catalogues/lab-tests/{test_id}",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/lab-tests/{test_id}/deactivate",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/catalogues/options",
+    "permission": "admin:view"
+  },
+  {
+    "method": "GET",
+    "path": "/api/catalogues/outcome-measures",
+    "permission": "admin:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/outcome-measures",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/catalogues/outcome-measures/{measure_id}",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/outcome-measures/{measure_id}/deactivate",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/catalogues/packages",
+    "permission": "admin:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/packages",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/catalogues/packages/{pkg_id}",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/packages/{pkg_id}/deactivate",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/catalogues/ref-items",
+    "permission": "admin:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/ref-items",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/catalogues/ref-items/{item_id}",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/ref-items/{item_id}/deactivate",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/catalogues/services",
+    "permission": "admin:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/services",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/catalogues/services/{item_id}",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/services/{item_id}/deactivate",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/catalogues/suppliers",
+    "permission": "admin:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/suppliers",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/catalogues/suppliers/{supplier_id}",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/suppliers/{supplier_id}/deactivate",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/catalogues/vital-ranges",
+    "permission": "admin:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/catalogues/vital-ranges",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/catalogues/vital-ranges/{range_id}",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/enquiries",
+    "permission": "patients.list:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/enquiries",
+    "permission": "patients.register:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/enquiries/{enquiry_id}",
+    "permission": "patients.list:view"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/enquiries/{enquiry_id}",
+    "permission": "patients.register:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/enquiries/{enquiry_id}/convert",
+    "permission": "patients.register:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/enquiries/{enquiry_id}/followups",
+    "permission": "patients.register:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/enquiries/{enquiry_id}/lost",
+    "permission": "patients.register:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/episodes/{episode_id}/reassign",
+    "permission": "calendar.book:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/episodes/{episode_id}/reassign-preview",
+    "permission": "calendar.book:view"
+  },
+  {
+    "method": "GET",
+    "path": "/api/followups",
+    "permission": "calendar.book:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/followups/{followup_id}/move-due-date",
+    "permission": "calendar.book:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/followups/{followup_id}/reminders",
+    "permission": "calendar.book:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/followups/{followup_id}/unreachable",
+    "permission": "calendar.book:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/health",
+    "permission": "public"
+  },
+  {
+    "method": "GET",
+    "path": "/api/holidays",
+    "permission": "admin:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/holidays",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/holidays/{holiday_id}",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/hr/working-hours/copy",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/leave",
+    "permission": "admin:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/leave",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/leave/{leave_id}/cancel",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/me",
+    "permission": "auth:allow_pw_change"
+  },
+  {
+    "method": "GET",
+    "path": "/api/patients",
+    "permission": "patients.list:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/patients",
+    "permission": "patients.register:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/patients/check-duplicate",
+    "permission": "patients.register:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/patients/options",
+    "permission": "patients.list|patients.register:view"
+  },
+  {
+    "method": "GET",
+    "path": "/api/patients/{patient_id}",
+    "permission": "patients.list:view"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/patients/{patient_id}",
+    "permission": "patients.register:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/patients/{patient_id}/allergies",
+    "permission": "patients.register:edit"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/patients/{patient_id}/allergies/{allergy_id}",
+    "permission": "patients.register:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/patients/{patient_id}/break-glass",
+    "permission": "scope:patients.break_glass"
+  },
+  {
+    "method": "POST",
+    "path": "/api/patients/{patient_id}/deactivate",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/patients/{patient_id}/episodes",
+    "permission": "patients.list:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/patients/{patient_id}/guardians",
+    "permission": "patients.register:edit"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/patients/{patient_id}/guardians/{guardian_id}",
+    "permission": "patients.register:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/patients/{patient_id}/guardians/{guardian_id}/deactivate",
+    "permission": "patients.register:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/patients/{patient_id}/reactivate",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/permissions",
+    "permission": "admin:view"
+  },
+  {
+    "method": "GET",
+    "path": "/api/roles",
+    "permission": "admin:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/roles",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/roles/{role_id}",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/roles/{role_id}/deactivate",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/roles/{role_id}/permissions",
+    "permission": "admin:view"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/roles/{role_id}/permissions",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/roles/{role_id}/reactivate",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/settings",
+    "permission": "admin:view"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/settings/{key}",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/staff",
+    "permission": "admin:view"
+  },
+  {
+    "method": "POST",
+    "path": "/api/staff",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/staff/{staff_id}",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/staff/{staff_id}/branches",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/staff/{staff_id}/deactivate",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/staff/{staff_id}/reactivate",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "POST",
+    "path": "/api/staff/{staff_id}/reset-password",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/staff/{staff_id}/roles",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/staff/{staff_id}/working-hours",
+    "permission": "admin:view"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/staff/{staff_id}/working-hours",
+    "permission": "admin:edit"
+  },
+  {
+    "method": "GET",
+    "path": "/api/validation-rules",
+    "permission": "auth:allow_pw_change"
+  }
+]
