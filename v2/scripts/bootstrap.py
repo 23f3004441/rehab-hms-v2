@@ -16,7 +16,17 @@ from app.core.settings_registry import get_default_settings  # noqa: E402
 from app.db.codes import CODE_PREFIXES, next_code  # noqa: E402
 from app.db.session import create_db_engine, create_session_factory  # noqa: E402
 from app.models.enums import PermissionKind, PermissionLevel, RefListKey  # noqa: E402
-from app.models.foundation import Branch, Permission, RefItem, Role, RolePermission, Setting  # noqa: E402
+from app.models.billing import ExpenseCategory  # noqa: E402
+from app.models.enums import ExpenseCategoryKind  # noqa: E402
+from app.models.foundation import (  # noqa: E402
+    Branch,
+    Department,
+    Permission,
+    RefItem,
+    Role,
+    RolePermission,
+    Setting,
+)
 
 PERMISSION_CATALOGUE: tuple[tuple[str, str, str, str, str], ...] = (
     ("patients.list", "patients", "View patient list and search", PermissionKind.ACCESS.value, PermissionLevel.EDIT.value),
@@ -39,6 +49,18 @@ PERMISSION_CATALOGUE: tuple[tuple[str, str, str, str, str], ...] = (
     ("approve.refund", "approvals", "Approve patient refunds", PermissionKind.APPROVAL.value, PermissionLevel.YES.value),
     ("approve.discount", "approvals", "Approve discounts above limit", PermissionKind.APPROVAL.value, PermissionLevel.YES.value),
     ("approve.reopen_day", "approvals", "Approve reopening a closed business date", PermissionKind.APPROVAL.value, PermissionLevel.YES.value),
+    ("billing.view", "billing", "View invoices, payments, packages, and balances", PermissionKind.ACCESS.value, PermissionLevel.EDIT.value),
+    ("billing.catalogue", "billing", "Manage services and rates", PermissionKind.ACCESS.value, PermissionLevel.EDIT.value),
+    ("billing.expenses", "billing", "Record and manage expenses and payables", PermissionKind.ACCESS.value, PermissionLevel.EDIT.value),
+    ("billing.reconcile", "billing", "Close and reconcile the day (cash and collections)", PermissionKind.ACCESS.value, PermissionLevel.EDIT.value),
+    ("reports.management", "reports", "View management reports", PermissionKind.ACCESS.value, PermissionLevel.EDIT.value),
+    ("reports.operations", "reports", "View operations reports", PermissionKind.ACCESS.value, PermissionLevel.EDIT.value),
+    ("reports.clinical", "reports", "View clinical reports", PermissionKind.ACCESS.value, PermissionLevel.EDIT.value),
+    ("reports.financial", "reports", "View financial reports", PermissionKind.ACCESS.value, PermissionLevel.EDIT.value),
+    ("reports.hr", "reports", "View HR reports", PermissionKind.ACCESS.value, PermissionLevel.EDIT.value),
+    ("approve.expense", "approvals", "Approve expenses", PermissionKind.APPROVAL.value, PermissionLevel.YES.value),
+    ("approve.credit_note", "approvals", "Approve credit notes", PermissionKind.APPROVAL.value, PermissionLevel.YES.value),
+    ("approve.payment_reversal", "approvals", "Approve payment reversals", PermissionKind.APPROVAL.value, PermissionLevel.YES.value),
     ("patients.see_all", "scope", "View patients across all clinicians", PermissionKind.SCOPE.value, PermissionLevel.YES.value),
     ("patients.break_glass", "scope", "Emergency break-glass patient access", PermissionKind.SCOPE.value, PermissionLevel.YES.value),
 )
@@ -121,6 +143,104 @@ DEFAULT_ROLE_DEFINITIONS: tuple[tuple[str, str, bool, dict[str, str]], ...] = (
             "lab": PermissionLevel.EDIT.value,
         },
     ),
+    (
+        "Finance Manager",
+        "Editable default role: billing oversight, expenses, day close, and financial approvals.",
+        False,
+        {
+            "billing.view": PermissionLevel.EDIT.value,
+            "billing.catalogue": PermissionLevel.EDIT.value,
+            "billing.expenses": PermissionLevel.EDIT.value,
+            "billing.reconcile": PermissionLevel.EDIT.value,
+            "reports": PermissionLevel.VIEW.value,
+            "reports.financial": PermissionLevel.VIEW.value,
+            "reports.management": PermissionLevel.VIEW.value,
+            "approve.refund": PermissionLevel.YES.value,
+            "approve.discount": PermissionLevel.YES.value,
+            "approve.expense": PermissionLevel.YES.value,
+            "approve.credit_note": PermissionLevel.YES.value,
+            "approve.payment_reversal": PermissionLevel.YES.value,
+        },
+    ),
+    (
+        "HR Manager",
+        "Editable default role: HR reports (no separate HR access keys exist yet).",
+        False,
+        {
+            "reports": PermissionLevel.VIEW.value,
+            "reports.hr": PermissionLevel.VIEW.value,
+        },
+    ),
+    (
+        "Operations Manager",
+        "Editable default role: operations and management reports.",
+        False,
+        {
+            "reports": PermissionLevel.VIEW.value,
+            "reports.operations": PermissionLevel.VIEW.value,
+            "reports.management": PermissionLevel.VIEW.value,
+        },
+    ),
+    (
+        "Clinical Head",
+        "Editable default role: clinical reports.",
+        False,
+        {
+            "reports": PermissionLevel.VIEW.value,
+            "reports.clinical": PermissionLevel.VIEW.value,
+        },
+    ),
+    (
+        "Department Head",
+        "Editable default role: operations and clinical reports (department scoping is built later).",
+        False,
+        {
+            "reports": PermissionLevel.VIEW.value,
+            "reports.operations": PermissionLevel.VIEW.value,
+            "reports.clinical": PermissionLevel.VIEW.value,
+        },
+    ),
+    (
+        "Management",
+        "Editable default role: all report families, view only.",
+        False,
+        {
+            "reports": PermissionLevel.VIEW.value,
+            "reports.management": PermissionLevel.VIEW.value,
+            "reports.operations": PermissionLevel.VIEW.value,
+            "reports.clinical": PermissionLevel.VIEW.value,
+            "reports.financial": PermissionLevel.VIEW.value,
+            "reports.hr": PermissionLevel.VIEW.value,
+        },
+    ),
+)
+
+# Starter lists below are editable defaults, not fixed data: admins may rename, deactivate, or add.
+STARTER_DEPARTMENTS: tuple[str, ...] = (
+    "Physiotherapy",
+    "Neuro rehabilitation",
+    "Orthopaedic",
+    "Sports",
+    "Paediatric",
+    "Post-operative rehabilitation",
+    "Occupational therapy",
+    "Speech therapy",
+    "Pain management",
+    "Fitness and wellness",
+)
+
+STARTER_EXPENSE_CATEGORIES: tuple[tuple[str, str], ...] = (
+    ("Salaries", ExpenseCategoryKind.SALARY.value),
+    ("Consultant fees", ExpenseCategoryKind.CONSULTANT.value),
+    ("Rent", ExpenseCategoryKind.RENT.value),
+    ("Utilities", ExpenseCategoryKind.UTILITIES.value),
+    ("Equipment", ExpenseCategoryKind.EQUIPMENT.value),
+    ("Consumables", ExpenseCategoryKind.CONSUMABLES.value),
+    ("Administrative", ExpenseCategoryKind.ADMINISTRATIVE.value),
+    ("Software", ExpenseCategoryKind.SOFTWARE.value),
+    ("Marketing", ExpenseCategoryKind.MARKETING.value),
+    ("Reimbursements", ExpenseCategoryKind.REIMBURSEMENT.value),
+    ("Other", ExpenseCategoryKind.OTHER.value),
 )
 
 STARTER_REF_ITEMS: dict[str, tuple[tuple[str, str], ...]] = {
@@ -134,6 +254,44 @@ STARTER_REF_ITEMS: dict[str, tuple[tuple[str, str], ...]] = {
         ("UPI", "UPI"),
         ("Card", "Card"),
         ("Bank transfer", "Bank transfer"),
+        ("Cheque", "Cheque"),
+        ("Online payment", "Online payment"),
+    ),
+    RefListKey.SERVICE_CATEGORY.value: (
+        ("Physiotherapy", "Physiotherapy"),
+        ("Rehabilitation", "Rehabilitation"),
+        ("Specialised therapy", "Specialised therapy"),
+        ("Fitness and wellness", "Fitness and wellness"),
+        ("Consultation", "Consultation"),
+        ("Assessment", "Assessment"),
+        ("Home visit", "Home visit"),
+        ("Other", "Other"),
+    ),
+    RefListKey.DISCOUNT_REASON.value: (
+        ("Promotional", "Promotional"),
+        ("Staff concession", "Staff concession"),
+        ("Management concession", "Management concession"),
+        ("Package discount", "Package discount"),
+        ("Service specific", "Service specific"),
+        ("Other", "Other"),
+    ),
+    RefListKey.COMPLAINT_CATEGORY.value: (
+        ("Service quality", "Service quality"),
+        ("Waiting time", "Waiting time"),
+        ("Staff behaviour", "Staff behaviour"),
+        ("Billing", "Billing"),
+        ("Facilities and cleanliness", "Facilities and cleanliness"),
+        ("Treatment outcome", "Treatment outcome"),
+        ("Other", "Other"),
+    ),
+    RefListKey.DISCONTINUATION_REASON.value: (
+        ("Cost", "Cost"),
+        ("Distance or travel", "Distance or travel"),
+        ("Recovered or goals met", "Recovered or goals met"),
+        ("Unsatisfied with service", "Unsatisfied with service"),
+        ("Moved to another provider", "Moved to another provider"),
+        ("Time constraints", "Time constraints"),
+        ("Other", "Other"),
     ),
     RefListKey.GUARDIAN_RELATIONSHIP.value: (
         ("Mother", "Mother"),
@@ -191,6 +349,7 @@ def run_bootstrap(session: Session) -> Branch:
     existing_perms = {
         perm.key: perm for perm in session.scalars(select(Permission)).all()
     }
+    new_perm_keys: list[str] = []
     for key, area, label, kind, max_level in PERMISSION_CATALOGUE:
         if key not in existing_perms:
             perm = Permission(
@@ -203,6 +362,7 @@ def run_bootstrap(session: Session) -> Branch:
             session.add(perm)
             session.flush()
             existing_perms[key] = perm
+            new_perm_keys.append(key)
 
     existing_roles = {role.name: role for role in session.scalars(select(Role)).all()}
     for role_name, description, is_system, grant_map in DEFAULT_ROLE_DEFINITIONS:
@@ -229,6 +389,48 @@ def run_bootstrap(session: Session) -> Branch:
                         level=level,
                     )
                 )
+
+    # Additive only: an existing Admin role gains newly introduced permissions (never edited or removed ones).
+    admin_role = existing_roles.get("Admin")
+    if admin_role is not None and new_perm_keys:
+        held = set(
+            session.scalars(
+                select(RolePermission.permission_id).where(RolePermission.role_id == admin_role.id)
+            ).all()
+        )
+        max_levels = {key: max_level for key, _, _, _, max_level in PERMISSION_CATALOGUE}
+        for key in new_perm_keys:
+            if existing_perms[key].id not in held:
+                session.add(
+                    RolePermission(
+                        role_id=admin_role.id,
+                        permission_id=existing_perms[key].id,
+                        level=max_levels[key],
+                    )
+                )
+
+    existing_dept_names = set(
+        session.scalars(select(Department.name).where(Department.branch_id == branch.id)).all()
+    )
+    for dept_name in STARTER_DEPARTMENTS:
+        if dept_name not in existing_dept_names:
+            session.add(
+                Department(
+                    code=next_code(session, CODE_PREFIXES["department"]),
+                    branch_id=branch.id,
+                    name=dept_name,
+                    is_active=True,
+                )
+            )
+
+    existing_cat_names = set(
+        session.scalars(select(ExpenseCategory.name).where(ExpenseCategory.branch_id == branch.id)).all()
+    )
+    for cat_name, cat_kind in STARTER_EXPENSE_CATEGORIES:
+        if cat_name not in existing_cat_names:
+            session.add(
+                ExpenseCategory(branch_id=branch.id, name=cat_name, kind=cat_kind, is_active=True)
+            )
 
     existing_ref_pairs = set(
         session.execute(select(RefItem.list_key, RefItem.value)).all()

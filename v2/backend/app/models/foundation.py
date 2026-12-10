@@ -41,6 +41,17 @@ class Staff(FullAuditMixin, Base):
     designation: Mapped[str | None] = mapped_column(Text, nullable=True)
     registration_no: Mapped[str | None] = mapped_column(Text, nullable=True)
     joined_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    department_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey(
+            "department.id",
+            ondelete="RESTRICT",
+            use_alter=True,
+            name="fk_staff_department_id_department",
+        ),
+        nullable=True,
+        index=True,
+    )
     status: Mapped[str] = mapped_column(Text, nullable=False, default=StaffStatus.ACTIVE.value)
     deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deactivated_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -63,6 +74,20 @@ class Branch(FullAuditMixin, Base):
     email: Mapped[str | None] = mapped_column(Text, nullable=True)
     timezone: Mapped[str] = mapped_column(Text, nullable=False, default="Asia/Kolkata")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class Department(FullAuditMixin, Base):
+    __tablename__ = "department"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    branch_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("branch.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    code: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    __table_args__ = (UniqueConstraint("branch_id", "name", name="uq_department_branch_id_name"),)
 
 
 class Setting(FullAuditMixin, Base):

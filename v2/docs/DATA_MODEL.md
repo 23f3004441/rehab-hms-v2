@@ -1,12 +1,12 @@
 # HosPAI Rehab v2 Canonical Data Model
 
-- **Schema version**: Alembic head `0010_views_and_triggers`
-- **Totals**: 101 tables across 9 domains, 7 SQL views, 2 append-only triggers on `audit_log`.
+- **Schema version**: Alembic head `0013_finance_mis_schema` (sections 3A to 3I below describe the schema as of `0010`; section 3J lists every DB-2A addition made by `0011` to `0013`)
+- **Totals**: 116 tables across 9 domains plus DB-2A finance and MIS (section 3J), 10 SQL views, 2 append-only triggers on `audit_log`.
 - **Conventions**: Integer `id` PKs (except `staff_branch` composite PK and `code_counter` prefix PK); human codes via `code_counter` (`next_code`); integer `_paise` money; UTC timezone-aware timestamps; `ON DELETE RESTRICT` everywhere; no hard deletes on clinical/financial/audit data; PostgreSQL-compatible partial unique indexes (`sqlite_where` + `postgresql_where`).
 
 ## Section 4: Rule Enforcement Matrix
 
-### Database-Enforced Rules (19 Core DB Rules + Identity Gate)
+### Database-Enforced Rules (19 Core DB Rules + Identity Gate + DB-2A rules 21 to 44)
 
 | # | Rule | Enforcement Mechanism | Table(s) / Target | Pytest Test Name |
 |---|---|---|---|---|
@@ -30,6 +30,30 @@
 | 18 | Unique `qr_token` | Unique constraint `uq_patient_qr_token` + `CHECK (length(qr_token) >= 32)` | `patient` | `test_rule_unique_qr_token` |
 | 19 | One active service price per branch, kind and ward type | Partial unique indexes `uq_service_item_active_no_ward` & `uq_service_item_active_with_ward` + bed-day CHECK | `service_item` | `test_rule_one_active_service_price_per_branch_kind_ward` |
 | 20 | Patient identity or child guardian dedupe required | `CHECK (id_number_norm IS NOT NULL OR (no_id_basis IS NOT NULL AND dedupe_key IS NOT NULL))` | `patient` | `test_rule_patient_identity_required` |
+| 21 | One department name per branch | Unique constraint `uq_department_branch_id_name` | `department` | `test_s1_department_unique_name_per_branch` |
+| 22 | Service session length above zero when set | `CHECK (session_minutes IS NULL OR session_minutes > 0)` | `service_item` | `test_s2_service_item_session_minutes_positive` |
+| 23 | Rate end date not before start date; price not negative | `CHECK (effective_to IS NULL OR effective_to >= effective_from)` + `CHECK (price_paise >= 0)` | `service_rate`, `corporate_rate` | `test_s2_service_rate_effective_dates`, `test_s8_corporate_account_and_rate_rules` |
+| 24 | One rate per service, scope and start date | Unique constraint `uq_service_rate_scope_effective` (`service_item_id, branch_id, department_id, therapist_staff_id, effective_from`; SQLite and PostgreSQL treat NULL scope columns as distinct, so the service layer must also refuse duplicate open-scope rows) | `service_rate` | `test_s2_service_rate_unique_scope_and_start` |
+| 25 | A discount needs a reason | `CHECK (discount_paise = 0 OR (discount_reason_value IS NOT NULL AND length(trim(discount_reason_value)) > 0))` | `invoice_line` | `test_s3_discount_reason_required_when_discount_given` |
+| 26 | A line discount stays within the line value | `CHECK (discount_paise >= 0 AND discount_paise <= qty * unit_price_paise)` | `invoice_line` | `test_s3_discount_cannot_exceed_line_value` |
+| 27 | Discount type is percent or fixed; old rows stay valid | `CHECK` enum on `discount_type` + `discount_paise` default 0 | `invoice_line` | `test_s3_discount_type_enum_and_existing_defaults` |
+| 28 | A credit note has an approver | `NOT NULL` FK `approved_by_staff_id -> staff.id` | `credit_note` | `test_s4_credit_note_requires_approver` |
+| 29 | Credit note amount above zero, valid kind and status, reason 10 to 500 characters | `CHECK (amount_paise > 0)`, enum checks, `CHECK (length(trim(reason)) BETWEEN 10 AND 500)` | `credit_note` | `test_s4_credit_note_amount_kind_status_and_reason_length` |
+| 30 | A payment belongs to a patient or a corporate account | `CHECK (patient_id IS NOT NULL OR corporate_account_id IS NOT NULL)` | `payment` | `test_s5_payment_needs_patient_or_corporate_account` |
+| 31 | A membership package has a period | `CHECK (kind != 'membership' OR period IS NOT NULL)` + kind and period enum checks | `package` | `test_s6_membership_requires_period` |
+| 32 | Package purchase has sessions above zero and a valid date range | `CHECK (sessions_total > 0)`, `CHECK (valid_to >= valid_from)`, status enum | `package_purchase` | `test_s6_package_purchase_rules` |
+| 33 | A session is covered by a package once | Unique constraint `uq_package_session_use_appointment_id` + `CHECK (qty > 0)` + status enum | `package_session_use` | `test_s6_package_session_use_unique_per_appointment` |
+| 34 | Receivable follow-up channel and status are from the allowed lists | Enum `CHECK`s | `receivable_followup` | `test_s7_receivable_followup_enums` |
+| 35 | Corporate credit period not negative; status is active or inactive | `CHECK (credit_period_days >= 0)` + status enum | `corporate_account` | `test_s8_corporate_account_and_rate_rules` |
+| 36 | An invoice is in at most one consolidated invoice; period ends after it starts | Unique constraint `uq_consolidated_invoice_item_invoice_id` + `CHECK (period_to >= period_from)` | `consolidated_invoice_item`, `consolidated_invoice` | `test_s8_one_consolidated_item_per_invoice` |
+| 37 | Expense category name unique per branch; kind from the allowed list | Unique constraint `uq_expense_category_branch_id_name` + enum `CHECK` | `expense_category` | `test_s9_expense_category_rules` |
+| 38 | Expense amount and tax not negative; status and payee type from the allowed lists | `CHECK (amount_paise >= 0)`, `CHECK (tax_paise >= 0)`, enum checks | `expense` | `test_s9_expense_amount_tax_status_and_payee` |
+| 39 | Expense payment above zero; status valid or reversed | `CHECK (amount_paise > 0)` + status enum | `expense_payment` | `test_s9_expense_payment_amount_positive_and_status` |
+| 40 | Opening cash not negative | `CHECK (opening_cash_paise >= 0)` | `day_close` | `test_s10_day_close_opening_cash_and_approval` |
+| 41 | Feedback rating is 1 to 5 | `CHECK (rating BETWEEN 1 AND 5)` | `patient_feedback` | `test_s11_feedback_rating_range` |
+| 42 | Complaint status from the allowed list | Enum `CHECK` | `complaint` | `test_s11_complaint_status_and_optional_patient` |
+| 43 | Enquiry status stays within the allowed list (existing `follow_up` kept) | Enum `CHECK` | `enquiry` | `test_s12_enquiry_campaign_date_notes_and_status` |
+| 44 | Treatment end not before start; reschedule count not negative | `CHECK (ended_at IS NULL OR started_at IS NULL OR ended_at >= started_at)` + `CHECK (reschedule_count >= 0)` | `appointment` | `test_s13_appointment_timing_and_reschedule_count_rules` |
 
 ### Service-Layer Rules (Documented Now, Built & Tested in Service Layer Later)
 
@@ -47,18 +71,31 @@
 | S10 | The last active admin cannot be deactivated | Admin/Staff service (count active `Admin` staff before deactivation) | Deferred to service phase |
 | S11 | Child without ID needs a guardian and must be under 18 at registration | Patient registration service (age check + `patient_guardian` insert) | Deferred to service phase |
 | S12 | Episode reopen follows `episode_window_days` | Episode service (compare days since close vs `setting.episode_window_days`) | Deferred to service phase |
+| S13 | Rate resolution: on the service date the most specific effective `service_rate` wins in the order therapist, department, branch, then `service_item.price_paise` (standard price); a `corporate_rate` overrides when the invoice is billed to a corporate account | Billing service (to be built) | Deferred to service phase |
+| S14 | Posted financial rows (`invoice`, `invoice_line`, `credit_note`, `payment`, `payment_allocation`, `credit_application`, `refund`, `expense`, `expense_payment`, `day_close`) are never deleted; corrections are voids, credit notes or reversals | Billing service and absence of delete endpoints | Deferred to service phase |
+| S15 | A session covered by a package (`package_session_use.status = 'used'`) never also produces a `session` invoice line | Billing service (package consumption) | Deferred to service phase |
+| S16 | Expected cash = opening cash + cash collected - cash refunds - cash expenses; variance = counted - expected | Day close service (`day_close.snapshot_json` records the inputs) | Deferred to service phase |
+| S17 | Discounts need an approver unless within `discount_approval_threshold_percent`; refunds follow `refund_requires_approval` | Billing service (settings plus `approve.discount`, `approve.refund`) | Deferred to service phase |
+| S18 | Ageing buckets for receivables and payables are computed in Python with dialect-safe date arithmetic, never in a view | Reports service | Deferred to service phase |
+| S19 | Satisfaction (`patient_feedback`, `complaint`) and clinical outcomes (`outcome_measure`, `progress_review`) are separate measures and never merged | Reports service | Deferred to service phase |
+| S20 | `appointment.reschedule_count` increments by one in the single reschedule path (`calendar_service.reschedule_appointment`) inside the reschedule transaction | Calendar service | Built and tested: `test_s13_reschedule_increments_count_via_service` |
 
 ## Section 6: Canonical SQL Views
 
 | View | Columns | Source Formula | Verification Test |
 |---|---|---|---|
-| `v_invoice_balance` | `invoice_id`, `total_paise`, `paid_paise`, `balance_paise` | Sum of `invoice_line.line_total_paise` minus valid `payment_allocation` + valid `credit_application` | `test_views_invoice_patient_and_payment_balances` |
-| `v_patient_balance` | `patient_id`, `dues_paise`, `advance_held_paise` | Sum of `v_invoice_balance.balance_paise` for `issued` invoices; valid `advance_deposit` minus credit apps minus refunds | `test_views_invoice_patient_and_payment_balances` |
+| `v_invoice_balance` | `invoice_id`, `total_paise`, `paid_paise`, `balance_paise`, `credit_paise` | Sum of `invoice_line.line_total_paise`; `paid_paise` = valid `payment_allocation` + valid `credit_application` (reversed payments excluded); `credit_paise` = issued `credit_note` (void notes excluded); `balance_paise = total - credit - paid` | `test_views_invoice_patient_and_payment_balances`, `test_s16_invoice_balance_with_credit_note_and_reversed_payment` |
+| `v_patient_balance` | `patient_id`, `dues_paise`, `advance_held_paise` | Sum of `v_invoice_balance.balance_paise` for `issued` invoices (so credit notes reduce dues); valid `advance_deposit` minus credit apps minus refunds | `test_views_invoice_patient_and_payment_balances`, `test_s16_patient_balance_consistent_with_invoice_balance` |
 | `v_payment_unallocated` | `payment_id`, `unallocated_paise` | Valid `payment.amount_paise` minus allocations, credit applications, and refunds referencing payment (`0` if reversed) | `test_views_invoice_patient_and_payment_balances` |
 | `v_stock_on_hand` | `item_id`, `batch_id`, `qty_on_hand` | `SUM(stock_movement.qty_delta)` grouped by `(item_id, batch_id)` over `stock_batch` | `test_view_stock_on_hand` |
 | `v_bed_state` | `bed_id`, `is_occupied`, `admission_id`, `patient_id` | Open `bed_assignment` (`to_at IS NULL`) joined to `admission` | `test_view_bed_state` |
 | `v_plan_progress` | `care_plan_id`, `sessions_total`, `sessions_done`, `sessions_remaining` | Current `care_plan_version.sessions_total` minus count of `signed` `session` rows | `test_views_plan_progress_and_goal_summary` |
 | `v_goal_summary` | `episode_id`, `goals_total`, `goals_met` | Total `goal` count and count with `status = 'met'` per episode | `test_views_plan_progress_and_goal_summary` |
+| `v_package_balance` | `purchase_id`, `sessions_total`, `sessions_used`, `sessions_remaining` | `package_purchase.sessions_total` minus sum of `package_session_use.qty` with `status = 'used'` (floored at 0) | `test_s16_package_balance` |
+| `v_expense_balance` | `expense_id`, `total_paise`, `paid_paise`, `outstanding_paise` | `total = amount_paise + tax_paise`; `paid` = `expense_payment` with `status = 'valid'` (reversed excluded) | `test_s16_expense_balance_excludes_reversed_payments` |
+| `v_corporate_balance` | `corporate_account_id`, `billed_paise`, `paid_paise`, `outstanding_paise` | Over `issued` invoices with that `corporate_account_id`: billed = total minus credit, paid and outstanding from `v_invoice_balance` | `test_s16_corporate_balance` |
+
+The existing views `v_invoice_balance`, `v_patient_balance` and `v_payment_unallocated` were dropped and recreated by `0013` (SQLite table rebuilds need dependent views dropped); existing column names are unchanged, `credit_paise` is the only added column. `v_payment_unallocated` is recreated byte for byte as in `0010`.
 
 ## 3A. Foundation (17 tables)
 
@@ -3952,3 +3989,523 @@ erDiagram
 - **INDEX** `ix_working_hours_staff_id`: `(working_hours.staff_id)`
 - **INDEX** `ix_working_hours_created_by_staff_id`: `(working_hours.created_by_staff_id)`
 - **INDEX** `ix_working_hours_branch_id`: `(working_hours.branch_id)`
+
+## 3J. DB-2A Finance and MIS additions (15 new tables, 10 altered tables, 3 new views)
+
+Added by Alembic `0013_finance_mis_schema`. Additive only: no existing column or table was renamed, retyped or dropped. Table codes use `code_counter` prefixes (`DEPT`, `CA`, `CN`, `PKP`, `CI`, `EXP`, `FB`, `CMP`). Money is integer paise.
+
+### 3J.1 New tables
+
+#### `department`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `INTEGER` | NO | - | PK |
+| `branch_id` | `INTEGER` | NO | - | FK `branch.id` ON DELETE RESTRICT |
+| `code` | `TEXT` | NO | - | - |
+| `name` | `TEXT` | NO | - | - |
+| `is_active` | `BOOLEAN` | NO | python_default | - |
+| `updated_at` | `DATETIME` | NO | server_default | - |
+| `updated_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `created_at` | `DATETIME` | NO | server_default | - |
+| `created_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+- **UNIQUE** `uq_department_branch_id_name`: `(branch_id, name)`
+- **UNIQUE** `uq_department_code`: `(code)`
+
+#### `corporate_account`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `INTEGER` | NO | - | PK |
+| `code` | `TEXT` | NO | - | - |
+| `branch_id` | `INTEGER` | NO | - | FK `branch.id` ON DELETE RESTRICT |
+| `name` | `TEXT` | NO | - | - |
+| `contact_person` | `TEXT` | YES | - | - |
+| `phone` | `TEXT` | YES | - | - |
+| `email` | `TEXT` | YES | - | - |
+| `address` | `TEXT` | YES | - | - |
+| `credit_period_days` | `INTEGER` | NO | server_default | - |
+| `status` | `TEXT` | NO | python_default | - |
+| `updated_at` | `DATETIME` | NO | server_default | - |
+| `updated_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `created_at` | `DATETIME` | NO | server_default | - |
+| `created_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+- **CHECK** `ck_corporate_account_ck_corporate_account_credit_period_days_non_negative`: `credit_period_days >= 0`
+- **CHECK** `ck_corporate_account_ck_corporate_account_status_enum`: `status IN ('active', 'inactive')`
+- **UNIQUE** `uq_corporate_account_code`: `(code)`
+
+#### `corporate_rate`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `INTEGER` | NO | - | PK |
+| `corporate_account_id` | `INTEGER` | NO | - | FK `corporate_account.id` ON DELETE RESTRICT |
+| `service_item_id` | `INTEGER` | NO | - | FK `service_item.id` ON DELETE RESTRICT |
+| `price_paise` | `INTEGER` | NO | - | - |
+| `effective_from` | `DATE` | NO | - | - |
+| `effective_to` | `DATE` | YES | - | - |
+| `updated_at` | `DATETIME` | NO | server_default | - |
+| `updated_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `created_at` | `DATETIME` | NO | server_default | - |
+| `created_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+- **CHECK** `ck_corporate_rate_ck_corporate_rate_effective_to_after_from`: `effective_to IS NULL OR effective_to >= effective_from`
+- **CHECK** `ck_corporate_rate_ck_corporate_rate_price_paise_non_negative`: `price_paise >= 0`
+
+#### `service_rate`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `INTEGER` | NO | - | PK |
+| `service_item_id` | `INTEGER` | NO | - | FK `service_item.id` ON DELETE RESTRICT |
+| `branch_id` | `INTEGER` | YES | - | FK `branch.id` ON DELETE RESTRICT |
+| `department_id` | `INTEGER` | YES | - | FK `department.id` ON DELETE RESTRICT |
+| `therapist_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `price_paise` | `INTEGER` | NO | - | - |
+| `effective_from` | `DATE` | NO | - | - |
+| `effective_to` | `DATE` | YES | - | - |
+| `reason` | `TEXT` | YES | - | - |
+| `created_at` | `DATETIME` | NO | server_default | - |
+| `created_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+- **CHECK** `ck_service_rate_ck_service_rate_effective_to_after_from`: `effective_to IS NULL OR effective_to >= effective_from`
+- **CHECK** `ck_service_rate_ck_service_rate_price_paise_non_negative`: `price_paise >= 0`
+- **UNIQUE** `uq_service_rate_scope_effective`: `(service_item_id, branch_id, department_id, therapist_staff_id, effective_from)`
+
+#### `credit_note`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `INTEGER` | NO | - | PK |
+| `code` | `TEXT` | NO | - | - |
+| `branch_id` | `INTEGER` | NO | - | FK `branch.id` ON DELETE RESTRICT |
+| `invoice_id` | `INTEGER` | NO | - | FK `invoice.id` ON DELETE RESTRICT |
+| `patient_id` | `INTEGER` | NO | - | FK `patient.id` ON DELETE RESTRICT |
+| `invoice_line_id` | `INTEGER` | YES | - | FK `invoice_line.id` ON DELETE RESTRICT |
+| `amount_paise` | `INTEGER` | NO | - | - |
+| `kind` | `TEXT` | NO | - | - |
+| `reason` | `TEXT` | NO | - | - |
+| `issued_by_staff_id` | `INTEGER` | NO | - | FK `staff.id` ON DELETE RESTRICT |
+| `approved_by_staff_id` | `INTEGER` | NO | - | FK `staff.id` ON DELETE RESTRICT |
+| `issued_at` | `DATETIME` | NO | server_default | - |
+| `status` | `TEXT` | NO | python_default | - |
+| `updated_at` | `DATETIME` | NO | server_default | - |
+| `updated_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `created_at` | `DATETIME` | NO | server_default | - |
+| `created_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+- **CHECK** `ck_credit_note_ck_credit_note_amount_paise_positive`: `amount_paise > 0`
+- **CHECK** `ck_credit_note_ck_credit_note_kind_enum`: `kind IN ('adjustment', 'cancelled_service', 'correction')`
+- **CHECK** `ck_credit_note_ck_credit_note_reason_length`: `length(trim(reason)) BETWEEN 10 AND 500`
+- **CHECK** `ck_credit_note_ck_credit_note_status_enum`: `status IN ('issued', 'void')`
+- **UNIQUE** `uq_credit_note_code`: `(code)`
+
+#### `package_purchase`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `INTEGER` | NO | - | PK |
+| `code` | `TEXT` | NO | - | - |
+| `branch_id` | `INTEGER` | NO | - | FK `branch.id` ON DELETE RESTRICT |
+| `patient_id` | `INTEGER` | NO | - | FK `patient.id` ON DELETE RESTRICT |
+| `package_id` | `INTEGER` | NO | - | FK `package.id` ON DELETE RESTRICT |
+| `invoice_id` | `INTEGER` | YES | - | FK `invoice.id` ON DELETE RESTRICT |
+| `purchased_on` | `DATE` | NO | - | - |
+| `valid_from` | `DATE` | NO | - | - |
+| `valid_to` | `DATE` | NO | - | - |
+| `sessions_total` | `INTEGER` | NO | - | - |
+| `price_paise_snapshot` | `INTEGER` | NO | - | - |
+| `status` | `TEXT` | NO | python_default | - |
+| `activated_at` | `DATETIME` | YES | - | - |
+| `closed_at` | `DATETIME` | YES | - | - |
+| `close_reason` | `TEXT` | YES | - | - |
+| `renewed_from_id` | `INTEGER` | YES | - | FK `package_purchase.id` ON DELETE RESTRICT |
+| `updated_at` | `DATETIME` | NO | server_default | - |
+| `updated_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `created_at` | `DATETIME` | NO | server_default | - |
+| `created_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+- **CHECK** `ck_package_purchase_ck_package_purchase_price_paise_snapshot_non_negative`: `price_paise_snapshot >= 0`
+- **CHECK** `ck_package_purchase_ck_package_purchase_sessions_total_positive`: `sessions_total > 0`
+- **CHECK** `ck_package_purchase_ck_package_purchase_status_enum`: `status IN ('pending_payment', 'active', 'completed', 'expired', 'cancelled', 'refunded')`
+- **CHECK** `ck_package_purchase_ck_package_purchase_valid_to_after_from`: `valid_to >= valid_from`
+- **UNIQUE** `uq_package_purchase_code`: `(code)`
+
+#### `package_session_use`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `INTEGER` | NO | - | PK |
+| `package_purchase_id` | `INTEGER` | NO | - | FK `package_purchase.id` ON DELETE RESTRICT |
+| `appointment_id` | `INTEGER` | NO | - | FK `appointment.id` ON DELETE RESTRICT |
+| `used_on` | `DATE` | NO | - | - |
+| `qty` | `INTEGER` | NO | python_default | - |
+| `by_staff_id` | `INTEGER` | NO | - | FK `staff.id` ON DELETE RESTRICT |
+| `status` | `TEXT` | NO | python_default | - |
+| `updated_at` | `DATETIME` | NO | server_default | - |
+| `updated_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `created_at` | `DATETIME` | NO | server_default | - |
+| `created_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+- **CHECK** `ck_package_session_use_ck_package_session_use_qty_positive`: `qty > 0`
+- **CHECK** `ck_package_session_use_ck_package_session_use_status_enum`: `status IN ('used', 'reversed')`
+- **UNIQUE** `uq_package_session_use_appointment_id`: `(appointment_id)`
+
+#### `receivable_followup`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `INTEGER` | NO | - | PK |
+| `invoice_id` | `INTEGER` | NO | - | FK `invoice.id` ON DELETE RESTRICT |
+| `patient_id` | `INTEGER` | NO | - | FK `patient.id` ON DELETE RESTRICT |
+| `at` | `DATETIME` | NO | server_default | - |
+| `by_staff_id` | `INTEGER` | NO | - | FK `staff.id` ON DELETE RESTRICT |
+| `channel` | `TEXT` | NO | - | - |
+| `note` | `TEXT` | NO | - | - |
+| `status` | `TEXT` | NO | python_default | - |
+| `next_followup_on` | `DATE` | YES | - | - |
+| `created_at` | `DATETIME` | NO | server_default | - |
+| `created_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+- **CHECK** `ck_receivable_followup_ck_receivable_followup_channel_enum`: `channel IN ('call', 'visit', 'message', 'other')`
+- **CHECK** `ck_receivable_followup_ck_receivable_followup_status_enum`: `status IN ('open', 'promised', 'paid', 'escalated', 'closed')`
+
+#### `consolidated_invoice`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `INTEGER` | NO | - | PK |
+| `code` | `TEXT` | NO | - | - |
+| `branch_id` | `INTEGER` | NO | - | FK `branch.id` ON DELETE RESTRICT |
+| `corporate_account_id` | `INTEGER` | NO | - | FK `corporate_account.id` ON DELETE RESTRICT |
+| `period_from` | `DATE` | NO | - | - |
+| `period_to` | `DATE` | NO | - | - |
+| `status` | `TEXT` | NO | python_default | - |
+| `issued_at` | `DATETIME` | YES | - | - |
+| `updated_at` | `DATETIME` | NO | server_default | - |
+| `updated_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `created_at` | `DATETIME` | NO | server_default | - |
+| `created_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+- **CHECK** `ck_consolidated_invoice_ck_consolidated_invoice_period_to_after_from`: `period_to >= period_from`
+- **CHECK** `ck_consolidated_invoice_ck_consolidated_invoice_status_enum`: `status IN ('draft', 'issued', 'void')`
+- **UNIQUE** `uq_consolidated_invoice_code`: `(code)`
+
+#### `consolidated_invoice_item`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `INTEGER` | NO | - | PK |
+| `consolidated_invoice_id` | `INTEGER` | NO | - | FK `consolidated_invoice.id` ON DELETE RESTRICT |
+| `invoice_id` | `INTEGER` | NO | - | FK `invoice.id` ON DELETE RESTRICT |
+| `created_at` | `DATETIME` | NO | server_default | - |
+| `created_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+- **UNIQUE** `uq_consolidated_invoice_item_invoice_id`: `(invoice_id)`
+
+#### `expense_category`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `INTEGER` | NO | - | PK |
+| `branch_id` | `INTEGER` | NO | - | FK `branch.id` ON DELETE RESTRICT |
+| `name` | `TEXT` | NO | - | - |
+| `kind` | `TEXT` | NO | - | - |
+| `is_active` | `BOOLEAN` | NO | python_default | - |
+| `updated_at` | `DATETIME` | NO | server_default | - |
+| `updated_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `created_at` | `DATETIME` | NO | server_default | - |
+| `created_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+- **CHECK** `ck_expense_category_ck_expense_category_kind_enum`: `kind IN ('salary', 'consultant', 'rent', 'utilities', 'equipment', 'consumables', 'administrative', 'software', 'marketing', 'reimbursement', 'other')`
+- **UNIQUE** `uq_expense_category_branch_id_name`: `(branch_id, name)`
+
+#### `expense`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `INTEGER` | NO | - | PK |
+| `code` | `TEXT` | NO | - | - |
+| `branch_id` | `INTEGER` | NO | - | FK `branch.id` ON DELETE RESTRICT |
+| `category_id` | `INTEGER` | NO | - | FK `expense_category.id` ON DELETE RESTRICT |
+| `payee_type` | `TEXT` | NO | - | - |
+| `supplier_id` | `INTEGER` | YES | - | FK `supplier.id` ON DELETE RESTRICT |
+| `staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `payee_name` | `TEXT` | NO | - | - |
+| `description` | `TEXT` | NO | - | - |
+| `bill_reference` | `TEXT` | YES | - | - |
+| `expense_date` | `DATE` | NO | - | - |
+| `due_date` | `DATE` | YES | - | - |
+| `amount_paise` | `INTEGER` | NO | - | - |
+| `tax_paise` | `INTEGER` | NO | server_default | - |
+| `department_id` | `INTEGER` | YES | - | FK `department.id` ON DELETE RESTRICT |
+| `status` | `TEXT` | NO | python_default | - |
+| `approved_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `approved_at` | `DATETIME` | YES | - | - |
+| `cancel_reason` | `TEXT` | YES | - | - |
+| `document_id` | `INTEGER` | YES | - | FK `document.id` ON DELETE RESTRICT |
+| `updated_at` | `DATETIME` | NO | server_default | - |
+| `updated_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `created_at` | `DATETIME` | NO | server_default | - |
+| `created_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+- **CHECK** `ck_expense_ck_expense_amount_paise_non_negative`: `amount_paise >= 0`
+- **CHECK** `ck_expense_ck_expense_payee_type_enum`: `payee_type IN ('supplier', 'staff', 'other')`
+- **CHECK** `ck_expense_ck_expense_status_enum`: `status IN ('draft', 'submitted', 'approved', 'rejected', 'cancelled')`
+- **CHECK** `ck_expense_ck_expense_tax_paise_non_negative`: `tax_paise >= 0`
+- **UNIQUE** `uq_expense_code`: `(code)`
+
+#### `expense_payment`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `INTEGER` | NO | - | PK |
+| `expense_id` | `INTEGER` | NO | - | FK `expense.id` ON DELETE RESTRICT |
+| `business_date` | `DATE` | NO | - | - |
+| `amount_paise` | `INTEGER` | NO | - | - |
+| `method_value` | `TEXT` | NO | - | - |
+| `reference` | `TEXT` | YES | - | - |
+| `paid_by_staff_id` | `INTEGER` | NO | - | FK `staff.id` ON DELETE RESTRICT |
+| `paid_at` | `DATETIME` | NO | server_default | - |
+| `status` | `TEXT` | NO | python_default | - |
+| `reversed_reason` | `TEXT` | YES | - | - |
+| `updated_at` | `DATETIME` | NO | server_default | - |
+| `updated_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `created_at` | `DATETIME` | NO | server_default | - |
+| `created_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+- **CHECK** `ck_expense_payment_ck_expense_payment_amount_paise_positive`: `amount_paise > 0`
+- **CHECK** `ck_expense_payment_ck_expense_payment_status_enum`: `status IN ('valid', 'reversed')`
+
+#### `patient_feedback`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `INTEGER` | NO | - | PK |
+| `code` | `TEXT` | NO | - | - |
+| `branch_id` | `INTEGER` | NO | - | FK `branch.id` ON DELETE RESTRICT |
+| `patient_id` | `INTEGER` | NO | - | FK `patient.id` ON DELETE RESTRICT |
+| `episode_id` | `INTEGER` | YES | - | FK `episode.id` ON DELETE RESTRICT |
+| `staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `department_id` | `INTEGER` | YES | - | FK `department.id` ON DELETE RESTRICT |
+| `collected_on` | `DATE` | NO | - | - |
+| `rating` | `INTEGER` | NO | - | - |
+| `comment` | `TEXT` | YES | - | - |
+| `discontinuation_reason_value` | `TEXT` | YES | - | - |
+| `updated_at` | `DATETIME` | NO | server_default | - |
+| `updated_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `created_at` | `DATETIME` | NO | server_default | - |
+| `created_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+- **CHECK** `ck_patient_feedback_ck_patient_feedback_rating_range`: `rating BETWEEN 1 AND 5`
+- **UNIQUE** `uq_patient_feedback_code`: `(code)`
+
+#### `complaint`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `id` | `INTEGER` | NO | - | PK |
+| `code` | `TEXT` | NO | - | - |
+| `branch_id` | `INTEGER` | NO | - | FK `branch.id` ON DELETE RESTRICT |
+| `patient_id` | `INTEGER` | YES | - | FK `patient.id` ON DELETE RESTRICT |
+| `raised_on` | `DATE` | NO | - | - |
+| `category_value` | `TEXT` | NO | - | - |
+| `description` | `TEXT` | NO | - | - |
+| `status` | `TEXT` | NO | python_default | - |
+| `assigned_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `resolved_at` | `DATETIME` | YES | - | - |
+| `resolution_note` | `TEXT` | YES | - | - |
+| `updated_at` | `DATETIME` | NO | server_default | - |
+| `updated_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `created_at` | `DATETIME` | NO | server_default | - |
+| `created_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+- **CHECK** `ck_complaint_ck_complaint_status_enum`: `status IN ('open', 'in_progress', 'resolved', 'closed')`
+- **UNIQUE** `uq_complaint_code`: `(code)`
+
+### 3J.2 Columns added to existing tables
+
+#### `staff`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `department_id` | `INTEGER` | YES | - | FK `department.id` ON DELETE RESTRICT |
+
+
+#### `service_item`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `department_id` | `INTEGER` | YES | - | FK `department.id` ON DELETE RESTRICT |
+| `category_value` | `TEXT` | YES | - | - |
+| `description` | `TEXT` | YES | - | - |
+| `session_minutes` | `INTEGER` | YES | - | - |
+| `effective_from` | `DATE` | YES | - | - |
+
+- **CHECK** `ck_service_item_ck_service_item_session_minutes_positive`: `session_minutes IS NULL OR session_minutes > 0`
+
+#### `invoice_line`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `list_price_paise` | `INTEGER` | YES | - | - |
+| `discount_type` | `TEXT` | YES | - | - |
+| `discount_value` | `INTEGER` | YES | - | - |
+| `discount_paise` | `INTEGER` | NO | server_default | - |
+| `discount_reason_value` | `TEXT` | YES | - | - |
+| `discount_approved_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `discount_approved_at` | `DATETIME` | YES | - | - |
+| `service_date` | `DATE` | YES | - | - |
+| `department_id` | `INTEGER` | YES | - | FK `department.id` ON DELETE RESTRICT |
+| `therapist_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+- **CHECK** `ck_invoice_line_ck_invoice_line_discount_paise_within_line`: `discount_paise >= 0 AND discount_paise <= qty * unit_price_paise`
+- **CHECK** `ck_invoice_line_ck_invoice_line_discount_reason_required`: `discount_paise = 0 OR (discount_reason_value IS NOT NULL AND length(trim(discount_reason_value)) > 0)`
+- **CHECK** `ck_invoice_line_ck_invoice_line_discount_type_enum`: `(discount_type IS NULL OR discount_type IN ('percent', 'fixed'))`
+- **CHECK** `ck_invoice_line_ck_invoice_line_discount_value_non_negative`: `discount_value IS NULL OR discount_value >= 0`
+- **CHECK** `ck_invoice_line_ck_invoice_line_list_price_paise_non_negative`: `list_price_paise IS NULL OR list_price_paise >= 0`
+
+#### `invoice`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `due_date` | `DATE` | YES | - | - |
+| `corporate_account_id` | `INTEGER` | YES | - | FK `corporate_account.id` ON DELETE RESTRICT |
+| `voided_at` | `DATETIME` | YES | - | - |
+| `voided_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+
+#### `payment`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `patient_id` | `INTEGER` | YES | - | FK `patient.id` ON DELETE RESTRICT |
+| `corporate_account_id` | `INTEGER` | YES | - | FK `corporate_account.id` ON DELETE RESTRICT |
+| `reversed_at` | `DATETIME` | YES | - | - |
+| `reversed_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+
+- **CHECK** `ck_payment_ck_payment_patient_or_corporate_required`: `patient_id IS NOT NULL OR corporate_account_id IS NOT NULL`
+
+#### `package`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `kind` | `TEXT` | NO | server_default | - |
+| `period` | `TEXT` | YES | - | - |
+| `sessions_per_period` | `INTEGER` | YES | - | - |
+
+- **CHECK** `ck_package_ck_package_kind_enum`: `kind IN ('fixed_sessions', 'membership')`
+- **CHECK** `ck_package_ck_package_membership_requires_period`: `kind != 'membership' OR period IS NOT NULL`
+- **CHECK** `ck_package_ck_package_period_enum`: `(period IS NULL OR period IN ('monthly', 'quarterly'))`
+- **CHECK** `ck_package_ck_package_sessions_per_period_positive`: `sessions_per_period IS NULL OR sessions_per_period > 0`
+
+#### `patient`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `corporate_account_id` | `INTEGER` | YES | - | FK `corporate_account.id` ON DELETE RESTRICT |
+
+
+#### `day_close`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `opening_cash_paise` | `INTEGER` | NO | server_default | - |
+| `closing_approved_by_staff_id` | `INTEGER` | YES | - | FK `staff.id` ON DELETE RESTRICT |
+| `closing_approved_at` | `DATETIME` | YES | - | - |
+| `snapshot_json` | `JSON` | YES | - | - |
+
+- **CHECK** `ck_day_close_ck_day_close_opening_cash_paise_non_negative`: `opening_cash_paise >= 0`
+
+#### `enquiry`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `campaign` | `TEXT` | YES | - | - |
+| `enquiry_date` | `DATE` | YES | python_default | - |
+| `notes` | `TEXT` | YES | - | - |
+
+
+#### `appointment`
+
+| Column | Type | Nullable | Default | Constraints / Notes |
+|---|---|---|---|---|
+| `started_at` | `DATETIME` | YES | - | - |
+| `ended_at` | `DATETIME` | YES | - | - |
+| `reschedule_count` | `INTEGER` | NO | server_default | - |
+
+- **CHECK** `ck_appointment_ck_appointment_ended_after_started`: `ended_at IS NULL OR started_at IS NULL OR ended_at >= started_at`
+- **CHECK** `ck_appointment_ck_appointment_reschedule_count_non_negative`: `reschedule_count >= 0`
+
+### 3J.3 Reference lists, roles and settings added by bootstrap (editable starter data, not dummy data)
+
+- `ref_item` lists: `service_category` (8), `discount_reason` (6), `complaint_category` (7), `discontinuation_reason` (7); `payment_method` gains `Cheque` and `Online payment`.
+- `department` starter rows (10) and `expense_category` starter rows (11) are created per branch when missing and are never overwritten.
+- Permission keys: `billing.view`, `billing.catalogue`, `billing.expenses`, `billing.reconcile`, `reports.management`, `reports.operations`, `reports.clinical`, `reports.financial`, `reports.hr` (access); `approve.expense`, `approve.credit_note`, `approve.payment_reversal` (approval).
+- Default roles (editable, created only when the name is absent): Finance Manager, HR Manager, Operations Manager, Clinical Head, Department Head, Management. An existing Admin role gains newly added permissions only.
+- Settings: `discount_approval_threshold_percent` (0), `refund_requires_approval` (true), `package_revenue_recognition` (`on_delivery`), `registration_fee_blocks_booking` (false), `absence_flag_days` (15; allowed 7, 15, 30).
+
+### 3J.4 ER diagram: finance
+
+```mermaid
+erDiagram
+    patient ||--o{ invoice : "billed to"
+    corporate_account ||--o{ invoice : "bills"
+    corporate_account ||--o{ corporate_rate : "has"
+    corporate_account ||--o{ payment : "pays"
+    corporate_account ||--o{ consolidated_invoice : "has"
+    corporate_account ||--o{ patient : "sponsors"
+    service_item ||--o{ corporate_rate : "priced by"
+    service_item ||--o{ service_rate : "priced by"
+    department ||--o{ service_rate : "scopes"
+    department ||--o{ service_item : "groups"
+    department ||--o{ invoice_line : "tags"
+    invoice ||--|{ invoice_line : "has"
+    invoice ||--o{ credit_note : "reduced by"
+    invoice ||--o{ receivable_followup : "chased by"
+    invoice ||--o{ payment_allocation : "paid by"
+    invoice ||--o| consolidated_invoice_item : "rolled into"
+    consolidated_invoice ||--|{ consolidated_invoice_item : "lists"
+    payment ||--o{ payment_allocation : "split into"
+    patient ||--o{ payment : "pays"
+    package ||--o{ package_purchase : "sold as"
+    patient ||--o{ package_purchase : "buys"
+    invoice ||--o{ package_purchase : "bills"
+    package_purchase ||--o{ package_session_use : "consumed by"
+    appointment ||--o| package_session_use : "covered once"
+    expense_category ||--o{ expense : "classifies"
+    expense ||--o{ expense_payment : "settled by"
+    supplier ||--o{ expense : "payee"
+    department ||--o{ expense : "charged to"
+    branch ||--o{ day_close : "closes"
+```
+
+### 3J.5 ER diagram: MIS support tables
+
+```mermaid
+erDiagram
+    department ||--o{ staff : "employs"
+    department ||--o{ patient_feedback : "about"
+    staff ||--o{ patient_feedback : "about"
+    patient ||--o{ patient_feedback : "gives"
+    episode ||--o{ patient_feedback : "relates to"
+    patient ||--o{ complaint : "raises"
+    staff ||--o{ complaint : "assigned"
+    enquiry }o--o| patient : "converted to"
+    appointment {
+        datetime started_at
+        datetime ended_at
+        int reschedule_count
+    }
+    enquiry {
+        string campaign
+        date enquiry_date
+        string notes
+    }
+    day_close {
+        int opening_cash_paise
+        json snapshot_json
+    }
+```

@@ -2,12 +2,23 @@
 from __future__ import annotations
 
 from app.models.billing import (  # noqa: F401
+    ConsolidatedInvoice,
+    ConsolidatedInvoiceItem,
+    CorporateAccount,
+    CorporateRate,
     CreditApplication,
+    CreditNote,
     DayClose,
+    Expense,
+    ExpenseCategory,
+    ExpensePayment,
     Invoice,
     InvoiceLine,
+    PackagePurchase,
+    PackageSessionUse,
     Payment,
     PaymentAllocation,
+    ReceivableFollowup,
     Refund,
     SaleReturn,
 )
@@ -38,6 +49,7 @@ from app.models.catalogues import (  # noqa: F401
     OutcomeMeasure,
     Package,
     ServiceItem,
+    ServiceRate,
     Supplier,
     VitalRange,
 )
@@ -64,6 +76,7 @@ from app.models.foundation import (  # noqa: F401
     AutocorrectEntry,
     Branch,
     CodeCounter,
+    Department,
     Document,
     Holiday,
     Notification,
@@ -88,10 +101,12 @@ from app.models.inpatient import (  # noqa: F401
     Ward,
 )
 from app.models.patients import (  # noqa: F401
+    Complaint,
     Enquiry,
     EnquiryFollowup,
     Patient,
     PatientAllergy,
+    PatientFeedback,
     PatientGuardian,
 )
 from app.models.pharmacy_lab import (  # noqa: F401

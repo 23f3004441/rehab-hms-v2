@@ -22,6 +22,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base, CreatedAuditMixin, FullAuditMixin, utc_now
 from app.models.enums import (
     AllergySeverity,
+    ComplaintStatus,
     EnquiryStatus,
     NoIdBasis,
     PatientStatus,
@@ -64,6 +65,17 @@ class Patient(FullAuditMixin, Base):
     dedupe_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     referral_source_value: Mapped[str | None] = mapped_column(Text, nullable=True)
     referred_by: Mapped[str | None] = mapped_column(Text, nullable=True)
+    corporate_account_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey(
+            "corporate_account.id",
+            ondelete="RESTRICT",
+            use_alter=True,
+            name="fk_patient_corporate_account_id_corporate_account",
+        ),
+        nullable=True,
+        index=True,
+    )
     qr_token: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     status: Mapped[str] = mapped_column(Text, nullable=False, default=PatientStatus.ACTIVE.value)
     deactivated_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -161,6 +173,11 @@ class Enquiry(FullAuditMixin, Base):
     enquired_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now, server_default=func.now()
     )
+    campaign: Mapped[str | None] = mapped_column(Text, nullable=True)
+    enquiry_date: Mapped[date | None] = mapped_column(
+        Date, nullable=True, default=lambda: utc_now().date()
+    )
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (enum_check("status", EnquiryStatus),)
 
@@ -179,3 +196,57 @@ class EnquiryFollowup(CreatedAuditMixin, Base):
     by_staff_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("staff.id", ondelete="RESTRICT"), nullable=True, index=True
     )
+
+
+class PatientFeedback(FullAuditMixin, Base):
+    __tablename__ = "patient_feedback"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    branch_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("branch.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    patient_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("patient.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    episode_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("episode.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    staff_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("staff.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    department_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("department.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    collected_on: Mapped[date] = mapped_column(Date, nullable=False)
+    rating: Mapped[int] = mapped_column(Integer, nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    discontinuation_reason_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("rating BETWEEN 1 AND 5", name="rating_range"),
+    )
+
+
+class Complaint(FullAuditMixin, Base):
+    __tablename__ = "complaint"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    branch_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("branch.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    patient_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("patient.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    raised_on: Mapped[date] = mapped_column(Date, nullable=False)
+    category_value: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default=ComplaintStatus.OPEN.value)
+    assigned_staff_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("staff.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolution_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (enum_check("status", ComplaintStatus),)

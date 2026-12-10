@@ -469,6 +469,7 @@ def reschedule_appointment(
     appt.staff_id = target_staff_id
     appt.starts_at = s_utc
     appt.ends_at = e_utc
+    appt.reschedule_count = (appt.reschedule_count or 0) + 1
     appt.updated_by_staff_id = ctx.staff_id
 
     try:

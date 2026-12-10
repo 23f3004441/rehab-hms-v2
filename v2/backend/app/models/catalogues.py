@@ -1,11 +1,13 @@
 """Domain 3B: Catalogue SQLAlchemy models (11 tables)."""
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     ForeignKey,
     Index,
     Integer,
@@ -20,6 +22,8 @@ from app.db.base import Base, CreatedAuditMixin, FullAuditMixin, non_negative_pa
 from app.models.enums import (
     InventoryKind,
     OutcomeDirection,
+    PackageKind,
+    PackagePeriod,
     ServiceKind,
     ServicePricing,
     VitalKey,
@@ -40,6 +44,13 @@ class ServiceItem(FullAuditMixin, Base):
     pricing: Mapped[str] = mapped_column(Text, nullable=False)
     price_paise: Mapped[int] = mapped_column(Integer, nullable=False)
     ward_type_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    department_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("department.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    category_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    session_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    effective_from: Mapped[date | None] = mapped_column(Date, nullable=True)
     tax_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     tax_basis_points: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -49,6 +60,10 @@ class ServiceItem(FullAuditMixin, Base):
         enum_check("pricing", ServicePricing),
         non_negative_paise_check("price_paise"),
         CheckConstraint("tax_basis_points >= 0", name="tax_basis_points_non_negative"),
+        CheckConstraint(
+            "session_minutes IS NULL OR session_minutes > 0",
+            name="session_minutes_positive",
+        ),
         CheckConstraint("kind != 'bed_day' OR ward_type_value IS NOT NULL", name="bed_day_requires_ward_type"),
         Index(
             "uq_service_item_active_no_ward",
@@ -85,12 +100,65 @@ class Package(FullAuditMixin, Base):
     tax_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     tax_basis_points: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    kind: Mapped[str] = mapped_column(
+        Text, nullable=False, default=PackageKind.FIXED_SESSIONS.value, server_default=text("'fixed_sessions'")
+    )
+    period: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sessions_per_period: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     __table_args__ = (
+        enum_check("kind", PackageKind),
+        enum_check("period", PackagePeriod, nullable=True),
         CheckConstraint("sessions_count >= 1", name="sessions_count_positive"),
         non_negative_paise_check("price_paise"),
         CheckConstraint("valid_days >= 1", name="valid_days_positive"),
         CheckConstraint("tax_basis_points >= 0", name="tax_basis_points_non_negative"),
+        CheckConstraint(
+            "sessions_per_period IS NULL OR sessions_per_period > 0",
+            name="sessions_per_period_positive",
+        ),
+        CheckConstraint(
+            "kind != 'membership' OR period IS NOT NULL",
+            name="membership_requires_period",
+        ),
+    )
+
+
+class ServiceRate(CreatedAuditMixin, Base):
+    __tablename__ = "service_rate"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    service_item_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("service_item.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    branch_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("branch.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    department_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("department.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    therapist_staff_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("staff.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    price_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        non_negative_paise_check("price_paise"),
+        CheckConstraint(
+            "effective_to IS NULL OR effective_to >= effective_from",
+            name="effective_to_after_from",
+        ),
+        UniqueConstraint(
+            "service_item_id",
+            "branch_id",
+            "department_id",
+            "therapist_staff_id",
+            "effective_from",
+            name="uq_service_rate_scope_effective",
+        ),
     )
 
 

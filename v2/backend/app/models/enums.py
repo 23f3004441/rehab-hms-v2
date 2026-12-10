@@ -31,6 +31,10 @@ class RefListKey(StrEnum):
     GUARDIAN_RELATIONSHIP = "guardian_relationship"
     WARD_TYPE = "ward_type"
     LEAVE_TYPE = "leave_type"
+    SERVICE_CATEGORY = "service_category"
+    DISCOUNT_REASON = "discount_reason"
+    COMPLAINT_CATEGORY = "complaint_category"
+    DISCONTINUATION_REASON = "discontinuation_reason"
 
 
 class DocumentKind(StrEnum):
@@ -405,6 +409,112 @@ class PayslipStatus(StrEnum):
 class PayslipLineKind(StrEnum):
     ALLOWANCE = "allowance"
     DEDUCTION = "deduction"
+
+
+class PackageKind(StrEnum):
+    FIXED_SESSIONS = "fixed_sessions"
+    MEMBERSHIP = "membership"
+
+
+class PackagePeriod(StrEnum):
+    MONTHLY = "monthly"
+    QUARTERLY = "quarterly"
+
+
+class PackagePurchaseStatus(StrEnum):
+    PENDING_PAYMENT = "pending_payment"
+    ACTIVE = "active"
+    COMPLETED = "completed"
+    EXPIRED = "expired"
+    CANCELLED = "cancelled"
+    REFUNDED = "refunded"
+
+
+class PackageSessionUseStatus(StrEnum):
+    USED = "used"
+    REVERSED = "reversed"
+
+
+class DiscountType(StrEnum):
+    PERCENT = "percent"
+    FIXED = "fixed"
+
+
+class CreditNoteKind(StrEnum):
+    ADJUSTMENT = "adjustment"
+    CANCELLED_SERVICE = "cancelled_service"
+    CORRECTION = "correction"
+
+
+class CreditNoteStatus(StrEnum):
+    ISSUED = "issued"
+    VOID = "void"
+
+
+class ReceivableChannel(StrEnum):
+    CALL = "call"
+    VISIT = "visit"
+    MESSAGE = "message"
+    OTHER = "other"
+
+
+class ReceivableStatus(StrEnum):
+    OPEN = "open"
+    PROMISED = "promised"
+    PAID = "paid"
+    ESCALATED = "escalated"
+    CLOSED = "closed"
+
+
+class CorporateStatus(StrEnum):
+    ACTIVE = "active"
+    INACTIVE = "inactive"
+
+
+class ConsolidatedInvoiceStatus(StrEnum):
+    DRAFT = "draft"
+    ISSUED = "issued"
+    VOID = "void"
+
+
+class ExpenseCategoryKind(StrEnum):
+    SALARY = "salary"
+    CONSULTANT = "consultant"
+    RENT = "rent"
+    UTILITIES = "utilities"
+    EQUIPMENT = "equipment"
+    CONSUMABLES = "consumables"
+    ADMINISTRATIVE = "administrative"
+    SOFTWARE = "software"
+    MARKETING = "marketing"
+    REIMBURSEMENT = "reimbursement"
+    OTHER = "other"
+
+
+class PayeeType(StrEnum):
+    SUPPLIER = "supplier"
+    STAFF = "staff"
+    OTHER = "other"
+
+
+class ExpenseStatus(StrEnum):
+    DRAFT = "draft"
+    SUBMITTED = "submitted"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+
+
+class ExpensePaymentStatus(StrEnum):
+    VALID = "valid"
+    REVERSED = "reversed"
+
+
+class ComplaintStatus(StrEnum):
+    OPEN = "open"
+    IN_PROGRESS = "in_progress"
+    RESOLVED = "resolved"
+    CLOSED = "closed"
 
 
 def enum_values(enum_cls: type[StrEnum]) -> tuple[str, ...]:

@@ -171,12 +171,20 @@ class Appointment(FullAuditMixin, Base):
         index=True,
     )
     series_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reschedule_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
     __table_args__ = (
         enum_check("kind", AppointmentKind),
         enum_check("location", AppointmentLocation),
         enum_check("status", AppointmentStatus),
         CheckConstraint("ends_at > starts_at", name="ends_after_starts"),
+        CheckConstraint(
+            "ended_at IS NULL OR started_at IS NULL OR ended_at >= started_at",
+            name="ended_after_started",
+        ),
+        CheckConstraint("reschedule_count >= 0", name="reschedule_count_non_negative"),
         Index("ix_appointment_staff_starts_at", "staff_id", "starts_at"),
         Index("ix_appointment_patient_starts_at", "patient_id", "starts_at"),
         Index(
