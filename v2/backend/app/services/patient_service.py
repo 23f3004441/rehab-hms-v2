@@ -29,17 +29,21 @@ from app.core.validation import (
     validate_search_query,
 )
 from app.db.codes import CODE_PREFIXES, next_code
+from app.models.catalogues import ServiceItem
 from app.models.clinical import Appointment, Episode
 from app.models.enums import (
     AllergySeverity,
     EnquiryStatus,
+    InvoiceSourceType,
     NoIdBasis,
     PatientStatus,
     RefListKey,
+    ServiceKind,
     Sex,
 )
 from app.models.foundation import AuditLog, Branch, RefItem
 from app.models.patients import Enquiry, Patient, PatientAllergy, PatientGuardian
+from app.services.billing_interface import add_invoice_line
 from app.schemas.patients import (
     AllergyInput,
     AllergyOut,
@@ -778,6 +782,27 @@ def register_patient(
                 "candidate_ids": [p.id for p in possibles],
             },
             patient_id=patient.id,
+        )
+
+    reg_item = db.scalar(
+        select(ServiceItem).where(
+            ServiceItem.branch_id == ctx.branch_id,
+            ServiceItem.kind == ServiceKind.REGISTRATION.value,
+            ServiceItem.is_active.is_(True),
+        )
+    )
+    if reg_item is not None:
+        add_invoice_line(
+            db,
+            ctx,
+            patient_id=patient.id,
+            episode_id=None,
+            source_type=InvoiceSourceType.REGISTRATION.value,
+            source_id=patient.id,
+            description=reg_item.name,
+            qty=1,
+            unit_price_paise=reg_item.price_paise,
+            tax_basis_points=reg_item.tax_basis_points if reg_item.tax_enabled else 0,
         )
 
     db.commit()

@@ -25,6 +25,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
   const perms = ctx.me.permissions || {};
   const canRegister = (perms["patients.register"] || "none") === "edit";
   const canBook = (perms["calendar.book"] || "none") === "edit";
+  const canBilling = ["view", "edit", "yes"].includes(perms["billing.collect"] || "none");
   const isAdminEdit = (perms.admin || "none") === "edit";
   let options = null;
   let patient = null;
@@ -485,6 +486,12 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
         ? {
             label: "Book appointment",
             onClick: () => openBookingDrawer(ctx, { patient, onBooked: loadPatient }),
+          }
+        : null,
+      canBilling
+        ? {
+            label: "Billing & dues",
+            onClick: () => ctx.navigate({ view: "billing", patientId: patient.id, tab: "Patient Dues" }),
           }
         : null,
       canBook && episodes.length > 0

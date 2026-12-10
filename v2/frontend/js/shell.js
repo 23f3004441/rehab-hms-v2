@@ -9,16 +9,20 @@ import { renderPatientsScreen } from "./screens/patients.js";
 import { renderPatientRegisterScreen } from "./screens/patient_register.js";
 import { renderPatientRecordScreen } from "./screens/patient_record.js";
 import { renderCalendarScreen } from "./screens/calendar.js";
+import { renderBillingScreen } from "./screens/billing.js";
+import { renderPharmacyScreen } from "./screens/pharmacy.js";
+import { renderLabScreen } from "./screens/lab.js";
+import { renderReportsScreen } from "./screens/reports.js";
 
 const SCREEN_REGISTRY = {
   Home: (container, ctx) => renderHomeScreen(container, ctx),
   Patients: (container, ctx) => renderPatientsScreen(container, ctx),
   Calendar: (container, ctx) => renderCalendarScreen(container, ctx),
   Inpatient: (container) => renderPlaceholderScreen(container, "Inpatient"),
-  Billing: (container) => renderPlaceholderScreen(container, "Billing"),
-  Pharmacy: (container) => renderPlaceholderScreen(container, "Pharmacy"),
-  Lab: (container) => renderPlaceholderScreen(container, "Lab"),
-  Reports: (container) => renderPlaceholderScreen(container, "Reports"),
+  Billing: (container, ctx) => renderBillingScreen(container, ctx),
+  Pharmacy: (container, ctx) => renderPharmacyScreen(container, ctx),
+  Lab: (container, ctx) => renderLabScreen(container, ctx),
+  Reports: (container, ctx) => renderReportsScreen(container, ctx),
   Admin: (container, ctx) => renderAdminScreen(container, ctx),
 };
 
@@ -47,6 +51,42 @@ const state = {
       state.patientRoute = null;
       state.pendingBookingPatient = target.patient || null;
       window.location.hash = "#/calendar";
+    } else if (target.view === "calendar") {
+      state.activeMenu = "Calendar";
+      state.patientRoute = null;
+      if (target.tab) state.calendarTab = target.tab;
+      window.location.hash = "#/calendar";
+    } else if (target.view === "billing") {
+      state.activeMenu = "Billing";
+      state.patientRoute = null;
+      state.pendingBillingPatientId = target.patientId || null;
+      if (target.tab) state.billingTab = target.tab;
+      window.location.hash = "#/billing";
+    } else if (target.view === "pharmacy") {
+      state.activeMenu = "Pharmacy";
+      state.patientRoute = null;
+      if (target.tab) state.pharmacyTab = target.tab;
+      window.location.hash = "#/pharmacy";
+    } else if (target.view === "lab") {
+      state.activeMenu = "Lab";
+      state.patientRoute = null;
+      if (target.tab) state.labTab = target.tab;
+      window.location.hash = "#/lab";
+    } else if (target.view === "reports") {
+      state.activeMenu = "Reports";
+      state.patientRoute = null;
+      if (target.tab) state.reportsTab = target.tab;
+      window.location.hash = "#/reports";
+    } else if (target.view === "admin") {
+      state.activeMenu = "Admin";
+      state.patientRoute = null;
+      if (target.tab) state.activeAdminTab = target.tab;
+      window.location.hash = "#/admin";
+    } else if (target.view === "home") {
+      state.activeMenu = "Home";
+      state.patientRoute = null;
+      if (target.tab) state.homeTab = target.tab;
+      window.location.hash = "";
     }
     renderActiveScreen();
   },
@@ -75,7 +115,25 @@ function renderSidebar(menuItems) {
           window.location.hash = "#/patients";
         } else if (label === "Calendar") {
           window.location.hash = "#/calendar";
-        } else if (window.location.hash.startsWith("#/patients") || window.location.hash.startsWith("#/calendar")) {
+        } else if (label === "Billing") {
+          window.location.hash = "#/billing";
+        } else if (label === "Pharmacy") {
+          window.location.hash = "#/pharmacy";
+        } else if (label === "Lab") {
+          window.location.hash = "#/lab";
+        } else if (label === "Reports") {
+          window.location.hash = "#/reports";
+        } else if (label === "Admin") {
+          window.location.hash = "#/admin";
+        } else if (
+          window.location.hash.startsWith("#/patients") ||
+          window.location.hash.startsWith("#/calendar") ||
+          window.location.hash.startsWith("#/billing") ||
+          window.location.hash.startsWith("#/pharmacy") ||
+          window.location.hash.startsWith("#/lab") ||
+          window.location.hash.startsWith("#/reports") ||
+          window.location.hash.startsWith("#/admin")
+        ) {
           window.location.hash = "";
         }
         renderSidebar(state.me.menu || []);
@@ -124,6 +182,9 @@ function applyHashRoute() {
   const hash = window.location.hash || "";
   if (hash === "#/calendar" || hash === "#calendar") {
     state.activeMenu = "Calendar";
+    state.patientRoute = null;
+  } else if (hash === "#/billing" || hash === "#billing") {
+    state.activeMenu = "Billing";
     state.patientRoute = null;
   } else if (hash === "#/patients" || hash === "#patients") {
     state.activeMenu = "Patients";

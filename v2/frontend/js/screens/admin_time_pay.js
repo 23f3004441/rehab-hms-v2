@@ -1,12 +1,14 @@
 import { apiRequest } from "../api.js";
 import {
   clear,
+  closeDrawer,
   confirmDialog,
   createFormField,
   createInput,
   createMoreMenu,
   createTable,
   el,
+  openDrawer,
   openModal,
   renderError,
   renderLoading,
@@ -58,14 +60,578 @@ export function renderAdminTimePayTab(container, ctx) {
         selectedStaffId = staffList[0].id;
       }
       clear(host);
-      host.append(
-        el("div", {
-          class: "notice-box",
-          text: "Working hours and approved leave are active now. Attendance and pay arrive in a later phase.",
-        }),
-        whCard,
-        leaveCard
-      );
+
+      const subTabNames = ["Working hours & Leave", "Attendance", "Salary & Payroll"];
+      let activeSubTab = subTabNames[0];
+      const subTabBar = el("div", { class: "tab-bar", role: "tablist" });
+      const whLeavePane = el("div", { class: "stack-gap" }, [whCard, leaveCard]);
+      const attendancePane = el("div", { class: "stack-gap hidden" });
+      const payrollPane = el("div", { class: "stack-gap hidden" });
+
+      let attendanceDate = new Date().toISOString().slice(0, 10);
+      let selectedRunId = null;
+
+      async function loadAttendancePane() {
+        renderLoading(attendancePane, "Loading branch attendance...");
+        try {
+          const rows = await apiRequest(`/api/hr/attendance?attendance_date=${encodeURIComponent(attendanceDate)}`);
+          clear(attendancePane);
+
+          const dateInput = createInput({ type: "date", value: attendanceDate });
+          const filterBar = el("div", { class: "filter-bar" }, [
+            el("div", { class: "filter-field" }, [
+              el("label", { text: "Date" }),
+              dateInput,
+            ]),
+            el("button", {
+              type: "button",
+              class: "btn btn-secondary",
+              text: "Load date",
+              onClick: () => {
+                if (dateInput.value) {
+                  attendanceDate = dateInput.value;
+                  loadAttendancePane();
+                }
+              },
+            }),
+          ]);
+
+          function openMarkAttendanceDrawer(row) {
+            const fStatus = createFormField({
+              id: "att-status",
+              fieldName: "status",
+              label: "Attendance status",
+              type: "select",
+              required: true,
+              value: row.status || "present",
+              options: [
+                { value: "present", label: "Present" },
+                { value: "half_day", label: "Half day" },
+                { value: "absent", label: "Absent" },
+                { value: "leave", label: "On leave" },
+                { value: "holiday", label: "Holiday" },
+              ],
+            });
+            const fIn = createFormField({
+              id: "att-in",
+              fieldName: "check_in_time",
+              label: "Check-in time",
+              rule: "time_hhmm",
+              placeholder: "HH:MM (optional)",
+              value: row.check_in ? new Date(row.check_in).toTimeString().slice(0, 5) : "",
+            });
+            const fOut = createFormField({
+              id: "att-out",
+              fieldName: "check_out_time",
+              label: "Check-out time",
+              rule: "time_hhmm",
+              placeholder: "HH:MM (optional)",
+              value: row.check_out ? new Date(row.check_out).toTimeString().slice(0, 5) : "",
+            });
+            const errBox = el("div", { class: "error-box hidden" });
+            const saveBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save attendance" });
+
+            const form = el(
+              "form",
+              {
+                class: "stack-gap",
+                noValidate: true,
+                onSubmit: async (ev) => {
+                  ev.preventDefault();
+                  if (!validateForm(form, errBox)) return;
+                  saveBtn.disabled = true;
+                  try {
+                    await apiRequest("/api/hr/attendance", {
+                      method: "PUT",
+                      body: {
+                        staff_id: row.staff_id,
+                        attendance_date: attendanceDate,
+                        status: fStatus.querySelector("#att-status").value,
+                        check_in_time: fIn.querySelector("#att-in").value.trim() || null,
+                        check_out_time: fOut.querySelector("#att-out").value.trim() || null,
+                      },
+                    });
+                    showToast(`Attendance saved for ${row.staff_name}.`);
+                    closeDrawer();
+                    loadAttendancePane();
+                  } catch (err) {
+                    applyFormApiErrors(form, err, errBox);
+                  } finally {
+                    saveBtn.disabled = false;
+                  }
+                },
+              },
+              [
+                errBox,
+                el("div", { class: "soft-panel" }, [
+                  el("strong", { text: `${row.staff_name} (${row.staff_code})` }),
+                  el("div", { class: "muted-text", text: `Date: ${attendanceDate}` }),
+                ]),
+                fStatus,
+                fIn,
+                fOut,
+                el("div", { class: "inline-gap" }, [
+                  el("button", { type: "button", class: "btn btn-secondary", text: "Cancel", onClick: closeDrawer }),
+                  saveBtn,
+                ]),
+              ]
+            );
+            openDrawer({ title: "Mark attendance", body: form });
+          }
+
+          attendancePane.appendChild(
+            el("section", { class: "card stack-gap" }, [
+              el("div", {}, [
+                el("h2", { class: "section-heading", text: "Daily attendance roster" }),
+                el("p", { class: "muted-text", text: "Staff members check in from Home or attendance can be updated here." }),
+              ]),
+              filterBar,
+              createTable({
+                columns: [
+                  { label: "Staff", render: (r) => `${r.staff_name} (${r.staff_code})` },
+                  { label: "Designation", render: (r) => r.designation || "-" },
+                  {
+                    label: "Status",
+                    render: (r) =>
+                      el("span", {
+                        class: `badge ${r.status === "present" ? "badge-active" : r.status === "absent" ? "badge-inactive" : "badge-soft"}`,
+                        text: r.status ? String(r.status).replace("_", " ") : "unmarked",
+                      }),
+                  },
+                  { label: "Check in", render: (r) => (r.check_in ? new Date(r.check_in).toLocaleTimeString() : "-") },
+                  { label: "Check out", render: (r) => (r.check_out ? new Date(r.check_out).toLocaleTimeString() : "-") },
+                  {
+                    label: "Actions",
+                    render: (r) =>
+                      canEdit
+                        ? el("button", {
+                            type: "button",
+                            class: "btn btn-secondary",
+                            text: "Mark",
+                            onClick: () => openMarkAttendanceDrawer(r),
+                          })
+                        : "-",
+                  },
+                ],
+                rows,
+                emptyText: "No active staff assigned to this branch.",
+              }),
+            ])
+          );
+        } catch (err) {
+          renderError(attendancePane, err.message || "Failed to load attendance.", loadAttendancePane);
+        }
+      }
+
+      async function loadPayrollPane() {
+        renderLoading(payrollPane, "Loading salary structures and payroll runs...");
+        try {
+          const [structures, runs] = await Promise.all([
+            apiRequest("/api/hr/salary-structures"),
+            apiRequest("/api/hr/payroll-runs"),
+          ]);
+          clear(payrollPane);
+
+          function openSalaryStructureDrawer() {
+            const fStaff = createFormField({
+              id: "sal-staff",
+              fieldName: "staff_id",
+              label: "Staff member",
+              type: "select",
+              required: true,
+              value: staffList[0] ? String(staffList[0].id) : "",
+              options: staffList.map((s) => ({ value: String(s.id), label: `${s.full_name} (${s.staff_code})` })),
+            });
+            const fBase = createFormField({
+              id: "sal-base",
+              fieldName: "base_rupees",
+              label: "Monthly base salary (Rs.)",
+              rule: "money_nonzero",
+              required: true,
+              placeholder: "e.g. 45000.00",
+            });
+            const fFrom = createFormField({
+              id: "sal-from",
+              fieldName: "valid_from",
+              label: "Valid from",
+              type: "date",
+              rule: "working_hours_date",
+              required: true,
+              value: new Date().toISOString().slice(0, 10),
+            });
+            const fTo = createFormField({
+              id: "sal-to",
+              fieldName: "valid_to",
+              label: "Valid to (optional)",
+              type: "date",
+            });
+            const errBox = el("div", { class: "error-box hidden" });
+            const saveBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Save salary structure" });
+
+            const form = el(
+              "form",
+              {
+                class: "stack-gap",
+                noValidate: true,
+                onSubmit: async (ev) => {
+                  ev.preventDefault();
+                  if (!validateForm(form, errBox)) return;
+                  saveBtn.disabled = true;
+                  try {
+                    await apiRequest("/api/hr/salary-structures", {
+                      method: "POST",
+                      body: {
+                        staff_id: Number(fStaff.querySelector("#sal-staff").value),
+                        base_rupees: fBase.querySelector("#sal-base").value.trim(),
+                        valid_from: fFrom.querySelector("#sal-from").value,
+                        valid_to: fTo.querySelector("#sal-to").value || null,
+                      },
+                    });
+                    showToast("Salary structure added.");
+                    closeDrawer();
+                    loadPayrollPane();
+                  } catch (err) {
+                    applyFormApiErrors(form, err, errBox);
+                  } finally {
+                    saveBtn.disabled = false;
+                  }
+                },
+              },
+              [
+                errBox,
+                fStaff,
+                fBase,
+                fFrom,
+                fTo,
+                el("div", { class: "inline-gap" }, [
+                  el("button", { type: "button", class: "btn btn-secondary", text: "Cancel", onClick: closeDrawer }),
+                  saveBtn,
+                ]),
+              ]
+            );
+            openDrawer({ title: "Set salary structure", body: form });
+          }
+
+          function openGenerateRunModal() {
+            const fMonth = createFormField({
+              id: "pay-month",
+              fieldName: "month",
+              label: "Payroll month",
+              type: "month",
+              required: true,
+              value: new Date().toISOString().slice(0, 7),
+            });
+            const errBox = el("div", { class: "error-box hidden" });
+            const runBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Generate run" });
+            const form = el(
+              "form",
+              {
+                class: "stack-gap",
+                noValidate: true,
+                onSubmit: async (ev) => {
+                  ev.preventDefault();
+                  const m = (fMonth.querySelector("#pay-month").value || "").trim();
+                  const yPart = Number(m.slice(0, 4));
+                  const mPart = Number(m.slice(5, 7));
+                  if (m.length !== 7 || m[4] !== "-" || !Number.isInteger(yPart) || !Number.isInteger(mPart) || mPart < 1 || mPart > 12) {
+                    errBox.textContent = "Select a valid YYYY-MM month.";
+                    errBox.classList.remove("hidden");
+                    return;
+                  }
+                  runBtn.disabled = true;
+                  try {
+                    const created = await apiRequest("/api/hr/payroll-runs", {
+                      method: "POST",
+                      body: { month: m },
+                    });
+                    selectedRunId = created.id;
+                    modal.close();
+                    showToast(`Draft payroll run created for ${created.month}.`);
+                    loadPayrollPane();
+                  } catch (err) {
+                    applyFormApiErrors(form, err, errBox);
+                  } finally {
+                    runBtn.disabled = false;
+                  }
+                },
+              },
+              [
+                el("p", {
+                  class: "muted-text",
+                  text: "Generates draft payslips for active branch staff with salary structures and pro-rata absent/unpaid leave deductions.",
+                }),
+                errBox,
+                fMonth,
+                el("div", { class: "inline-gap" }, [
+                  el("button", { type: "button", class: "btn btn-secondary", text: "Cancel", onClick: () => modal.close() }),
+                  runBtn,
+                ]),
+              ]
+            );
+            const modal = openModal({ title: "Generate monthly payroll", body: form });
+          }
+
+          function openAddPayslipLineDrawer(slip, onUpdated) {
+            const fKind = createFormField({
+              id: "pl-kind",
+              fieldName: "kind",
+              label: "Kind",
+              type: "select",
+              required: true,
+              value: "allowance",
+              options: [
+                { value: "allowance", label: "Allowance (+)" },
+                { value: "deduction", label: "Deduction (-)" },
+              ],
+            });
+            const fLabel = createFormField({
+              id: "pl-label",
+              fieldName: "label",
+              label: "Description",
+              rule: "short_text",
+              required: true,
+              placeholder: "e.g. Performance bonus or Advance recovery",
+            });
+            const fAmt = createFormField({
+              id: "pl-amt",
+              fieldName: "amount_rupees",
+              label: "Amount (Rs.)",
+              rule: "money_nonzero",
+              required: true,
+              placeholder: "e.g. 1500.00",
+            });
+            const errBox = el("div", { class: "error-box hidden" });
+            const saveBtn = el("button", { type: "submit", class: "btn btn-primary", text: "Add line" });
+
+            const form = el(
+              "form",
+              {
+                class: "stack-gap",
+                noValidate: true,
+                onSubmit: async (ev) => {
+                  ev.preventDefault();
+                  if (!validateForm(form, errBox)) return;
+                  saveBtn.disabled = true;
+                  try {
+                    await apiRequest(`/api/hr/payslips/${slip.id}/lines`, {
+                      method: "POST",
+                      body: {
+                        kind: fKind.querySelector("#pl-kind").value,
+                        label: fLabel.querySelector("#pl-label").value.trim(),
+                        amount_rupees: fAmt.querySelector("#pl-amt").value.trim(),
+                      },
+                    });
+                    showToast("Payslip line added.");
+                    closeDrawer();
+                    onUpdated();
+                  } catch (err) {
+                    applyFormApiErrors(form, err, errBox);
+                  } finally {
+                    saveBtn.disabled = false;
+                  }
+                },
+              },
+              [
+                errBox,
+                el("div", { class: "soft-panel" }, [el("strong", { text: `${slip.staff_name} (${slip.month})` })]),
+                fKind,
+                fLabel,
+                fAmt,
+                el("div", { class: "inline-gap" }, [
+                  el("button", { type: "button", class: "btn btn-secondary", text: "Cancel", onClick: closeDrawer }),
+                  saveBtn,
+                ]),
+              ]
+            );
+            openDrawer({ title: "Adjust payslip", body: form });
+          }
+
+          const salaryCard = el("section", { class: "card stack-gap" }, [
+            el("div", { class: "toolbar" }, [
+              el("div", {}, [
+                el("h2", { class: "section-heading", text: "Salary structures" }),
+                el("p", { class: "muted-text", text: "Monthly base pay effective dates per staff member." }),
+              ]),
+              canEdit
+                ? el("button", {
+                    type: "button",
+                    class: "btn btn-secondary",
+                    text: "Set salary",
+                    onClick: openSalaryStructureDrawer,
+                  })
+                : null,
+            ]),
+            createTable({
+              columns: [
+                { label: "Staff", render: (r) => `${r.staff_name} (${r.staff_code})` },
+                { label: "Base (Rs.)", render: (r) => r.base_rupees },
+                { label: "Valid from", render: (r) => r.valid_from },
+                { label: "Valid to", render: (r) => r.valid_to || "Current" },
+              ],
+              rows: structures,
+              emptyText: "No salary structures configured yet.",
+            }),
+          ]);
+
+          if (runs.length > 0 && !runs.some((r) => r.id === selectedRunId)) {
+            selectedRunId = runs[0].id;
+          }
+          const activeRun = runs.find((r) => r.id === selectedRunId) || null;
+
+          const runChildren = [
+            el("div", { class: "toolbar" }, [
+              el("div", {}, [
+                el("h2", { class: "section-heading", text: "Payroll runs" }),
+                el("p", { class: "muted-text", text: "Generate monthly runs, add adjustments, finalize, and mark paid." }),
+              ]),
+              canEdit
+                ? el("button", {
+                    type: "button",
+                    class: "btn btn-primary",
+                    text: "Generate payroll",
+                    onClick: openGenerateRunModal,
+                  })
+                : null,
+            ]),
+            createTable({
+              columns: [
+                { label: "Month", render: (r) => r.month },
+                {
+                  label: "Status",
+                  render: (r) =>
+                    el("span", {
+                      class: `badge ${r.status === "final" ? "badge-active" : "badge-notice"}`,
+                      text: r.status,
+                    }),
+                },
+                { label: "Staff", render: (r) => String(r.staff_count) },
+                { label: "Total Net (Rs.)", render: (r) => r.total_net_rupees },
+                { label: "Paid", render: (r) => `${r.paid_count} / ${r.staff_count}` },
+                {
+                  label: "Actions",
+                  render: (r) =>
+                    el("button", {
+                      type: "button",
+                      class: "btn btn-secondary",
+                      text: selectedRunId === r.id ? "Selected" : "View slips",
+                      onClick: () => {
+                        selectedRunId = r.id;
+                        loadPayrollPane();
+                      },
+                    }),
+                },
+              ],
+              rows: runs,
+              emptyText: "No payroll runs created yet.",
+            }),
+          ];
+
+          if (activeRun) {
+            runChildren.push(
+              el("div", { class: "toolbar" }, [
+                el("h3", { class: "section-heading", text: `Payslips for ${activeRun.month} (${activeRun.status})` }),
+                canEdit && activeRun.status === "draft"
+                  ? el("button", {
+                      type: "button",
+                      class: "btn btn-secondary",
+                      text: "Finalize run",
+                      onClick: async () => {
+                        const res = await confirmDialog({
+                          title: "Finalize payroll run",
+                          message: `Finalize ${activeRun.month}? Once finalized, line adjustments lock and payslips become visible to staff.`,
+                          confirmLabel: "Finalize",
+                        });
+                        if (!res.confirmed) return;
+                        try {
+                          await apiRequest(`/api/hr/payroll-runs/${activeRun.id}/finalize`, { method: "POST" });
+                          showToast(`Payroll ${activeRun.month} finalized.`);
+                          loadPayrollPane();
+                        } catch (err) {
+                          showToast(err.message || "Could not finalize payroll.", "error");
+                        }
+                      },
+                    })
+                  : null,
+              ]),
+              createTable({
+                columns: [
+                  { label: "Staff", render: (s) => `${s.staff_name} (${s.staff_code})` },
+                  { label: "Base (Rs.)", render: (s) => s.base_rupees },
+                  { label: "Allowances", render: (s) => s.allowances_rupees },
+                  { label: "Deductions", render: (s) => s.deductions_rupees },
+                  { label: "Net Pay (Rs.)", render: (s) => s.net_rupees },
+                  {
+                    label: "Status",
+                    render: (s) =>
+                      el("span", {
+                        class: `badge ${s.status === "paid" ? "badge-active" : "badge-soft"}`,
+                        text: s.status,
+                      }),
+                  },
+                  {
+                    label: "More",
+                    render: (s) => {
+                      const items = [];
+                      if (canEdit && activeRun.status === "draft") {
+                        items.push({
+                          label: "Add allowance/deduction",
+                          onClick: () => openAddPayslipLineDrawer(s, loadPayrollPane),
+                        });
+                      }
+                      if (canEdit && activeRun.status === "final" && s.status !== "paid") {
+                        items.push({
+                          label: "Mark paid",
+                          onClick: async () => {
+                            try {
+                              await apiRequest(`/api/hr/payslips/${s.id}/pay`, { method: "POST" });
+                              showToast(`Marked payslip paid for ${s.staff_name}.`);
+                              loadPayrollPane();
+                            } catch (err) {
+                              showToast(err.message || "Failed to mark payslip paid.", "error");
+                            }
+                          },
+                        });
+                      }
+                      return items.length > 0 ? createMoreMenu(items) : "-";
+                    },
+                  },
+                ],
+                rows: activeRun.payslips || [],
+                emptyText: "No payslips in this run.",
+              })
+            );
+          }
+
+          payrollPane.append(salaryCard, el("section", { class: "card stack-gap" }, runChildren));
+        } catch (err) {
+          renderError(payrollPane, err.message || "Failed to load payroll.", loadPayrollPane);
+        }
+      }
+
+      function renderSubTabs() {
+        clear(subTabBar);
+        for (const label of subTabNames) {
+          subTabBar.appendChild(
+            el("button", {
+              type: "button",
+              class: `tab-btn${activeSubTab === label ? " active" : ""}`,
+              text: label,
+              onClick: () => {
+                activeSubTab = label;
+                renderSubTabs();
+                whLeavePane.classList.toggle("hidden", label !== "Working hours & Leave");
+                attendancePane.classList.toggle("hidden", label !== "Attendance");
+                payrollPane.classList.toggle("hidden", label !== "Salary & Payroll");
+                if (label === "Attendance") loadAttendancePane();
+                else if (label === "Salary & Payroll") loadPayrollPane();
+              },
+            })
+          );
+        }
+      }
+
+      renderSubTabs();
+      host.append(subTabBar, whLeavePane, attendancePane, payrollPane);
       await Promise.all([loadWorkingHours(), loadLeaves()]);
     } catch (err) {
       renderError(host, err.message || "Could not load time and pay data.", loadInitial);
@@ -439,7 +1005,13 @@ export function renderAdminTimePayTab(container, ctx) {
             label: "Status",
             render: (r) =>
               el("span", {
-                class: `badge ${r.status === "approved" ? "badge-active" : "badge-inactive"}`,
+                class: `badge ${
+                  r.status === "approved"
+                    ? "badge-active"
+                    : r.status === "requested"
+                    ? "badge-notice"
+                    : "badge-inactive"
+                }`,
                 text: r.status,
               }),
           },
@@ -447,7 +1019,56 @@ export function renderAdminTimePayTab(container, ctx) {
           {
             label: "More",
             render: (r) =>
-              canEdit && r.status === "approved"
+              canEdit && r.status === "requested"
+                ? createMoreMenu([
+                    {
+                      label: "Approve leave",
+                      onClick: async () => {
+                        try {
+                          const res = await apiRequest(`/api/hr/leave-requests/${r.id}/approve`, {
+                            method: "POST",
+                          });
+                          if (res.clashing_appointments && res.clashing_appointments.length > 0) {
+                            showToast(
+                              `Approved with ${res.clashing_appointments.length} clashing appointment(s).`,
+                              "error"
+                            );
+                          } else {
+                            showToast(`Approved leave for ${r.staff_name}.`);
+                          }
+                          await loadLeaves();
+                        } catch (err) {
+                          showToast(err.message || "Could not approve leave.", "error");
+                        }
+                      },
+                    },
+                    {
+                      label: "Reject leave",
+                      danger: true,
+                      onClick: async () => {
+                        const res = await confirmDialog({
+                          title: "Reject leave request",
+                          message: `Reject ${r.leave_type_value} leave for ${r.staff_name} (${r.from_date} to ${r.to_date})?`,
+                          confirmLabel: "Reject leave",
+                          danger: true,
+                          requireReason: true,
+                          reasonRule: "reason_500",
+                        });
+                        if (!res.confirmed) return;
+                        try {
+                          await apiRequest(`/api/hr/leave-requests/${r.id}/reject`, {
+                            method: "POST",
+                            body: { reason: res.reason },
+                          });
+                          showToast("Leave request rejected.");
+                          await loadLeaves();
+                        } catch (err) {
+                          showToast(err.message || "Could not reject leave.", "error");
+                        }
+                      },
+                    },
+                  ])
+                : canEdit && r.status === "approved"
                 ? createMoreMenu([
                     {
                       label: "Cancel leave",
