@@ -615,7 +615,7 @@ def test_c1_episodes_at_checkin_and_rollback(api_env, monkeypatch: pytest.Monkey
     )
     pt = _create_patient(client)
 
-    # 1) First visit -> creates EP-000001 + EpisodeEvent(opened) + EpisodeClinician(assessing_doctor)
+    # 1) First visit -> creates EP-000001 + EpisodeEvent(opened) + EpisodeClinician(assessing_doctor & owner_doctor)
     b1 = client.post(
         "/api/appointments",
         json={"patient_id": pt["id"], "kind": "assessment", "staff_id": doc["id"], "date": day1.isoformat(), "start_time": "10:00"},
@@ -625,7 +625,8 @@ def test_c1_episodes_at_checkin_and_rollback(api_env, monkeypatch: pytest.Monkey
     assert ci1.status_code == 200
     ep1 = ci1.json()["episode"]
     assert ep1["code"] == "EP-000001" and ep1["episode_no"] == 1 and ep1["status"] == "open"
-    assert len(ep1["clinicians"]) == 1 and ep1["clinicians"][0]["role"] == "assessing_doctor"
+    clin_roles = sorted((c["role"], c["staff_id"]) for c in ep1["clinicians"])
+    assert clin_roles == [("assessing_doctor", doc["id"]), ("owner_doctor", doc["id"])]
 
     # Mark b1 completed in DB so second booking is allowed
     with Session(engine) as session:
@@ -653,13 +654,16 @@ def test_c1_episodes_at_checkin_and_rollback(api_env, monkeypatch: pytest.Monkey
     assert cont.status_code == 200
     assert cont.json()["episode"]["id"] == ep1["id"]
     with Session(engine) as session:
-        clin_cnt = session.scalar(
-            select(func.count(EpisodeClinician.id)).where(
+        active_clins = session.scalars(
+            select(EpisodeClinician).where(
                 EpisodeClinician.episode_id == ep1["id"],
                 EpisodeClinician.to_at.is_(None),
             )
-        )
-        assert clin_cnt == 1  # No duplicate clinician row
+        ).all()
+        assert sorted((r.role, r.staff_id) for r in active_clins) == [
+            ("assessing_doctor", doc["id"]),
+            ("owner_doctor", doc["id"]),
+        ]  # No duplicate assessing_doctor or owner_doctor row
 
     # 3) Close episode inside 30-day window -> suggests reopen, clears closed_at/reason, logs reopened event
     with Session(engine) as session:
