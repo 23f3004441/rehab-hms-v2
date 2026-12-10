@@ -62,6 +62,8 @@ export const PAYMENT_STATUS_LABELS = {
   paid: "Paid",
   overdue: "Overdue",
   cancelled: "Cancelled",
+  reversed: "Reversed",
+  valid: "Received",
 };
 
 export const SERVICE_KIND_LABELS = {
@@ -111,3 +113,15 @@ export const REGISTRATION_FEE_LABELS = {
 export function labelFor(map, key) {
   return map[key] || String(key || "");
 }
+
+export const PAYMENT_KIND_LABELS = {
+  payment: "Payment",
+  advance_deposit: "Advance",
+};
+
+export const REFUND_STATUS_LABELS = {
+  requested: "Waiting for approval",
+  approved: "Approved",
+  rejected: "Rejected",
+  processed: "Paid out",
+};

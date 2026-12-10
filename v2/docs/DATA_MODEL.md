@@ -4520,3 +4520,18 @@ B-1 adds no tables or columns. It uses the DB-2A schema as follows.
 - `credit_note`: `approved_by_staff_id` is the approver (the issuing user when they hold `approve.credit_note`).
 
 Service rules built in B-1 (these were deferred in the DB-2A matrix): S13 rate resolution, S14 immutability of issued invoices, S17 discount approval threshold. See `v2/docs/modules/billing/B1_TEST_MAP.md`.
+
+### 3L. Billing B-2 (migration 0014)
+
+New tables
+- `invoice_waiver` (`WV` codes): `invoice_id`, `patient_id`, `amount_paise > 0`, `reason_value` (discount_reason list, not blank), `note`, `approved_by_staff_id` NOT NULL, `waived_at`. Never deleted. A waiver is separate from a discount (`invoice_line.discount_*`) and from a credit note.
+- `refund_request` (`RQ` codes): workflow `requested`, `approved` or `rejected`, then `processed`. Exactly one source (`payment_id` or `credit_note_id`), `amount_paise > 0`, `reason`, `method_value`, requested, decided and processed staff and times, `process_reference`, `refund_id` (set when processed; `CHECK status != 'processed' OR refund_id IS NOT NULL`). Processing posts the existing `refund` row.
+
+View change
+- `v_invoice_balance` gains `waived_paise`. `paid_paise` now also subtracts refunds posted against the invoice (`refund.invoice_id` set, `payment_id` NULL: refunds of a credit note on an overpaid invoice). `balance_paise = total - credit - waived - paid`. `v_patient_balance` and `v_corporate_balance` are recreated unchanged; `v_payment_unallocated` is unchanged (refunds with a `payment_id` reduce unallocated).
+
+Permission: `billing.manual_line` (access, edit) added; Finance Manager holds it.
+
+Service rules built in B-2 (deferred in the DB-2A matrix): S1 payment above due only as advance (kind `advance_deposit`; kind `payment` must allocate its full amount), S2 allocation never above the invoice balance, S3 no payment on a closed business date.
+
+Statement identity: `closing balance = dues_paise - advance_held_paise` (both from the views), checked in tests after payments, advances, credit notes, waivers, reversals and refunds.

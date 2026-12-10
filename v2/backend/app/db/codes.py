@@ -30,6 +30,8 @@ CODE_PREFIXES: dict[str, str] = {
     "credit_note": "CN",
     "payment": "RC",
     "refund": "RF",
+    "refund_request": "RQ",
+    "invoice_waiver": "WV",
     "corporate_account": "CA",
     "consolidated_invoice": "CI",
     "expense": "EXP",

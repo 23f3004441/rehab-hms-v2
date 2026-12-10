@@ -8,9 +8,30 @@
   },
   {
     "area": "approvals",
+    "key": "approve.credit_note",
+    "kind": "approval",
+    "label": "Approve credit notes",
+    "max_level": "yes"
+  },
+  {
+    "area": "approvals",
     "key": "approve.discount",
     "kind": "approval",
     "label": "Approve discounts above limit",
+    "max_level": "yes"
+  },
+  {
+    "area": "approvals",
+    "key": "approve.expense",
+    "kind": "approval",
+    "label": "Approve expenses",
+    "max_level": "yes"
+  },
+  {
+    "area": "approvals",
+    "key": "approve.payment_reversal",
+    "kind": "approval",
+    "label": "Approve payment reversals",
     "max_level": "yes"
   },
   {
@@ -43,9 +64,44 @@
   },
   {
     "area": "billing",
+    "key": "billing.catalogue",
+    "kind": "access",
+    "label": "Manage services and rates",
+    "max_level": "edit"
+  },
+  {
+    "area": "billing",
     "key": "billing.collect",
     "kind": "access",
     "label": "Create invoices and collect payments",
+    "max_level": "edit"
+  },
+  {
+    "area": "billing",
+    "key": "billing.expenses",
+    "kind": "access",
+    "label": "Record and manage expenses and payables",
+    "max_level": "edit"
+  },
+  {
+    "area": "billing",
+    "key": "billing.manual_line",
+    "kind": "access",
+    "label": "Add manual lines to draft invoices",
+    "max_level": "edit"
+  },
+  {
+    "area": "billing",
+    "key": "billing.reconcile",
+    "kind": "access",
+    "label": "Close and reconcile the day (cash and collections)",
+    "max_level": "edit"
+  },
+  {
+    "area": "billing",
+    "key": "billing.view",
+    "kind": "access",
+    "label": "View invoices, payments, packages, and balances",
     "max_level": "edit"
   },
   {
@@ -137,6 +193,41 @@
     "key": "reports",
     "kind": "access",
     "label": "Access clinical and financial reports",
+    "max_level": "edit"
+  },
+  {
+    "area": "reports",
+    "key": "reports.clinical",
+    "kind": "access",
+    "label": "View clinical reports",
+    "max_level": "edit"
+  },
+  {
+    "area": "reports",
+    "key": "reports.financial",
+    "kind": "access",
+    "label": "View financial reports",
+    "max_level": "edit"
+  },
+  {
+    "area": "reports",
+    "key": "reports.hr",
+    "kind": "access",
+    "label": "View HR reports",
+    "max_level": "edit"
+  },
+  {
+    "area": "reports",
+    "key": "reports.management",
+    "kind": "access",
+    "label": "View management reports",
+    "max_level": "edit"
+  },
+  {
+    "area": "reports",
+    "key": "reports.operations",
+    "kind": "access",
+    "label": "View operations reports",
     "max_level": "edit"
   },
   {

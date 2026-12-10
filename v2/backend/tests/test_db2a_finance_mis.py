@@ -825,7 +825,7 @@ def test_migration_0013_upgrade_downgrade_upgrade_and_no_drift(tmp_path: Path) -
     try:
         cfg = make_alembic_config(url)
         command.upgrade(cfg, "head")
-        command.downgrade(cfg, "-1")
+        command.downgrade(cfg, "0012_working_hours_lunch_break")
         engine = create_db_engine(url)
         try:
             insp = inspect(engine)
@@ -1050,7 +1050,7 @@ def test_regression_bootstrap_after_alembic_upgrade_from_0012_and_cycle_with_dat
                 eng.dispose()
 
         bootstrap_and_check()
-        command.downgrade(cfg, "-1")  # with bootstrap data present
+        command.downgrade(cfg, "0012_working_hours_lunch_break")  # with bootstrap data present
         eng = create_db_engine(url)
         try:
             with Session(eng) as s:

@@ -270,16 +270,114 @@ def test_consistency_registration_fee_status_follows_the_invoice(api_env, monkey
     assert status_everywhere() == "paid"
 
 
-def test_consistency_payment_placeholder() -> None:
-    pytest.skip("needs Billing")
+def _collections_story(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    story = build_shared_clinical_story(client, monkeypatch, with_checkin=True)
+    _price_services(client)
+    patient_id = story["patient"]["id"]
+    inv = client.post(
+        "/api/invoices", json={"patient_id": patient_id, "items": [{"source_type": "consultation", "source_id": story["appointment"]["id"]}]}, headers=CSRF_HEADERS
+    ).json()
+    issued = client.post(f"/api/invoices/{inv['id']}/issue", json={}, headers=CSRF_HEADERS).json()
+    return story, patient_id, issued
 
 
-def test_consistency_advance_placeholder() -> None:
-    pytest.skip("needs Billing")
+def _same_everywhere(client: TestClient, engine, patient_id: int, invoice_id: int, expected_balance: int, expected_advance: int) -> None:
+    """The invoice screen, patient account, billing_interface and statement all show the same numbers."""
+    from app.services import billing_interface
+
+    detail = client.get(f"/api/invoices/{invoice_id}").json()
+    account = client.get(f"/api/billing/patients/{patient_id}/account-detail").json()
+    row = next(i for i in account["invoices"] if i["id"] == invoice_id)
+    listed = next(i for i in client.get(f"/api/invoices?patient_id={patient_id}").json()["items"] if i["id"] == invoice_id)
+    statement = client.get(f"/api/billing/patients/{patient_id}/statement?date_from=2026-01-01&date_to=2026-12-31").json()
+    with Session(engine) as session:
+        dues = billing_interface.get_patient_dues(session, patient_id)
+        acct = billing_interface.get_patient_account(session, patient_id)
+    assert detail["totals"]["balance_paise"] == row["balance_paise"] == listed["balance_paise"] == expected_balance
+    assert dues == acct.dues_paise == account["dues_paise"] == expected_balance
+    assert acct.advance_held_paise == account["advance_held_paise"] == expected_advance
+    assert statement["closing_paise"] == expected_balance - expected_advance == statement["current"]["net_paise"]
 
 
-def test_consistency_refund_placeholder() -> None:
-    pytest.skip("needs Billing")
+def _pay(client: TestClient, patient_id: int, amount: str, invoice_id: int | None = None, kind: str = "payment") -> dict:
+    body = {"patient_id": patient_id, "kind": kind, "amount_rupees": amount, "method_value": "Cash", "allocations": []}
+    if invoice_id is not None:
+        body["allocations"] = [{"invoice_id": invoice_id, "amount_rupees": amount}]
+    res = client.post("/api/payments", json=body, headers=CSRF_HEADERS)
+    assert res.status_code == 201, res.text
+    return res.json()
+
+
+def test_consistency_payment_same_number_everywhere(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, engine, _url = api_env
+    _story, pid, inv = _collections_story(client, monkeypatch)
+    _same_everywhere(client, engine, pid, inv["id"], 100000, 0)
+    _pay(client, pid, "400", inv["id"])
+    _same_everywhere(client, engine, pid, inv["id"], 60000, 0)
+    _pay(client, pid, "600", inv["id"])
+    _same_everywhere(client, engine, pid, inv["id"], 0, 0)
+
+
+def test_consistency_advance_applied_same_number_everywhere(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, engine, _url = api_env
+    _story, pid, inv = _collections_story(client, monkeypatch)
+    adv = _pay(client, pid, "700", kind="advance_deposit")
+    _same_everywhere(client, engine, pid, inv["id"], 100000, 70000)
+    res = client.post(f"/api/invoices/{inv['id']}/apply-advance", json={"payment_id": adv["id"], "amount_rupees": "300"}, headers=CSRF_HEADERS)
+    assert res.status_code == 200, res.text
+    _same_everywhere(client, engine, pid, inv["id"], 70000, 40000)
+
+
+def test_consistency_refund_same_number_everywhere(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, engine, _url = api_env
+    _story, pid, inv = _collections_story(client, monkeypatch)
+    adv = _pay(client, pid, "500", kind="advance_deposit")
+    req = client.post("/api/refunds", json={"payment_id": adv["id"], "amount_rupees": "200", "reason": "Patient asked for money back", "method_value": "Cash"}, headers=CSRF_HEADERS).json()
+    _same_everywhere(client, engine, pid, inv["id"], 100000, 50000)  # nothing moves until it is paid out
+    assert client.post(f"/api/refunds/{req['id']}/decision", json={"decision": "approve"}, headers=CSRF_HEADERS).status_code == 200
+    assert client.post(f"/api/refunds/{req['id']}/process", json={"method_value": "Cash"}, headers=CSRF_HEADERS).status_code == 200
+    _same_everywhere(client, engine, pid, inv["id"], 100000, 30000)
+
+
+def test_consistency_waiver_same_number_everywhere(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, engine, _url = api_env
+    _story, pid, inv = _collections_story(client, monkeypatch)
+    res = client.post(f"/api/invoices/{inv['id']}/waivers", json={"amount_rupees": "250", "reason_value": "Management concession"}, headers=CSRF_HEADERS)
+    assert res.status_code == 201, res.text
+    _same_everywhere(client, engine, pid, inv["id"], 75000, 0)
+    assert client.get(f"/api/invoices/{inv['id']}").json()["totals"]["waived_paise"] == 25000
+
+
+def test_consistency_reversal_same_number_everywhere(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, engine, _url = api_env
+    _story, pid, inv = _collections_story(client, monkeypatch)
+    p = _pay(client, pid, "1000", inv["id"])
+    _same_everywhere(client, engine, pid, inv["id"], 0, 0)
+    res = client.post(f"/api/payments/{p['id']}/reverse", json={"reason": "Cheque bounced at the bank"}, headers=CSRF_HEADERS)
+    assert res.status_code == 200, res.text
+    _same_everywhere(client, engine, pid, inv["id"], 100000, 0)
+    assert client.get(f"/api/payments/{p['id']}/receipt").json()["cancelled"] is True
+
+
+def test_consistency_registration_fee_collected_same_number_everywhere(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, engine, _url = api_env
+    story = build_shared_clinical_story(client, monkeypatch, with_checkin=False)
+    _price_services(client)
+    pid = story["patient"]["id"]
+    res = client.post(
+        f"/api/billing/patients/{pid}/registration-fee", json={"action": "collect", "payment": {"method_value": "Cash"}}, headers=CSRF_HEADERS
+    )
+    assert res.status_code == 200, res.text
+    inv_id = res.json()["invoice_id"]
+    from app.services import billing_interface
+
+    with Session(engine) as session:
+        assert billing_interface.get_registration_fee_status(session, pid) == "paid"
+        assert billing_interface.get_patient_dues(session, pid) == 0
+    assert client.get(f"/api/billing/patients/{pid}/account").json()["registration_fee_status"] == "paid"
+    _same_everywhere(client, engine, pid, inv_id, 0, 0)
+    receipt = client.get(f"/api/payments/{res.json()['payment_id']}/receipt").json()
+    assert receipt["amount_paise"] == 20000 and receipt["allocations"][0]["invoice_id"] == inv_id
 
 
 def test_consistency_discharge_clearance_placeholder() -> None:

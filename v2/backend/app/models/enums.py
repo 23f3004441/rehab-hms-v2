@@ -535,3 +535,10 @@ def enum_check(
     if nullable:
         expr = f"({column_name} IS NULL OR {expr})"
     return CheckConstraint(expr, name=name or f"{column_name}_enum")
+
+
+class RefundRequestStatus(StrEnum):
+    REQUESTED = "requested"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    PROCESSED = "processed"

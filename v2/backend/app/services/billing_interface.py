@@ -18,9 +18,7 @@ from app.core.audit import write_audit
 from app.core.errors import AppError
 from app.core.permissions import CurrentUser
 from app.db.codes import CODE_PREFIXES, next_code
-from app.models.billing import Invoice, InvoiceLine, Refund
-from app.models.care_plan import DuesWaiver
-from app.models.clinical import Episode
+from app.models.billing import Invoice, InvoiceLine, InvoiceWaiver, Refund
 from app.models.enums import InvoiceKind, InvoiceStatus
 from app.models.patients import Patient
 from app.services.billing_math import compute_line
@@ -130,13 +128,37 @@ def add_invoice_line(
         )
     elif invoice.episode_id is None and episode_id is not None:
         invoice.episode_id = episode_id
+    return append_line_to_invoice(
+        session, ctx, invoice,
+        episode_id=episode_id, source_type=source_type, source_id=source_id, description=text_desc,
+        qty=qty, unit_price_paise=unit_price_paise, tax_basis_points=tax_basis_points,
+    )
 
+
+def append_line_to_invoice(
+    session: Session,
+    ctx: CurrentUser,
+    invoice: Invoice,
+    *,
+    episode_id: int | None,
+    source_type: str,
+    source_id: int | None,
+    description: str,
+    qty: int,
+    unit_price_paise: int,
+    tax_basis_points: int = 0,
+    audit_reason: str | None = None,
+) -> int:
+    """Append one line to a specific DRAFT invoice. Shared by add_invoice_line and manual lines (never issued invoices)."""
+    if invoice.status != InvoiceStatus.DRAFT.value:
+        raise AppError(status.HTTP_409_CONFLICT, "INVOICE_NOT_DRAFT", "Lines can only be added to a draft invoice.")
+    patient_id = invoice.patient_id
     amounts = compute_line(qty, unit_price_paise, tax_basis_points)
     line = InvoiceLine(
         invoice_id=invoice.id,
         source_type=source_type,
         source_id=source_id,
-        description=text_desc,
+        description=description,
         qty=qty,
         unit_price_paise=unit_price_paise,
         list_price_paise=unit_price_paise,
@@ -160,7 +182,7 @@ def add_invoice_line(
             "invoice_id": invoice.id, "source_type": source_type, "source_id": source_id, "qty": qty,
             "unit_price_paise": unit_price_paise, "tax_paise": amounts.tax_paise, "line_total_paise": amounts.total_paise,
         },
-        patient_id=patient_id, episode_id=episode_id,
+        patient_id=patient_id, episode_id=episode_id, reason=audit_reason,
     )
     return line.id
 
@@ -187,11 +209,7 @@ def get_patient_account(session: Session, patient_id: int) -> PatientAccount:
         text("SELECT advance_held_paise FROM v_patient_balance WHERE patient_id = :p"), {"p": patient_id}
     ).scalar()
     refunded = session.scalar(select(func.coalesce(func.sum(Refund.amount_paise), 0)).where(Refund.patient_id == patient_id))
-    waived = session.scalar(
-        select(func.coalesce(func.sum(DuesWaiver.amount_paise), 0))
-        .join(Episode, Episode.id == DuesWaiver.episode_id)
-        .where(Episode.patient_id == patient_id)
-    )
+    waived = session.scalar(select(func.coalesce(func.sum(InvoiceWaiver.amount_paise), 0)).where(InvoiceWaiver.patient_id == patient_id))
     return PatientAccount(
         billed_paise=int(billed),
         paid_paise=int(paid),
@@ -206,7 +224,7 @@ def get_registration_fee_status(session: Session, patient_id: int) -> Registrati
     """Return registration fee status from the patient's registration invoice line.
 
     not_charged: no registration line on a live invoice. due: line on a draft invoice, or on an issued invoice with a
-    balance. paid: issued invoice fully settled. waived: the invoice balance was cleared by a dues waiver (B-2).
+    balance. paid: issued invoice fully settled. waived: cleared by a recorded waiver with no payment.
     """
     row = session.execute(
         select(Invoice.id, Invoice.status)
@@ -224,7 +242,15 @@ def get_registration_fee_status(session: Session, patient_id: int) -> Registrati
     invoice_id, inv_status = row
     if inv_status == InvoiceStatus.DRAFT.value:
         return "due"
-    balance = session.execute(
-        text("SELECT balance_paise FROM v_invoice_balance WHERE invoice_id = :i"), {"i": invoice_id}
-    ).scalar()
-    return "paid" if int(balance or 0) <= 0 else "due"
+    total, credit, waived, paid, balance = session.execute(
+        text(
+            "SELECT total_paise, credit_paise, waived_paise, paid_paise, balance_paise "
+            "FROM v_invoice_balance WHERE invoice_id = :i"
+        ),
+        {"i": invoice_id},
+    ).one()
+    if int(balance or 0) > 0:
+        return "due"
+    if int(waived or 0) > 0 and int(paid or 0) <= 0:
+        return "waived"
+    return "paid"

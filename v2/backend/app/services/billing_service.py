@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -21,11 +21,20 @@ from app.core.security import verify_password
 from app.core.settings_registry import get_setting
 from app.core.validation import FieldValidationError, escape_like
 from app.db.codes import CODE_PREFIXES, next_code
-from app.models.billing import CreditNote, Invoice, InvoiceLine, PackageSessionUse
+from app.models.billing import (
+    CreditApplication,
+    CreditNote,
+    Invoice,
+    InvoiceLine,
+    InvoiceWaiver,
+    PackageSessionUse,
+    Payment,
+    PaymentAllocation,
+)
 from app.models.catalogues import ServiceItem, ServiceRate
 from app.models.clinical import Appointment
 from app.models.enums import AppointmentStatus, InvoiceKind, InvoiceStatus
-from app.models.foundation import Branch, Department, RefItem, Staff, StaffBranch, UserAccount
+from app.models.foundation import AuditLog, Branch, Department, RefItem, Staff, StaffBranch, UserAccount
 from app.models.patients import Patient
 from app.schemas.billing import (
     BillItemIn,
@@ -86,33 +95,80 @@ def _err(code_status: int, code: str, message: str, **extra: Any) -> AppError:
 # --------------------------------------------------------------------------- approvals
 
 
-def resolve_approver(db: Session, ctx: CurrentUser, key: str, approver: Any) -> int | None:
+APPROVER_MAX_FAILURES = 5
+APPROVER_WINDOW = timedelta(minutes=10)
+
+
+def _recent_failures(db: Session, *, staff_id: int | None, username: str | None, now: datetime) -> list[datetime]:
+    stmt = select(AuditLog.at).where(AuditLog.action == "approver.check_failed", AuditLog.at >= now - APPROVER_WINDOW - timedelta(minutes=1))
+    if staff_id is not None:
+        stmt = stmt.where(AuditLog.staff_id == staff_id)
+    if username is not None:
+        stmt = stmt.where(AuditLog.reason == f"username:{username}")
+    times = [ensure_utc(t) for t in db.scalars(stmt).all()]
+    return [t for t in times if t > now - APPROVER_WINDOW]
+
+
+def _locked_error(latest: datetime, now: datetime) -> AppError:
+    remaining = max(1, int(((latest + APPROVER_WINDOW) - now).total_seconds() // 60) + 1)
+    return _err(
+        status.HTTP_429_TOO_MANY_REQUESTS,
+        "APPROVER_LOCKED",
+        f"Too many wrong approver entries. Please wait about {remaining} minute(s) before trying again.",
+        retry_after_minutes=remaining,
+    )
+
+
+def resolve_approver(db: Session, ctx: CurrentUser, key: str | tuple[str, ...], approver: Any) -> int | None:
     """Return the approving staff id, or None when no approval is available yet.
 
-    A user who holds the approval key approves for themselves. Otherwise an approver may confirm with their own
+    A user who holds an approval key approves for themselves. Otherwise an approver may confirm with their own
     username and password. A wrong name, password or missing approval right is refused with APPROVER_INVALID.
+    5 wrong entries within 10 minutes (by the same user, or against the same approver name) lock the flow for
+    10 minutes (APPROVER_LOCKED, HTTP 429). Callers must call this before making any other write: a failed
+    check rolls back the open transaction so the failure record can be committed on its own.
     """
-    if ctx.has_approval(key):
+    keys = (key,) if isinstance(key, str) else tuple(key)
+    if any(ctx.has_approval(k) for k in keys):
         return ctx.staff_id
     if approver is None:
         return None
+    now = config_mod.utc_now()
+    uname = approver.username.strip().lower()
+    by_user = _recent_failures(db, staff_id=ctx.staff_id, username=None, now=now)
+    by_name = _recent_failures(db, staff_id=None, username=uname, now=now)
+    for hits in (by_user, by_name):
+        if len(hits) >= APPROVER_MAX_FAILURES:
+            raise _locked_error(max(hits), now)
+
     invalid = _err(status.HTTP_403_FORBIDDEN, "APPROVER_INVALID", "The approver name, password or approval right is not valid.")
-    account = db.scalar(
-        select(UserAccount).where(func.lower(UserAccount.username) == approver.username.strip().lower())
-    )
+
+    def fail() -> AppError:
+        db.rollback()
+        write_audit(db, ctx, action="approver.check_failed", entity_type="approver_check", reason=f"username:{uname}")
+        total_user = len(by_user) + 1
+        total_name = len(by_name) + 1
+        if total_user >= APPROVER_MAX_FAILURES or total_name >= APPROVER_MAX_FAILURES:
+            write_audit(db, ctx, action="approver.locked", entity_type="approver_check", reason=f"username:{uname}")
+        db.commit()
+        if total_user >= APPROVER_MAX_FAILURES or total_name >= APPROVER_MAX_FAILURES:
+            return _locked_error(now, now)
+        return invalid
+
+    account = db.scalar(select(UserAccount).where(func.lower(UserAccount.username) == uname))
     if account is None or not account.is_active or not verify_password(account.password_hash, approver.password):
-        raise invalid
+        raise fail()
     staff = db.get(Staff, account.staff_id)
     if staff is None or staff.status != "active":
-        raise invalid
+        raise fail()
     in_branch = db.scalar(
         select(StaffBranch.staff_id).where(StaffBranch.staff_id == staff.id, StaffBranch.branch_id == ctx.branch_id)
     )
     if in_branch is None:
-        raise invalid
+        raise fail()
     approver_ctx = build_user_context(db, session_id=0, account=account, staff=staff)
-    if not approver_ctx.has_approval(key):
-        raise invalid
+    if not any(approver_ctx.has_approval(k) for k in keys):
+        raise fail()
     return staff.id
 
 
@@ -482,7 +538,7 @@ def _get_invoice(db: Session, ctx: CurrentUser, invoice_id: int) -> Invoice:
 
 def _snap(db: Session, inv: Invoice) -> dict:
     row = db.execute(
-        text("SELECT total_paise, paid_paise, credit_paise, balance_paise FROM v_invoice_balance WHERE invoice_id = :i"),
+        text("SELECT total_paise, paid_paise, credit_paise, balance_paise, waived_paise FROM v_invoice_balance WHERE invoice_id = :i"),
         {"i": inv.id},
     ).one()
     return {
@@ -491,6 +547,7 @@ def _snap(db: Session, inv: Invoice) -> dict:
         "paid_paise": row[1],
         "credit_paise": row[2],
         "balance_paise": row[3],
+        "waived_paise": row[4],
         "due_date": inv.due_date.isoformat() if inv.due_date else None,
     }
 
@@ -679,9 +736,24 @@ def get_invoice_detail(db: Session, ctx: CurrentUser, invoice_id: int) -> dict:
         "tax_paise": sum(ln.tax_paise for ln in lines),
         "total_paise": snap["total_paise"],
         "credit_paise": snap["credit_paise"],
+        "waived_paise": snap["waived_paise"],
         "paid_paise": snap["paid_paise"],
         "balance_paise": snap["balance_paise"],
     }
+    pay_rows = db.execute(
+        select(Payment.id, Payment.code, Payment.method_value, Payment.reference, Payment.business_date, Payment.status, PaymentAllocation.amount_paise)
+        .join(PaymentAllocation, PaymentAllocation.payment_id == Payment.id)
+        .where(PaymentAllocation.invoice_id == inv.id)
+        .order_by(PaymentAllocation.id)
+    ).all()
+    app_rows = db.execute(
+        select(Payment.id, Payment.code, Payment.status, CreditApplication.amount_paise, CreditApplication.at)
+        .join(CreditApplication, CreditApplication.payment_id == Payment.id)
+        .where(CreditApplication.invoice_id == inv.id)
+        .order_by(CreditApplication.id)
+    ).all()
+    waiver_rows = db.scalars(select(InvoiceWaiver).where(InvoiceWaiver.invoice_id == inv.id).order_by(InvoiceWaiver.id)).all()
+    waiver_names = {s_.id: s_.full_name for s_ in db.scalars(select(Staff).where(Staff.id.in_({w.approved_by_staff_id for w in waiver_rows}))).all()} if waiver_rows else {}
     today = _today(ctx)
     overdue = (
         inv.status == InvoiceStatus.ISSUED.value
@@ -720,6 +792,18 @@ def get_invoice_detail(db: Session, ctx: CurrentUser, invoice_id: int) -> dict:
             for n in notes
         ],
         "totals": totals,
+        "payments": [
+            {"payment_id": pid, "receipt_number": code, "method_value": m, "reference": ref, "business_date": bd.isoformat(), "status": st, "amount_paise": amt}
+            for pid, code, m, ref, bd, st, amt in pay_rows
+        ],
+        "advance_applications": [
+            {"payment_id": pid, "receipt_number": code, "status": st, "amount_paise": amt, "at": at.isoformat() if at else None}
+            for pid, code, st, amt, at in app_rows
+        ],
+        "waivers": [
+            {"code": w.code, "amount_paise": w.amount_paise, "reason_value": w.reason_value, "note": w.note, "approved_by": waiver_names.get(w.approved_by_staff_id), "waived_at": w.waived_at.isoformat() if w.waived_at else None}
+            for w in waiver_rows
+        ],
         "centre": {
             "name": branch.name if branch else "",
             "letterhead_lines": get_setting(db, ctx.branch_id, "print_letterhead_lines"),
@@ -988,4 +1072,9 @@ def billing_options(db: Session, ctx: CurrentUser) -> dict:
         "discount_approval_threshold_percent": int(get_setting(db, ctx.branch_id, "discount_approval_threshold_percent")),
         "can_self_approve_discount": ctx.has_approval("approve.discount"),
         "can_self_approve_credit_note": ctx.has_approval("approve.credit_note"),
+        "can_self_approve_waiver": ctx.has_approval("approve.waive_dues"),
+        "can_self_approve_reversal": ctx.has_approval("approve.payment_reversal"),
+        "can_self_approve_refund": ctx.has_approval("approve.refund") or ctx.has_approval("approve.payment_reversal"),
+        "payment_methods": ref("payment_method"),
+        "refund_requires_approval": bool(get_setting(db, ctx.branch_id, "refund_requires_approval")),
     }

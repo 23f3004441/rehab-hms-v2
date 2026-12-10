@@ -48,6 +48,7 @@ from app.models.enums import (
     PaymentStatus,
     ReceivableChannel,
     ReceivableStatus,
+    RefundRequestStatus,
     enum_check,
 )
 
@@ -633,4 +634,87 @@ class ExpensePayment(FullAuditMixin, Base):
     __table_args__ = (
         enum_check("status", ExpensePaymentStatus),
         positive_paise_check("amount_paise"),
+    )
+
+
+class InvoiceWaiver(CreatedAuditMixin, Base):
+    """A recorded waiver that lowers an invoice balance. Never deleted; distinct from discounts and credit notes."""
+
+    __tablename__ = "invoice_waiver"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    branch_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("branch.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    invoice_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("invoice.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    patient_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("patient.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    amount_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason_value: Mapped[str] = mapped_column(Text, nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    approved_by_staff_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("staff.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    waived_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, server_default=func.now()
+    )
+
+    __table_args__ = (
+        positive_paise_check("amount_paise"),
+        CheckConstraint("length(trim(reason_value)) > 0", name="reason_value_non_empty"),
+    )
+
+
+class RefundRequest(FullAuditMixin, Base):
+    """Refund workflow: requested, approved or rejected, then processed (which posts a `refund` row)."""
+
+    __tablename__ = "refund_request"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    branch_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("branch.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    patient_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("patient.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    payment_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("payment.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    credit_note_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("credit_note.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    amount_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    method_value: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default=RefundRequestStatus.REQUESTED.value)
+    requested_by_staff_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("staff.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    decided_by_staff_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("staff.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reject_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    processed_by_staff_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("staff.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    process_reference: Mapped[str | None] = mapped_column(Text, nullable=True)
+    refund_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("refund.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+
+    __table_args__ = (
+        enum_check("status", RefundRequestStatus),
+        positive_paise_check("amount_paise"),
+        CheckConstraint(
+            "(payment_id IS NOT NULL AND credit_note_id IS NULL) OR (payment_id IS NULL AND credit_note_id IS NOT NULL)",
+            name="one_source",
+        ),
+        CheckConstraint("status != 'processed' OR refund_id IS NOT NULL", name="processed_has_refund"),
     )

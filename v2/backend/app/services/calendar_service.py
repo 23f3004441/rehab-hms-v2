@@ -57,6 +57,7 @@ from app.services.availability import (
     slot_minutes_for_kind,
     utc_to_local,
 )
+from app.services import billing_interface
 from app.services.patient_service import calculate_age, mask_phone
 
 
@@ -323,6 +324,14 @@ def book_appointment(
         raise FieldValidationError({"patient_id": "Patient not found in this branch."})
     if patient.status != PatientStatus.ACTIVE.value:
         raise FieldValidationError({"patient_id": "Only active patients can be booked."})
+    if get_setting(db, ctx.branch_id, "registration_fee_blocks_booking") and (
+        billing_interface.get_registration_fee_status(db, patient.id) == "due"
+    ):
+        raise AppError(
+            status.HTTP_409_CONFLICT,
+            "REGISTRATION_FEE_DUE",
+            "The registration fee is due. Collect or waive it before booking.",
+        )
 
     # Active assessment / reconsultation rule
     if payload.kind in (AppointmentKind.ASSESSMENT.value, AppointmentKind.RECONSULTATION.value):

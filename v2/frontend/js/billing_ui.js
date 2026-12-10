@@ -55,6 +55,7 @@ export function totalsBox(totals, { withSettlement = false } = {}) {
   rows.push(row("Invoice total", totals.total_paise, true));
   if (withSettlement) {
     if (totals.credit_paise > 0) rows.push(row("Credit notes", -totals.credit_paise));
+    if (totals.waived_paise > 0) rows.push(row("Waived", -totals.waived_paise));
     rows.push(row("Paid", totals.paid_paise));
     rows.push(row("Balance due", totals.balance_paise, true));
   }

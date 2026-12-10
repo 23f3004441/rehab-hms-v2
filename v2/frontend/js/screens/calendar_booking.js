@@ -186,6 +186,13 @@ export function openBookingDrawer(
             : null,
         ])
       );
+      const feeChip = el("div", { class: "notice-box hidden", text: "Registration fee due for this patient." });
+      patientSection.appendChild(feeChip);
+      apiRequest(`/api/billing/patients/${selectedPatient.id}/account`)
+        .then((acct) => {
+          if (acct.registration_fee_status === "due") feeChip.classList.remove("hidden");
+        })
+        .catch(() => {});
       if (followup) {
         patientSection.appendChild(
           el("div", { class: "notice-box", text: `Linked follow-up: ${followup.check_label} (due ${followup.due_on})` })

@@ -1,6 +1,8 @@
 import { apiRequest } from "../api.js";
 import { formatDay, kpiCard, moneyCell, openApproverDialog, statusBadge, totalsBox } from "../billing_ui.js";
 import { renderServicesTab } from "../billing_services.js";
+import { accountKpis, buildRegistrationFeeCard, openRecordPaymentModal } from "../billing_forms.js";
+import { renderPaymentsTab, renderRefundsTab } from "../billing_payments.js";
 import { BILL_SOURCE_LABELS, REGISTRATION_FEE_LABELS, INVOICE_STATUS_LABELS, RATE_SCOPE_LABELS, labelFor } from "../labels.js";
 import {
   clear,
@@ -34,7 +36,7 @@ export function render(container, ctx) {
   const canCatalogue = hasPermission(ctx, "billing.catalogue", "view") || hasPermission(ctx, "admin", "view");
 
   const tabs = [];
-  if (canView) tabs.push("Invoices");
+  if (canView) tabs.push("Invoices", "Payments", "Refunds");
   if (canCollect) tabs.push("Patient billing");
   if (canCatalogue) tabs.push("Services and rates");
   let activeTab = ctx.billingTab && tabs.includes(ctx.billingTab) ? ctx.billingTab : tabs[0];
@@ -71,6 +73,8 @@ export function render(container, ctx) {
   function drawBody() {
     clear(bodyHost);
     if (activeTab === "Invoices") renderInvoicesTab(bodyHost, ctx);
+    else if (activeTab === "Payments") renderPaymentsTab(bodyHost, ctx);
+    else if (activeTab === "Refunds") renderRefundsTab(bodyHost, ctx);
     else if (activeTab === "Patient billing") renderPatientBillingTab(bodyHost, ctx, () => {
       activeTab = "Invoices";
       ctx.billingTab = "Invoices";
@@ -207,6 +211,7 @@ function renderPatientBillingTab(host, ctx, onCreated) {
   let billable = null;
   let account = null;
   let preview = null;
+  let feeHost = null;
   const selected = new Map(); // key -> {discount form state}
 
   const searchHost = el("div");
@@ -281,23 +286,23 @@ function renderPatientBillingTab(host, ctx, onCreated) {
     }
   }
 
-  function accountCard() {
-    return el("div", { class: "kpi-row" }, [
-      kpiCard({ label: "Billed", value: formatMoney(account.billed_paise), chip: "Bi" }),
-      kpiCard({ label: "Paid", value: formatMoney(account.paid_paise), chip: "Pd", tone: "kpi-chip-teal" }),
-      kpiCard({ label: "Dues", value: formatMoney(account.dues_paise), chip: "Du", tone: "kpi-chip-warn" }),
-      kpiCard({ label: "Registration fee", value: labelFor(REGISTRATION_FEE_LABELS, account.registration_fee_status), chip: "Rg" }),
-    ]);
-  }
-
   function draw() {
     clear(bodyHost);
     bodyHost.appendChild(
       el("div", { class: "card" }, [
-        el("h2", { class: "section-heading", text: `${patient.full_name} (${patient.code})` }),
-        accountCard(),
+        el("div", { class: "toolbar" }, [
+          el("h2", { class: "section-heading", text: `${patient.full_name} (${patient.code})` }),
+          el("div", { class: "inline-gap" }, [
+            el("button", { type: "button", class: "btn btn-sm", text: "Record payment", onClick: () => openRecordPaymentModal(ctx, { patient, onDone: reload }) }),
+            el("button", { type: "button", class: "btn btn-sm", text: "Account and statement", onClick: () => ctx.navigate({ route: `#/billing/patient/${patient.id}`, params: {} }) }),
+          ]),
+        ]),
+        accountKpis(account),
       ])
     );
+    feeHost = el("div");
+    bodyHost.appendChild(feeHost);
+    buildRegistrationFeeCard(ctx, { patient, onChange: reload }).then((card) => feeHost.appendChild(card));
     if (account.draft_invoices > 0) {
       bodyHost.appendChild(el("div", { class: "notice-box", text: `This patient has ${account.draft_invoices} draft invoice(s). Open them from the Invoices tab.` }));
     }

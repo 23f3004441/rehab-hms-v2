@@ -1,5 +1,6 @@
 import { apiRequest } from "../api.js";
 import { APPOINTMENT_KIND_PROSE_LABELS, formatAppointmentKindLabel, formatEpisodeRoleLabel } from "../labels.js";
+import { buildRegistrationFeeCard } from "../billing_forms.js";
 import { openBookingDrawer, openRescheduleModal } from "./calendar_booking.js";
 import {
   clear,
@@ -52,8 +53,16 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
             el("div", {}, [el("div", { class: "muted-text", text: "Billed" }), el("strong", { text: formatMoney(acct.billed_paise) })]),
             el("div", {}, [el("div", { class: "muted-text", text: "Paid" }), el("strong", { text: formatMoney(acct.paid_paise) })]),
             el("div", {}, [el("div", { class: "muted-text", text: "Dues" }), el("strong", { text: formatMoney(acct.dues_paise) })]),
+          ]),
+          el("div", { class: "inline-gap" }, [
+            el("button", { type: "button", class: "btn btn-sm", text: "Billing account", onClick: () => ctx.navigate({ route: `#/billing/patient/${patientId}`, params: {} }) }),
           ])
         );
+        const chip = container.querySelector("#fee-chip");
+        if (chip && acct.registration_fee_status === "due") chip.classList.remove("hidden");
+        buildRegistrationFeeCard(ctx, { patient: { id: patientId }, onChange: () => loadPatient() })
+          .then((feeCard) => card.appendChild(feeCard))
+          .catch(() => {});
       })
       .catch((err) => {
         card.appendChild(el("div", { class: "muted-text", text: formatApiErrorMessage(err, "Billing summary is not available.") }));
@@ -897,6 +906,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
             class: `badge ${patient.status === "active" ? "badge-active" : "badge-inactive"}`,
             text: patient.status,
           }),
+          el("span", { id: "fee-chip", class: "badge badge-notice hidden", text: "Registration fee due" }),
           patient.has_severe_allergy
             ? el("span", { class: "badge badge-danger", text: "Severe allergy" })
             : activeAllergies.length > 0
