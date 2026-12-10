@@ -4509,3 +4509,14 @@ erDiagram
         json snapshot_json
     }
 ```
+
+### 3K. Billing B-1 behaviour (no schema change)
+
+B-1 adds no tables or columns. It uses the DB-2A schema as follows.
+
+- `invoice`: created as `draft`, `issued` sets `issued_at` and `due_date`, `void` sets `voided_at`, `voided_by_staff_id`, `void_reason`. Totals are never stored: `v_invoice_balance` gives `total_paise`, `credit_paise`, `paid_paise` and `balance_paise`.
+- `invoice_line`: `unit_price_paise` is the resolved rate at billing time (older invoices keep their price), `list_price_paise` the same value, `discount_*` hold the discount, reason and approver, `tax_paise` is the discounted amount times the tax rate rounded half up, `line_total_paise = quantity x unit price - discount + tax`. Voiding an invoice sets `source_id` to NULL on its lines so the unique `(source_type, source_id)` frees the item; the released sources are in the `invoice.void` audit entry.
+- `service_rate`: append only. A new rate for the same scope that starts later closes the previous open-ended rate by setting its `effective_to` to the day before.
+- `credit_note`: `approved_by_staff_id` is the approver (the issuing user when they hold `approve.credit_note`).
+
+Service rules built in B-1 (these were deferred in the DB-2A matrix): S13 rate resolution, S14 immutability of issued invoices, S17 discount approval threshold. See `v2/docs/modules/billing/B1_TEST_MAP.md`.

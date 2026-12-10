@@ -105,7 +105,7 @@ def compute_menu(permissions: dict[str, str], *, must_change_password: bool = Fa
         allowed.append("Calendar")
     if _can("inpatient.admit") or _can("inpatient.ward"):
         allowed.append("Inpatient")
-    if _can("billing.collect"):
+    if _can("billing.collect") or _can("billing.view") or _can("billing.catalogue"):
         allowed.append("Billing")
     if _can("pharmacy"):
         allowed.append("Pharmacy")

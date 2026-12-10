@@ -301,7 +301,7 @@ def test_v1_validation_catalogue_endpoint_and_registry_parity(api_env) -> None:
     body = res.json()
     assert body["max_body_bytes"] == MAX_REQUEST_BODY_BYTES
     assert set(body["rules"].keys()) == set(VALIDATOR_REGISTRY.keys())
-    assert len(body["rules"]) == 46
+    assert len(body["rules"]) == 49  # 46 core + 3 billing rules (B-1)
     assert body == build_validation_catalogue()
     assert body["rules"]["phone_person"]["filter_mode"] == "phone"
 
@@ -353,6 +353,9 @@ def test_v1_validation_catalogue_endpoint_and_registry_parity(api_env) -> None:
         "positive_id": 1,
         "page": 1,
         "page_size": 25,
+        "billing_discount_percent": "12.5",
+        "billing_qty": 2,
+        "billing_session_minutes": 45,
     }
     assert set(sample_valid.keys()) == set(VALIDATOR_REGISTRY.keys())
     for key, val in sample_valid.items():

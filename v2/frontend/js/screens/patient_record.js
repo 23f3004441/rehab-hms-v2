@@ -8,6 +8,7 @@ import {
   createMoreMenu,
   el,
   formatApiErrorMessage,
+  formatMoney,
   hasPermission,
   openDrawer,
   openModal,
@@ -38,6 +39,28 @@ export function render(container, ctx, params = {}) {
 }
 
 export function renderPatientRecordScreen(container, ctx, patientId) {
+  // Billing summary (allowed Billing exception): read from the billing owner, never calculated here.
+  function buildBillingCard() {
+    const viewKeys = ["billing.view", "billing.collect", "billing.catalogue", "billing.reconcile"];
+    const card = el("div", { class: "card stack-gap" });
+    if (!viewKeys.some((k) => hasPermission(ctx, k, "view"))) return null;
+    card.appendChild(el("h2", { class: "section-heading", text: "Billing" }));
+    apiRequest(`/api/billing/patients/${patientId}/account`)
+      .then((acct) => {
+        card.append(
+          el("div", { class: "kv-grid" }, [
+            el("div", {}, [el("div", { class: "muted-text", text: "Billed" }), el("strong", { text: formatMoney(acct.billed_paise) })]),
+            el("div", {}, [el("div", { class: "muted-text", text: "Paid" }), el("strong", { text: formatMoney(acct.paid_paise) })]),
+            el("div", {}, [el("div", { class: "muted-text", text: "Dues" }), el("strong", { text: formatMoney(acct.dues_paise) })]),
+          ])
+        );
+      })
+      .catch((err) => {
+        card.appendChild(el("div", { class: "muted-text", text: formatApiErrorMessage(err, "Billing summary is not available.") }));
+      });
+    return card;
+  }
+
   const canRegister = hasPermission(ctx, "patients.register", "edit");
   const canBook = hasPermission(ctx, "calendar.book", "edit");
   const isAdminEdit = hasPermission(ctx, "admin", "edit");
@@ -1060,7 +1083,8 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
       el("div", { class: "kv-grid" }, [demoCard, idCard]),
       episodesCard,
       guardianCard,
-      allergyCard
+      allergyCard,
+      ...[buildBillingCard()].filter(Boolean)
     );
 
     container.append(

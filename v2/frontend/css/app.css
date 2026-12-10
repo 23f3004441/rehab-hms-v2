@@ -1227,3 +1227,109 @@ textarea {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* Billing (B-1) */
+.kpi-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.kpi-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+}
+
+.kpi-chip {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  background: var(--soft);
+  color: var(--primary);
+  flex: none;
+}
+
+.kpi-chip-teal {
+  background: #D5F3F5;
+  color: #0A7F89;
+}
+
+.kpi-chip-warn {
+  background: var(--notice);
+  color: #A4532E;
+}
+
+.kpi-value {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.kpi-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.money-cell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.totals-box {
+  margin-left: auto;
+  max-width: 340px;
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.totals-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.totals-row.strong {
+  font-weight: 700;
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+
+.two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.print-sheet {
+  background: #FFFFFF;
+  color: #000000;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 28px;
+  border: 1px solid var(--border);
+}
+
+@media print {
+  .sidebar,
+  .topbar,
+  .no-print {
+    display: none !important;
+  }
+
+  .print-sheet {
+    border: none;
+    padding: 0;
+    max-width: none;
+  }
+}

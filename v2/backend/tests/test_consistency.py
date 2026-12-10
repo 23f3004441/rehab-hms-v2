@@ -182,8 +182,92 @@ def test_consistency_patient_identical_across_directory_record_calendar_and_summ
     assert summary.has_severe_allergy is True
 
 
-def test_consistency_registration_fee_placeholder() -> None:
-    pytest.skip("needs Billing")
+def _price_services(client: TestClient) -> None:
+    for name, kind, price in (("Consultation", "consultation", "1000"), ("Registration fee", "registration", "200")):
+        res = client.post(
+            "/api/billing/services",
+            json={"name": name, "kind": kind, "pricing": "per_visit", "price_rupees": price, "category_value": "Consultation"},
+            headers=CSRF_HEADERS,
+        )
+        assert res.status_code == 201, res.text
+
+
+def test_consistency_billed_session_dues_identical_on_every_screen(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Book, arrive, bill, issue, credit: dues agree on the invoice list, detail, patient account and the interface."""
+    client, engine, _url = api_env
+    story = build_shared_clinical_story(client, monkeypatch, with_checkin=True)
+    patient_id = story["patient"]["id"]
+    appt_id = story["appointment"]["id"]
+    _price_services(client)
+
+    from app.services import billing_interface
+
+    def dues_everywhere(expected: int, invoice_id: int | None) -> None:
+        with Session(engine) as session:
+            assert billing_interface.get_patient_dues(session, patient_id) == expected
+            assert billing_interface.get_patient_account(session, patient_id).dues_paise == expected
+        assert client.get(f"/api/billing/patients/{patient_id}/account").json()["dues_paise"] == expected
+        if invoice_id is not None:
+            detail = client.get(f"/api/invoices/{invoice_id}").json()
+            row = next(i for i in client.get(f"/api/invoices?patient_id={patient_id}").json()["items"] if i["id"] == invoice_id)
+            assert detail["totals"]["balance_paise"] == row["balance_paise"]
+            if detail["status"] == "issued":
+                assert detail["totals"]["balance_paise"] == expected
+
+    dues_everywhere(0, None)
+    items = client.get(f"/api/billing/patients/{patient_id}/billable-items").json()["items"]
+    assert [i["source_id"] for i in items if i["source_type"] == "consultation"] == [appt_id]
+
+    inv = client.post(
+        "/api/invoices", json={"patient_id": patient_id, "items": [{"source_type": "consultation", "source_id": appt_id}]}, headers=CSRF_HEADERS
+    ).json()
+    dues_everywhere(0, inv["id"])  # a draft is not owed yet
+    assert client.get(f"/api/billing/patients/{patient_id}/billable-items").json()["items"][0]["source_type"] != "consultation"
+
+    issued = client.post(f"/api/invoices/{inv['id']}/issue", json={}, headers=CSRF_HEADERS).json()
+    assert issued["totals"]["total_paise"] == 100000
+    dues_everywhere(100000, inv["id"])
+
+    cn = client.post(
+        f"/api/invoices/{inv['id']}/credit-notes",
+        json={"amount_rupees": "250", "kind": "adjustment", "reason": "Part of the visit was not done"},
+        headers=CSRF_HEADERS,
+    )
+    assert cn.status_code == 201, cn.text
+    dues_everywhere(75000, inv["id"])
+    assert client.get("/api/billing/summary").json()["outstanding_paise"] == 75000
+    assert client.get(f"/api/invoices/{inv['id']}/print").json() == client.get(f"/api/invoices/{inv['id']}").json()
+
+
+def test_consistency_registration_fee_status_follows_the_invoice(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Registration fee goes not_charged, due (draft and issued), then paid once the balance is cleared."""
+    client, engine, _url = api_env
+    story = build_shared_clinical_story(client, monkeypatch, with_checkin=False)
+    patient_id = story["patient"]["id"]
+    _price_services(client)
+
+    def status_everywhere() -> str:
+        from app.services import billing_interface
+
+        with Session(engine) as session:
+            from_interface = billing_interface.get_registration_fee_status(session, patient_id)
+        from_api = client.get(f"/api/billing/patients/{patient_id}/account").json()["registration_fee_status"]
+        assert from_interface == from_api
+        return from_api
+
+    assert status_everywhere() == "not_charged"
+    inv = client.post(
+        "/api/invoices", json={"patient_id": patient_id, "items": [{"source_type": "registration", "source_id": patient_id}]}, headers=CSRF_HEADERS
+    ).json()
+    assert status_everywhere() == "due"
+    client.post(f"/api/invoices/{inv['id']}/issue", json={}, headers=CSRF_HEADERS)
+    assert status_everywhere() == "due"
+    client.post(
+        f"/api/invoices/{inv['id']}/credit-notes",
+        json={"amount_rupees": "200", "kind": "adjustment", "reason": "Registration fee waived by management"},
+        headers=CSRF_HEADERS,
+    )
+    assert status_everywhere() == "paid"
 
 
 def test_consistency_payment_placeholder() -> None:

@@ -428,20 +428,22 @@ def test_p0_r7_billing_interface_stub_contract(api_env) -> None:
         assert staff is not None and acct_user is not None
         ctx = perm_mod.build_user_context(session, session_id=0, account=acct_user, staff=staff)
 
-        with pytest.raises(billing_mod.BillingNotAvailable) as exc_info:
-            billing_mod.add_invoice_line(
-                session,
-                ctx,
-                patient_id=pt["id"],
-                episode_id=None,
-                source_type="registration",
-                source_id=pt["id"],
-                description="Registration fee",
-                qty=1,
-                unit_price_paise=50000,
-            )
-        assert exc_info.value.status_code == 501
-        assert exc_info.value.code == "BILLING_NOT_AVAILABLE"
+        # B-1 replaced the stub body: the call now creates a draft invoice line (BillingNotAvailable stays in the contract).
+        line_id = billing_mod.add_invoice_line(
+            session,
+            ctx,
+            patient_id=pt["id"],
+            episode_id=None,
+            source_type="registration",
+            source_id=pt["id"],
+            description="Registration fee",
+            qty=1,
+            unit_price_paise=50000,
+        )
+        assert isinstance(line_id, int) and line_id > 0
+        assert billing_mod.get_patient_dues(session, pt["id"]) == 0  # draft invoices are not dues
+        assert billing_mod.BillingNotAvailable().code == "BILLING_NOT_AVAILABLE"
+        session.rollback()
 
 def test_p0_r7_billing_not_available_http_501_mapping() -> None:
     """R7: BillingNotAvailable maps to HTTP 501 with stable code BILLING_NOT_AVAILABLE."""

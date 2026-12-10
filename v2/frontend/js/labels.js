@@ -48,3 +48,66 @@ export function formatAppointmentKindLabel(kindKey, { prose = false } = {}) {
   }
   return APPOINTMENT_KIND_LABELS[kindKey] || String(kindKey || "");
 }
+
+export const INVOICE_STATUS_LABELS = {
+  draft: "Draft",
+  issued: "Issued",
+  void: "Void",
+};
+
+export const PAYMENT_STATUS_LABELS = {
+  draft: "Draft",
+  unpaid: "Unpaid",
+  partially_paid: "Partially paid",
+  paid: "Paid",
+  overdue: "Overdue",
+  cancelled: "Cancelled",
+};
+
+export const SERVICE_KIND_LABELS = {
+  registration: "Registration fee",
+  consultation: "Consultation",
+  follow_up: "Follow-up consultation",
+  session: "Therapy session",
+  home_visit_travel: "Home visit travel",
+  bed_day: "Bed day",
+  other: "Other",
+};
+
+export const SERVICE_PRICING_LABELS = {
+  one_time: "One time",
+  per_visit: "Per visit",
+  per_session: "Per session",
+  per_km: "Per km",
+  flat: "Flat",
+};
+
+export const BILL_SOURCE_LABELS = {
+  registration: "Registration",
+  consultation: "Consultation",
+  session: "Session",
+};
+
+export const RATE_SCOPE_LABELS = {
+  therapist: "Therapist rate",
+  department: "Department rate",
+  branch: "Branch rate",
+  default: "Standard price",
+};
+
+export const CREDIT_NOTE_KIND_LABELS = {
+  adjustment: "Adjustment",
+  cancelled_service: "Cancelled service",
+  correction: "Correction",
+};
+
+export const REGISTRATION_FEE_LABELS = {
+  not_charged: "Not charged",
+  due: "Due",
+  paid: "Paid",
+  waived: "Waived",
+};
+
+export function labelFor(map, key) {
+  return map[key] || String(key || "");
+}
