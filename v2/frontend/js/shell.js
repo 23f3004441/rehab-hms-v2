@@ -5,7 +5,7 @@ import {
   loadScreensFromManifest,
   matchScreenRoute,
 } from "./screen_loader.js";
-import { clear, closeDrawer, el, showToast } from "./ui.js";
+import { clear, closeDrawer, el, formatApiErrorMessage, showToast } from "./ui.js";
 import { setValidationCatalogue } from "./validate.js";
 import { renderPlaceholderScreen } from "./screens/placeholder.js";
 import { renderChangePasswordScreen } from "./screens/change_password.js";
@@ -162,7 +162,7 @@ async function bootWorkspace() {
   } catch (err) {
     if (err.status !== 401) {
       clear(root);
-      root.appendChild(el("div", { class: "error-box", text: err.message || "Failed to load workspace." }));
+      root.appendChild(el("div", { class: "error-box", text: formatApiErrorMessage(err, "Failed to load workspace.") }));
     }
   }
 }

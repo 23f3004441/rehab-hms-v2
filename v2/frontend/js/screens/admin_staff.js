@@ -8,6 +8,7 @@ import {
   createMoreMenu,
   createTable,
   el,
+  formatApiErrorMessage,
   openDrawer,
   openModal,
   renderError,
@@ -203,7 +204,7 @@ export function renderAdminStaffTab(container, ctx) {
                 bannerBox.appendChild(renderTempPasswordBanner(staff.username || staff.code, res.temporary_password));
                 showToast("Temporary password issued.");
               } catch (err) {
-                errorBox.textContent = err.message || "Password reset failed.";
+                errorBox.textContent = formatApiErrorMessage(err, "Password reset failed.");
                 errorBox.classList.remove("hidden");
               }
             },
@@ -230,7 +231,7 @@ export function renderAdminStaffTab(container, ctx) {
                     closeDrawer();
                     await loadData();
                   } catch (err) {
-                    errorBox.textContent = err.message || "Could not deactivate staff.";
+                    errorBox.textContent = formatApiErrorMessage(err, "Could not deactivate staff.");
                     errorBox.classList.remove("hidden");
                   }
                 },
@@ -254,7 +255,7 @@ export function renderAdminStaffTab(container, ctx) {
                     closeDrawer();
                     await loadData();
                   } catch (err) {
-                    errorBox.textContent = err.message || "Could not reactivate staff.";
+                    errorBox.textContent = formatApiErrorMessage(err, "Could not reactivate staff.");
                     errorBox.classList.remove("hidden");
                   }
                 },

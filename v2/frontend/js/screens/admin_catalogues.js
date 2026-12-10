@@ -8,6 +8,7 @@ import {
   createMoreMenu,
   createTable,
   el,
+  formatApiErrorMessage,
   openDrawer,
   renderError,
   renderLoading,
@@ -481,7 +482,7 @@ export function renderAdminCataloguesTab(container, ctx) {
                     closeDrawer();
                     await loadRows();
                   } catch (err) {
-                    errorBox.textContent = err.message || "Deactivate failed.";
+                    errorBox.textContent = formatApiErrorMessage(err, "Deactivate failed.");
                     errorBox.classList.remove("hidden");
                   }
                 },
@@ -495,7 +496,7 @@ export function renderAdminCataloguesTab(container, ctx) {
                     closeDrawer();
                     await loadRows();
                   } catch (err) {
-                    errorBox.textContent = err.message || "Reactivate failed.";
+                    errorBox.textContent = formatApiErrorMessage(err, "Reactivate failed.");
                     errorBox.classList.remove("hidden");
                   }
                 },

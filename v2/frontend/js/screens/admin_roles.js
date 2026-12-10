@@ -5,6 +5,7 @@ import {
   createFormField,
   createMoreMenu,
   el,
+  formatApiErrorMessage,
   openModal,
   renderError,
   renderLoading,
@@ -225,7 +226,7 @@ export function renderAdminRolesTab(container, ctx) {
                     showToast("Role deactivated.");
                     await loadAll();
                   } catch (err) {
-                    errorBox.textContent = err.message || "Could not deactivate role.";
+                    errorBox.textContent = formatApiErrorMessage(err, "Could not deactivate role.");
                     errorBox.classList.remove("hidden");
                   }
                 },
@@ -240,7 +241,7 @@ export function renderAdminRolesTab(container, ctx) {
                     showToast("Role reactivated.");
                     await loadAll();
                   } catch (err) {
-                    errorBox.textContent = err.message || "Could not reactivate role.";
+                    errorBox.textContent = formatApiErrorMessage(err, "Could not reactivate role.");
                     errorBox.classList.remove("hidden");
                   }
                 },
@@ -268,7 +269,7 @@ export function renderAdminRolesTab(container, ctx) {
               showToast(`Saved permissions for ${role.name}.`);
               await loadAll();
             } catch (err) {
-              errorBox.textContent = err.message || "Failed to save permissions.";
+              errorBox.textContent = formatApiErrorMessage(err, "Failed to save permissions.");
               errorBox.classList.remove("hidden");
             }
           },

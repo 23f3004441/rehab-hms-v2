@@ -619,10 +619,6 @@ def test_t1_checkin_future_dated_appointment_refused(api_env, monkeypatch: pytes
     assert ci.json()["error"]["code"] == "WRONG_CHECKIN_DATE"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Bug: first assessment check-in creates only assessing_doctor in episode_clinician and omits owner_doctor (responsible doctor).",
-)
 def test_t1_first_assessment_checkin_sets_assessing_and_responsible_doctor(
     api_env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
