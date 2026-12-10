@@ -6,7 +6,9 @@ import {
   createFormField,
   createMoreMenu,
   el,
+  formatApiErrorMessage,
   formatEpisodeRoleLabel,
+  hasPermission,
   openDrawer,
   openModal,
   renderError,
@@ -23,10 +25,9 @@ import {
 } from "../validate.js";
 
 export function renderPatientRecordScreen(container, ctx, patientId) {
-  const perms = ctx.me.permissions || {};
-  const canRegister = (perms["patients.register"] || "none") === "edit";
-  const canBook = (perms["calendar.book"] || "none") === "edit";
-  const isAdminEdit = (perms.admin || "none") === "edit";
+  const canRegister = hasPermission(ctx, "patients.register", "edit");
+  const canBook = hasPermission(ctx, "calendar.book", "edit");
+  const isAdminEdit = hasPermission(ctx, "admin", "edit");
   let options = null;
   let patient = null;
   let episodes = [];
@@ -43,7 +44,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
     try {
       return await ensureOptions();
     } catch (err) {
-      showToast(err.message || "Could not load form options.", "error");
+      showToast(formatApiErrorMessage(err, "Could not load form options."), "error");
       return null;
     }
   }
@@ -57,7 +58,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
         apiRequest(`/api/patients/${patientId}${suffix}`),
         apiRequest(`/api/patients/${patientId}/episodes`).catch((err) => {
           if (err?.status !== 403) {
-            episodesLoadError = err?.message || "Could not load episodes.";
+            episodesLoadError = formatApiErrorMessage(err, "Could not load episodes.");
           }
           return [];
         }),
@@ -73,7 +74,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
         renderOutOfScope(Boolean(err.details?.can_break_glass));
         return;
       }
-      renderError(container, err.message || "Could not load patient record.", loadPatient);
+      renderError(container, formatApiErrorMessage(err, "Could not load patient record."), loadPatient);
     }
   }
 
@@ -705,7 +706,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
         renderUpcomingAppts();
       } catch (err) {
         if (seq !== loadSeq) return;
-        previewError = err?.message || "Could not load reassignment preview.";
+        previewError = formatApiErrorMessage(err, "Could not load reassignment preview.");
         applyFormApiErrors(form, err, errorBox);
         renderUpcomingAppts();
       }
@@ -793,7 +794,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
               .map((c) => `${c.code || "#" + c.appointment_id}: ${c.reason}`)
               .join(" | ");
             if (summary) {
-              errorBox.textContent = `${err.message} (${summary})`;
+              errorBox.textContent = `${formatApiErrorMessage(err, "Could not reassign.")} (${summary})`;
               errorBox.classList.remove("hidden");
             }
           }
@@ -851,7 +852,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
                 showToast(activating ? "Patient reactivated." : "Patient deactivated.");
                 renderRecord();
               } catch (err) {
-                showToast(err.message || "Status update failed.", "error");
+                showToast(formatApiErrorMessage(err, "Status update failed."), "error");
               }
             },
           }
@@ -878,6 +879,12 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
           class: "muted-text",
           text: `${patient.age}y${patient.dob_is_approximate ? " (approximate)" : ""}, ${patient.sex} | Phone: ${patient.phone}`,
         }),
+        !canBook
+          ? el("div", {
+              class: "muted-text",
+              text: "You do not have permission to book or change appointments.",
+            })
+          : null,
       ]),
       el("div", { class: "inline-gap" }, [
         canRegister
@@ -962,7 +969,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
                         showToast("Guardian deactivated.");
                         await loadPatient();
                       } catch (err) {
-                        showToast(err.message || "Could not deactivate guardian.", "error");
+                        showToast(formatApiErrorMessage(err, "Could not deactivate guardian."), "error");
                       }
                     },
                   }),

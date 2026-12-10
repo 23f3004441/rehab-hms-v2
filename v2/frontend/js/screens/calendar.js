@@ -6,6 +6,8 @@ import {
   createInput,
   createMoreMenu,
   el,
+  formatApiErrorMessage,
+  hasPermission,
   openDrawer,
   openModal,
   renderEmpty,
@@ -19,6 +21,13 @@ import { openBookingDrawer, openRescheduleModal } from "./calendar_booking.js";
 const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 const PX_PER_MIN = 2;
+const NO_BOOK_PERMISSION_NOTE = "You do not have permission to book or change appointments.";
+
+function formatBreakBandText(staffId, showDoctorName, staffNameById) {
+  if (!showDoctorName) return "Break";
+  const docName = staffNameById.get(Number(staffId));
+  return docName ? `Break (${docName})` : "Break";
+}
 
 function parseIsoDate(iso) {
   const [y, m, d] = iso.split("-").map(Number);
@@ -134,8 +143,7 @@ function layoutOverlappingEvents(appts) {
 }
 
 export function renderCalendarScreen(container, ctx) {
-  const perms = ctx.me.permissions || {};
-  const canEdit = (perms["calendar.book"] || "none") === "edit";
+  const canEdit = hasPermission(ctx, "calendar.book", "edit");
   let activeTab = ["Week", "Day", "Follow-ups due"].includes(ctx.calendarTab) ? ctx.calendarTab : "Week";
 
   clear(container);
@@ -236,7 +244,7 @@ export function renderCalendarScreen(container, ctx) {
             showToast(res.message || "Checked in. Patient is now waiting for vitals.");
             await loadScheduleAndToday();
           } catch (err) {
-            errorBox.textContent = err.message || "Check-in failed.";
+            errorBox.textContent = formatApiErrorMessage(err, "Check-in failed.");
             errorBox.classList.remove("hidden");
           } finally {
             submitBtn.disabled = false;
@@ -261,7 +269,7 @@ export function renderCalendarScreen(container, ctx) {
           openEpisodeChoiceModal(appt, err.details);
           return;
         }
-        const msg = err.message || "Check-in failed.";
+        const msg = formatApiErrorMessage(err, "Check-in failed.");
         if (targetErrorBox) {
           targetErrorBox.textContent = msg;
           targetErrorBox.classList.remove("hidden");
@@ -291,7 +299,7 @@ export function renderCalendarScreen(container, ctx) {
         await loadScheduleAndToday();
       } catch (err) {
         const fieldMsgs = Object.values(err?.details?.fields || {}).join(" ");
-        const msg = fieldMsgs || err.message || "Could not mark no-show.";
+        const msg = fieldMsgs || formatApiErrorMessage(err, "Could not mark no-show.");
         if (targetErrorBox) {
           targetErrorBox.textContent = msg;
           targetErrorBox.classList.remove("hidden");
@@ -428,7 +436,7 @@ export function renderCalendarScreen(container, ctx) {
                   await loadScheduleAndToday();
                 } catch (err) {
                   const fieldMsgs = Object.values(err?.details?.fields || {}).join(" ");
-                  const msg = fieldMsgs || err.message || "Cancel failed.";
+                  const msg = fieldMsgs || formatApiErrorMessage(err, "Cancel failed.");
                   drawerError.textContent = msg;
                   drawerError.classList.remove("hidden");
                   showToast(msg, "error");
@@ -443,9 +451,11 @@ export function renderCalendarScreen(container, ctx) {
             }),
           ].filter(Boolean));
           body.appendChild(actionRow);
+        } else if (!canEdit && appt.status === "booked") {
+          body.appendChild(el("div", { class: "muted-text", text: NO_BOOK_PERMISSION_NOTE }));
         }
       } catch (err) {
-        renderError(body, err.message || "Failed to load appointment details.");
+        renderError(body, formatApiErrorMessage(err, "Failed to load appointment details."));
       }
     }
 
@@ -556,8 +566,8 @@ export function renderCalendarScreen(container, ctx) {
                     onBooked: loadScheduleAndToday,
                   }),
               })
-            : null,
-        ].filter(Boolean)
+            : el("span", { class: "muted-text", text: NO_BOOK_PERMISSION_NOTE }),
+        ]
       );
     }
 
@@ -649,6 +659,9 @@ export function renderCalendarScreen(container, ctx) {
       const holidayByDate = new Map((weekData.holidays || []).map((h) => [h.holiday_date, h]));
       const dayDates = Array.from({ length: 7 }, (_, i) => addDaysIso(weekData.week_start, i));
       const singleStaff = selectedStaffId !== null ? Number(selectedStaffId) : null;
+      const weekStaffDocs = weekData.staff || [];
+      const staffNameById = new Map([...allDocs, ...weekStaffDocs].map((s) => [Number(s.id), s.full_name]));
+      const showDocOnBreak = singleStaff === null && weekStaffDocs.length > 1;
 
       const wrap = el("div", { class: "cal-timeline-wrap" });
       const head = el("div", { class: "cal-timeline-head" }, [
@@ -711,7 +724,7 @@ export function renderCalendarScreen(container, ctx) {
               if (be > bs) {
                 const brBand = el("div", {
                   class: "cal-band-break cal-break",
-                  text: singleStaff === null ? `Break (${wh.break_start}-${wh.break_end})` : "Break",
+                  text: formatBreakBandText(wh.staff_id, showDocOnBreak, staffNameById),
                 });
                 brBand.style.top = `${(bs - minStart) * PX_PER_MIN}px`;
                 brBand.style.height = `${(be - bs) * PX_PER_MIN}px`;
@@ -787,6 +800,8 @@ export function renderCalendarScreen(container, ctx) {
 
       const colorMap = buildStaffColorMap(allDocs.length ? allDocs : docs);
       gridCard.appendChild(renderCalendarLegend(docs, colorMap));
+      const dayStaffNameById = new Map(docs.map((s) => [Number(s.id), s.full_name]));
+      const showDocOnBreak = selectedStaffId === null && docs.length > 1;
 
       const { minStart, maxEnd } = computeTimeBounds(
         [dData.centre_hours],
@@ -842,7 +857,10 @@ export function renderCalendarScreen(container, ctx) {
               const bs = Math.max(hhmmToMinutes(wh.break_start), cOpen);
               const be = Math.min(hhmmToMinutes(wh.break_end), cClose);
               if (be > bs) {
-                const brBand = el("div", { class: "cal-band-break cal-break", text: "Break" });
+                const brBand = el("div", {
+                  class: "cal-band-break cal-break",
+                  text: formatBreakBandText(doc.id, showDocOnBreak, dayStaffNameById),
+                });
                 brBand.style.top = `${(bs - minStart) * PX_PER_MIN}px`;
                 brBand.style.height = `${(be - bs) * PX_PER_MIN}px`;
                 col.appendChild(brBand);
@@ -928,6 +946,9 @@ export function renderCalendarScreen(container, ctx) {
         todayCard.appendChild(el("div", { class: "muted-text", text: "No appointments scheduled today." }));
         return;
       }
+      if (!canEdit && (todayData.booked || []).length > 0) {
+        todayCard.appendChild(el("div", { class: "muted-text", text: NO_BOOK_PERMISSION_NOTE }));
+      }
 
       for (const grp of groups) {
         if (grp.rows.length === 0) continue;
@@ -1012,7 +1033,7 @@ export function renderCalendarScreen(container, ctx) {
         else renderDayGrid();
         renderTodayPanel();
       } catch (err) {
-        renderError(gridCard, err.message || "Failed to load calendar.", loadScheduleAndToday);
+        renderError(gridCard, formatApiErrorMessage(err, "Failed to load calendar."), loadScheduleAndToday);
       }
     }
 
@@ -1240,9 +1261,10 @@ export function renderCalendarScreen(container, ctx) {
                           showToast("Marked unreachable.");
                           await loadFollowups();
                         } catch (err) {
-                          fuError.textContent = err.message || "Update failed.";
+                          const msg = formatApiErrorMessage(err, "Update failed.");
+                          fuError.textContent = msg;
                           fuError.classList.remove("hidden");
-                          showToast(err.message || "Update failed.", "error");
+                          showToast(msg, "error");
                         }
                       },
                     }
@@ -1297,6 +1319,9 @@ export function renderCalendarScreen(container, ctx) {
           );
         }
 
+        if (!canEdit) {
+          listArea.appendChild(el("div", { class: "muted-text", text: NO_BOOK_PERMISSION_NOTE }));
+        }
         listArea.appendChild(
           el("div", { class: "table-wrap" }, [
             el("table", { class: "data-table" }, [
@@ -1350,7 +1375,7 @@ export function renderCalendarScreen(container, ctx) {
           );
         }
       } catch (err) {
-        renderError(listArea, err.message || "Failed to load follow-ups.", loadFollowups);
+        renderError(listArea, formatApiErrorMessage(err, "Failed to load follow-ups."), loadFollowups);
       }
     }
 

@@ -1,5 +1,5 @@
 import { apiRequest } from "./api.js";
-import { clear, closeDrawer, el, showToast } from "./ui.js";
+import { clear, closeDrawer, el, formatApiErrorMessage, showToast } from "./ui.js";
 import { setValidationCatalogue } from "./validate.js";
 import { renderHomeScreen } from "./screens/home.js";
 import { renderPlaceholderScreen } from "./screens/placeholder.js";
@@ -157,7 +157,7 @@ async function bootWorkspace() {
   } catch (err) {
     if (err.status !== 401) {
       clear(root);
-      root.appendChild(el("div", { class: "error-box", text: err.message || "Failed to load workspace." }));
+      root.appendChild(el("div", { class: "error-box", text: formatApiErrorMessage(err, "Failed to load workspace.") }));
     }
   }
 }

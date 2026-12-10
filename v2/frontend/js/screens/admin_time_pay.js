@@ -5,6 +5,7 @@ import {
   createFormField,
   createInput,
   el,
+  formatApiErrorMessage,
   openModal,
   renderError,
   renderLoading,
@@ -610,7 +611,7 @@ export function renderAdminTimePayTab(container, ctx) {
                   const t = await apiRequest("/api/calendar/today");
                   todayStr = t?.local_date || "";
                 } catch (err) {
-                  errorBox.textContent = err.message || "Could not load today's branch date.";
+                  errorBox.textContent = formatApiErrorMessage(err, "Could not load today's branch date.");
                   errorBox.classList.remove("hidden");
                   return;
                 }

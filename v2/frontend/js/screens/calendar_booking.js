@@ -5,6 +5,7 @@ import {
   createFormField,
   createInput,
   el,
+  formatApiErrorMessage,
   openDrawer,
   openModal,
   showToast,
@@ -240,7 +241,7 @@ export function openBookingDrawer(
       }
     } catch (err) {
       clear(patientSearchResultsHost);
-      patientSearchResultsHost.appendChild(el("div", { class: "muted-text", text: err.message || "Search failed." }));
+      patientSearchResultsHost.appendChild(el("div", { class: "muted-text", text: formatApiErrorMessage(err, "Search failed.") }));
     }
   }
 
@@ -253,7 +254,7 @@ export function openBookingDrawer(
       } catch (err) {
         hasEarlierEpisodes = false;
         if (err.status !== 403) {
-          noticeBox.textContent = err.message || "Could not check earlier episodes for this patient.";
+          noticeBox.textContent = formatApiErrorMessage(err, "Could not check earlier episodes for this patient.");
           noticeBox.classList.remove("hidden");
         }
       }
@@ -301,7 +302,7 @@ export function openBookingDrawer(
       }
       await loadSlots();
     } catch (err) {
-      noticeBox.textContent = err.message || "Could not load bookable clinicians.";
+      noticeBox.textContent = formatApiErrorMessage(err, "Could not load bookable clinicians.");
       noticeBox.classList.remove("hidden");
     }
   }
@@ -346,7 +347,7 @@ export function openBookingDrawer(
       renderSummary();
     } catch (err) {
       clear(slotsHost);
-      slotsHost.appendChild(el("div", { class: "muted-text", text: err.message || "Failed to load availability." }));
+      slotsHost.appendChild(el("div", { class: "muted-text", text: formatApiErrorMessage(err, "Failed to load availability.") }));
     }
   }
 
@@ -446,9 +447,10 @@ export function openBookingDrawer(
         }
         if (err.code === "ALREADY_BOOKED") {
           const ex = err.details?.appointment;
+          const baseMsg = formatApiErrorMessage(err, "Patient already has an active booking.");
           noticeBox.textContent = ex
-            ? `${err.message} (${ex.code} on ${ex.local_date} at ${ex.local_start_time} with ${ex.staff_name}).`
-            : err.message;
+            ? `${baseMsg} (${ex.code} on ${ex.local_date} at ${ex.local_start_time} with ${ex.staff_name}).`
+            : baseMsg;
           noticeBox.classList.remove("hidden");
           return;
         }
@@ -487,7 +489,7 @@ export function openBookingDrawer(
           }
         })
         .catch((err) => {
-          noticeBox.textContent = err.message || "Could not load today's branch date.";
+          noticeBox.textContent = formatApiErrorMessage(err, "Could not load today's branch date.");
           noticeBox.classList.remove("hidden");
         });
     }

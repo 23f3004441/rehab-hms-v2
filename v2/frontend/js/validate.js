@@ -1,3 +1,5 @@
+import { formatApiErrorMessage } from "./ui.js";
+
 let _catalogue = {
   max_body_bytes: 1048576,
   rules: {},
@@ -496,7 +498,7 @@ export function applyFormApiErrors(formEl, err, globalErrorBox = null) {
     return;
   }
   if (globalErrorBox) {
-    globalErrorBox.textContent = err?.message || "Please check the entered details.";
+    globalErrorBox.textContent = formatApiErrorMessage(err, "Please check the entered details.");
     globalErrorBox.classList.remove("hidden");
   }
 }

@@ -121,28 +121,31 @@ def _episode_snapshot(ep: Episode) -> dict[str, Any]:
     }
 
 
-def _ensure_active_assessing_doctor(
+def _ensure_active_episode_clinician(
     db: Session,
     *,
     ctx: CurrentUser,
     episode_id: int,
     staff_id: int,
+    role: EpisodeClinicianRole,
     now_dt,
+    match_staff_id: bool = True,
 ) -> EpisodeClinician | None:
-    existing = db.scalar(
-        select(EpisodeClinician).where(
-            EpisodeClinician.episode_id == episode_id,
-            EpisodeClinician.staff_id == staff_id,
-            EpisodeClinician.role == EpisodeClinicianRole.ASSESSING_DOCTOR.value,
-            EpisodeClinician.to_at.is_(None),
-        )
-    )
+    """Ensure an active episode_clinician row exists; returns newly created row or None."""
+    filters = [
+        EpisodeClinician.episode_id == episode_id,
+        EpisodeClinician.role == role.value,
+        EpisodeClinician.to_at.is_(None),
+    ]
+    if match_staff_id:
+        filters.append(EpisodeClinician.staff_id == staff_id)
+    existing = db.scalar(select(EpisodeClinician).where(*filters))
     if existing is not None:
         return None
     ec = EpisodeClinician(
         episode_id=episode_id,
         staff_id=staff_id,
-        role=EpisodeClinicianRole.ASSESSING_DOCTOR.value,
+        role=role.value,
         from_at=now_dt,
         to_at=None,
         created_by_staff_id=ctx.staff_id,
@@ -178,6 +181,7 @@ def check_in_appointment(
     before = appointment_snapshot(appt)
     target_episode: Episode | None = None
     episode_action = "none"
+    created_clinicians: list[EpisodeClinician] = []
 
     if appt.kind in (AppointmentKind.ASSESSMENT.value, AppointmentKind.RECONSULTATION.value):
         episodes = db.scalars(
@@ -332,13 +336,21 @@ def check_in_appointment(
                 episode_action = "created_new"
 
         appt.episode_id = target_episode.id
-        _ensure_active_assessing_doctor(
-            db,
-            ctx=ctx,
-            episode_id=target_episode.id,
-            staff_id=appt.staff_id,
-            now_dt=now,
-        )
+        for role, match_staff in (
+            (EpisodeClinicianRole.ASSESSING_DOCTOR, True),
+            (EpisodeClinicianRole.OWNER_DOCTOR, False),
+        ):
+            created_ec = _ensure_active_episode_clinician(
+                db,
+                ctx=ctx,
+                episode_id=target_episode.id,
+                staff_id=appt.staff_id,
+                role=role,
+                now_dt=now,
+                match_staff_id=match_staff,
+            )
+            if created_ec is not None:
+                created_clinicians.append(created_ec)
     elif appt.kind == AppointmentKind.FOLLOW_UP.value:
         fu = db.get(Followup, appt.followup_id) if appt.followup_id is not None else None
         if fu is None:
@@ -355,6 +367,13 @@ def check_in_appointment(
     appt.updated_by_staff_id = ctx.staff_id
     db.flush()
 
+    after_snapshot = {**appointment_snapshot(appt), "episode_action": episode_action}
+    if created_clinicians:
+        after_snapshot["episode_clinicians_created"] = [
+            {"id": ec.id, "role": ec.role, "staff_id": ec.staff_id}
+            for ec in created_clinicians
+        ]
+
     write_audit(
         db,
         ctx,
@@ -362,7 +381,7 @@ def check_in_appointment(
         entity_type="appointment",
         entity_id=appt.id,
         before=before,
-        after={**appointment_snapshot(appt), "episode_action": episode_action},
+        after=after_snapshot,
         patient_id=appt.patient_id,
         episode_id=appt.episode_id,
     )

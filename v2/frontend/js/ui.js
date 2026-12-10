@@ -30,10 +30,48 @@ export function clear(node) {
   }
 }
 
+export const PERMISSION_DENIED_MESSAGE =
+  "You do not have permission to do this. Sign in with an account that can.";
+
+const PERM_LEVEL_RANK = {
+  none: 0,
+  view: 1,
+  edit: 2,
+  yes: 3,
+};
+
+export function hasPermission(ctxOrMe, key, minLevel = "view") {
+  const me = ctxOrMe?.me || ctxOrMe;
+  const actual = me?.permissions?.[key] || "none";
+  return (PERM_LEVEL_RANK[actual] ?? 0) >= (PERM_LEVEL_RANK[minLevel] ?? 99);
+}
+
+export function formatApiErrorMessage(err, fallback = "Something went wrong. Please try again.") {
+  const code = err?.code || err?.details?.code || "";
+  if (
+    code === "PERMISSION_DENIED" ||
+    code === "APPROVAL_REQUIRED" ||
+    code === "SCOPE_DENIED"
+  ) {
+    return PERMISSION_DENIED_MESSAGE;
+  }
+  const rawMsg = typeof err === "string" ? err : err?.message;
+  if (
+    typeof rawMsg === "string" &&
+    (rawMsg.startsWith("Missing permission ") ||
+      rawMsg.startsWith("Missing approval permission ") ||
+      rawMsg.startsWith("Missing scope permission "))
+  ) {
+    return PERMISSION_DENIED_MESSAGE;
+  }
+  return rawMsg || fallback;
+}
+
 export function showToast(message, kind = "success") {
   const root = document.getElementById("toast-root");
   if (!root) return;
-  const item = el("div", { class: `toast ${kind === "error" ? "toast-error" : "toast-success"}`, text: message });
+  const text = formatApiErrorMessage(message, "Done.");
+  const item = el("div", { class: `toast ${kind === "error" ? "toast-error" : "toast-success"}`, text });
   root.appendChild(item);
   setTimeout(() => {
     item.remove();
@@ -57,7 +95,8 @@ export function renderEmpty(container, text, actionButton = null) {
 
 export function renderError(container, message, onRetry = null) {
   clear(container);
-  const box = el("div", { class: "error-box", role: "alert" }, [el("div", { text: message })]);
+  const text = formatApiErrorMessage(message, "Something went wrong.");
+  const box = el("div", { class: "error-box", role: "alert" }, [el("div", { text })]);
   if (onRetry) {
     box.appendChild(el("div", { class: "inline-gap" }, [el("button", { type: "button", class: "btn btn-sm", text: "Retry", onClick: onRetry })]));
   }
