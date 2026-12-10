@@ -1005,3 +1005,67 @@ def test_s15_setting_validators_accept_valid_and_reject_invalid() -> None:
     ):
         with pytest.raises(ValueError):
             validate_setting_value(key, bad)
+
+
+# --------------------------------------------------------------------------- regression: upgraded dev database
+
+
+def test_regression_bootstrap_after_alembic_upgrade_from_0012_and_cycle_with_data(tmp_path: Path) -> None:
+    """A database built at 0012 (old ref_item CHECK) upgrades to head, bootstraps cleanly, and survives a data-bearing cycle."""
+    url = f"sqlite:///{(tmp_path / 'upgraded.db').as_posix()}"
+    prev = os.environ.get("DATABASE_URL")
+    os.environ["DATABASE_URL"] = url
+    try:
+        cfg = make_alembic_config(url)
+        command.upgrade(cfg, "0012_working_hours_lunch_break")
+
+        engine = create_db_engine(url)
+        try:
+            # Proof the starting point is the old schema: new list keys are refused.
+            with Session(engine) as s:
+                with pytest.raises(IntegrityError):
+                    s.add(RefItem(list_key="service_category", value="Other", label="Other", sort_order=1, is_active=True))
+                    s.flush()
+                s.rollback()
+        finally:
+            engine.dispose()
+
+        command.upgrade(cfg, "head")
+
+        def bootstrap_and_check() -> None:
+            eng = create_db_engine(url)
+            try:
+                with Session(eng) as s:
+                    with s.begin():
+                        run_bootstrap(s)
+                    lists = {}
+                    for key, value in s.execute(select(RefItem.list_key, RefItem.value)).all():
+                        lists.setdefault(key, set()).add(value)
+                    for key in ("service_category", "discount_reason", "complaint_category", "discontinuation_reason"):
+                        assert lists[key]
+                    assert {"Cheque", "Online payment"} <= lists["payment_method"]
+                    assert S14_NEW_ROLES <= set(s.scalars(select(Role.name)).all())
+                    assert S14_NEW_KEYS <= set(s.scalars(select(Permission.key)).all())
+            finally:
+                eng.dispose()
+
+        bootstrap_and_check()
+        command.downgrade(cfg, "-1")  # with bootstrap data present
+        eng = create_db_engine(url)
+        try:
+            with Session(eng) as s:
+                assert s.scalar(select(func.count()).select_from(RefItem).where(RefItem.list_key == "service_category")) == 0
+                with pytest.raises(IntegrityError):
+                    s.add(RefItem(list_key="discount_reason", value="X", label="X", sort_order=1, is_active=True))
+                    s.flush()
+                s.rollback()
+        finally:
+            eng.dispose()
+        command.upgrade(cfg, "head")
+        bootstrap_and_check()
+        command.check(cfg)
+    finally:
+        if prev is None:
+            os.environ.pop("DATABASE_URL", None)
+        else:
+            os.environ["DATABASE_URL"] = prev

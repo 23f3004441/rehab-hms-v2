@@ -24,6 +24,18 @@ branch_labels = None
 depends_on = None
 
 
+# Frozen at the 0001 definition so later enum additions never rewrite history (0013 widens it).
+_REF_LIST_KEYS_0001 = (
+    "referral_source",
+    "payment_method",
+    "insurance_provider",
+    "id_type",
+    "guardian_relationship",
+    "ward_type",
+    "leave_type",
+)
+
+
 def _in_list(column: str, values: tuple[str, ...]) -> str:
     quoted = ", ".join(f"'{v}'" for v in values)
     return f"{column} IN ({quoted})"
@@ -142,7 +154,7 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("CURRENT_TIMESTAMP"), nullable=False),
         sa.Column("created_by_staff_id", sa.Integer(), nullable=True),
         sa.Column("updated_by_staff_id", sa.Integer(), nullable=True),
-        sa.CheckConstraint(_in_list("list_key", enum_values(RefListKey)), name=op.f("ck_ref_item_list_key_enum")),
+        sa.CheckConstraint(_in_list("list_key", _REF_LIST_KEYS_0001), name=op.f("ck_ref_item_list_key_enum")),
         sa.ForeignKeyConstraint(["created_by_staff_id"], ["staff.id"], name=op.f("fk_ref_item_created_by_staff_id_staff"), ondelete="RESTRICT"),
         sa.ForeignKeyConstraint(["updated_by_staff_id"], ["staff.id"], name=op.f("fk_ref_item_updated_by_staff_id_staff"), ondelete="RESTRICT"),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_ref_item")),

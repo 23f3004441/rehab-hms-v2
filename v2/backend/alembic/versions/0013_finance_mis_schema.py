@@ -207,6 +207,19 @@ FROM corporate_account ca
 """
 
 
+_OLD_REF_LIST_KEYS = (
+    "referral_source", "payment_method", "insurance_provider", "id_type",
+    "guardian_relationship", "ward_type", "leave_type",
+)
+_NEW_REF_LIST_KEYS = _OLD_REF_LIST_KEYS + (
+    "service_category", "discount_reason", "complaint_category", "discontinuation_reason",
+)
+
+
+def _ref_in_list(keys) -> str:
+    return "list_key IN (" + ", ".join(f"'{k}'" for k in keys) + ")"
+
+
 def _drop_balance_views() -> None:
     for name in ("v_corporate_balance", "v_expense_balance", "v_package_balance", "v_payment_unallocated", "v_patient_balance", "v_invoice_balance"):
         op.execute(sa.text(f"DROP VIEW IF EXISTS {name}"))
@@ -229,6 +242,9 @@ def _backfill() -> None:
 def upgrade() -> None:
     # SQLite batch rebuilds drop and rename tables; drop dependent views first, recreate at the end.
     _drop_balance_views()
+    with op.batch_alter_table('ref_item', schema=None) as batch_op:
+        batch_op.drop_constraint(op.f('ck_ref_item_list_key_enum'), type_='check')
+        batch_op.create_check_constraint(op.f('ck_ref_item_list_key_enum'), _ref_in_list(_NEW_REF_LIST_KEYS))
 
     
     op.create_table('corporate_account',
@@ -799,6 +815,13 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     _drop_balance_views()
+    op.execute(sa.text(
+        "DELETE FROM ref_item WHERE list_key IN ('service_category', 'discount_reason', 'complaint_category', 'discontinuation_reason')"
+    ))
+    # Cheque and Online payment were added to the existing payment_method list by bootstrap; they are valid there and stay.
+    with op.batch_alter_table('ref_item', schema=None) as batch_op:
+        batch_op.drop_constraint(op.f('ck_ref_item_list_key_enum'), type_='check')
+        batch_op.create_check_constraint(op.f('ck_ref_item_list_key_enum'), _ref_in_list(_OLD_REF_LIST_KEYS))
     
     with op.batch_alter_table('staff', schema=None) as batch_op:
         batch_op.drop_constraint('fk_staff_department_id_department', type_='foreignkey')
