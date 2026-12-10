@@ -1,5 +1,18 @@
 import { clear, el } from "../ui.js";
 
+export const screenMeta = {
+  id: "Home",
+  sidebarGroup: "Home",
+  label: "Home",
+  route: null,
+  permission: null,
+  isDefaultForGroup: true,
+};
+
+export function render(container, ctx) {
+  return renderHomeScreen(container, ctx);
+}
+
 export function renderHomeScreen(container, ctx) {
   clear(container);
   container.appendChild(

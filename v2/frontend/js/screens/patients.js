@@ -30,6 +30,19 @@ function formatDateTime(isoStr) {
   return d.toLocaleString();
 }
 
+export const screenMeta = {
+  id: "Patients",
+  sidebarGroup: "Patients",
+  label: "Patients",
+  route: "#/patients",
+  permission: "patients.list",
+  isDefaultForGroup: true,
+};
+
+export function render(container, ctx) {
+  return renderPatientsScreen(container, ctx);
+}
+
 export function renderPatientsScreen(container, ctx) {
   const perms = ctx.me.permissions || {};
   const canList = ["view", "edit", "yes"].includes(perms["patients.list"] || "none");

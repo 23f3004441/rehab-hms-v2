@@ -48,6 +48,8 @@
 2. **One primary button per screen**: Each view or active drawer has a single `.btn-primary` action; secondary/destructive actions (reset password, deactivate, edit role details) live inside `createMoreMenu(...)` or confirmation modals, and actions are never duplicated in two places.
 3. **All three states everywhere**: Every screen/tab renders loading (`renderLoading`), empty (`renderEmpty` or table `emptyText`), and error (`renderError` with retry) states.
 4. **Server-driven options and menus**: Dropdown choices come from `/api/catalogues/options` and `/api/catalogues/ref-items`, and sidebar items come strictly from `/api/me.menu`.
+5. **One money formatter and no client-side totals**: Screens never add up money to show totals; all money amounts come pre-computed as integer paise from the server and render through `formatMoney(paise)` in `ui.js`.
+6. **Central labels**: Episode role, appointment status, and appointment kind labels live only in `v2/frontend/js/labels.js`.
 
 ## 4. Adding a Later Module Screen & Menu Rule
 

@@ -18,7 +18,7 @@ const GLOBALS = new Set([
   "Array", "Object", "String", "Number", "Boolean", "Date", "Math", "JSON", "RegExp", "Error",
   "TypeError", "RangeError", "SyntaxError", "parseInt", "parseFloat", "isNaN", "isFinite",
   "encodeURIComponent", "decodeURIComponent", "setTimeout", "clearTimeout", "setInterval",
-  "clearInterval", "NaN", "Infinity", "undefined", "globalThis", "HTMLElement", "Node", "Element",
+  "clearInterval", "NaN", "Infinity", "undefined", "globalThis", "HTMLElement", "Node", "Element", "Intl",
   "alert", "confirm", "location", "history", "navigator", "localStorage", "sessionStorage",
 ]);
 

@@ -1,4 +1,5 @@
 import { apiRequest } from "../api.js";
+import { APPOINTMENT_KIND_PROSE_LABELS, formatAppointmentKindLabel, formatEpisodeRoleLabel } from "../labels.js";
 import { openBookingDrawer, openRescheduleModal } from "./calendar_booking.js";
 import {
   clear,
@@ -6,7 +7,6 @@ import {
   createFormField,
   createMoreMenu,
   el,
-  formatEpisodeRoleLabel,
   openDrawer,
   openModal,
   renderError,
@@ -21,6 +21,19 @@ import {
   normalizeControlValue,
   validateForm,
 } from "../validate.js";
+
+export const screenMeta = {
+  id: "PatientRecord",
+  sidebarGroup: "Patients",
+  label: "Patient record",
+  route: "#/patients/:id",
+  permission: "patients.list",
+  isDefaultForGroup: false,
+};
+
+export function render(container, ctx, params = {}) {
+  return renderPatientRecordScreen(container, ctx, Number(params?.id));
+}
 
 export function renderPatientRecordScreen(container, ctx, patientId) {
   const perms = ctx.me.permissions || {};
@@ -405,14 +418,6 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
     const REASSIGNABLE_ROLES = ["owner_doctor", "treating_therapist"];
     const ROLE_HELP_TEXT =
       "Responsible doctor: the doctor in charge of this patient's care now. Therapist: who delivers the sessions.";
-    const APPT_KIND_LABELS = {
-      assessment: "assessment",
-      reconsultation: "reconsultation",
-      follow_up: "follow up",
-      session: "session",
-      home_visit: "home visit",
-    };
-
     const roleBaseLabel = (roleKey) => formatEpisodeRoleLabel(roleKey);
 
     const roleOptionLabel = (ep, roleKey) => {
@@ -594,7 +599,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
             })
           );
         }
-        const kindLabel = APPT_KIND_LABELS[appt.kind] || "appointment";
+        const kindLabel = APPOINTMENT_KIND_PROSE_LABELS[appt.kind] || "appointment";
         listPanel.appendChild(
           el("div", { class: "stack-gap" }, [
             el("div", {

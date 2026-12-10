@@ -1,8 +1,12 @@
 """Single source of truth for all server and client input validation rules and sanitizers."""
 from __future__ import annotations
 
+import importlib
+import pkgutil
 import re
 import unicodedata
+from collections.abc import Iterable
+from copy import deepcopy
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable
@@ -579,6 +583,97 @@ VALIDATOR_REGISTRY: dict[str, Callable[[Any], Any]] = {
     "page_size": lambda v: validate_whole_int(v, minimum=1, maximum=100, field_label="Page size"),
 }
 
+_MODULE_RULE_SPECS: dict[str, dict[str, Any] | Callable[[date, int], dict[str, Any]]] = {}
+
+
+def register_validation_rule(
+    key: str,
+    validator: Callable[[Any], Any],
+    rule_spec: dict[str, Any] | Callable[[date, int], dict[str, Any]],
+    *,
+    allow_override: bool = False,
+    target_validators: dict[str, Callable[[Any], Any]] | None = None,
+    target_specs: dict[str, Any] | None = None,
+) -> None:
+    """Register a validation callable and its /api/validation-rules catalogue entry."""
+    validators_map = VALIDATOR_REGISTRY if target_validators is None else target_validators
+    specs_map = _MODULE_RULE_SPECS if target_specs is None else target_specs
+    if not allow_override and key in validators_map:
+        raise ValueError(f"Duplicate validation rule key: {key!r}")
+    validators_map[key] = validator
+    specs_map[key] = rule_spec
+
+
+def register_validation_module(
+    rules_map: dict[str, tuple[Callable[[Any], Any], dict[str, Any] | Callable[[date, int], dict[str, Any]]]],
+    *,
+    allow_override: bool = False,
+    target_validators: dict[str, Callable[[Any], Any]] | None = None,
+    target_specs: dict[str, Any] | None = None,
+) -> list[str]:
+    """Register a dictionary of {rule_key: (validator, catalogue_spec)} for a module."""
+    added: list[str] = []
+    for key, (validator, spec) in rules_map.items():
+        register_validation_rule(
+            key,
+            validator,
+            spec,
+            allow_override=allow_override,
+            target_validators=target_validators,
+            target_specs=target_specs,
+        )
+        added.append(key)
+    return added
+
+
+def discover_module_validation_rules(
+    package_name: str = "app.validation_modules",
+    package_path: Iterable[str] | None = None,
+    *,
+    target_validators: dict[str, Callable[[Any], Any]] | None = None,
+    target_specs: dict[str, Any] | None = None,
+) -> list[str]:
+    """Auto-discover per-module validation files exposing RULES or register_validation_rules."""
+    if package_path is None:
+        try:
+            pkg = importlib.import_module(package_name)
+        except ModuleNotFoundError:
+            return []
+        search_paths = list(getattr(pkg, "__path__", []))
+    else:
+        search_paths = list(package_path)
+
+    registered_keys: list[str] = []
+    modules = sorted(
+        (info for info in pkgutil.iter_modules(search_paths) if not info.name.startswith("_")),
+        key=lambda info: info.name,
+    )
+    for info in modules:
+        mod = importlib.import_module(f"{package_name}.{info.name}")
+        rules_map = getattr(mod, "RULES", None)
+        if isinstance(rules_map, dict):
+            registered_keys.extend(
+                register_validation_module(
+                    rules_map,
+                    allow_override=True,
+                    target_validators=target_validators,
+                    target_specs=target_specs,
+                )
+            )
+        reg_fn = getattr(mod, "register_validation_rules", None)
+        if callable(reg_fn):
+            reg_fn(
+                lambda k, v, s: register_validation_rule(
+                    k,
+                    v,
+                    s,
+                    allow_override=True,
+                    target_validators=target_validators,
+                    target_specs=target_specs,
+                )
+            )
+    return registered_keys
+
 
 def build_validation_catalogue(
     *,
@@ -1042,7 +1137,12 @@ def build_validation_catalogue(
             "message": "Page size must be between 1 and 100.",
         },
     }
+    for mod_key, spec in _MODULE_RULE_SPECS.items():
+        rules[mod_key] = deepcopy(spec(ref, booking_horizon_days) if callable(spec) else spec)
     return {
         "max_body_bytes": MAX_REQUEST_BODY_BYTES,
         "rules": rules,
     }
+
+
+discover_module_validation_rules()

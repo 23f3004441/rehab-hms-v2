@@ -1,9 +1,12 @@
 """Canonical setting definitions, types, labels, groups, validation, and defaults for v2."""
 from __future__ import annotations
 
+import importlib
+import pkgutil
 import re
+from collections.abc import Callable, Iterable
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -74,6 +77,7 @@ class SettingDefinition:
     group: str
     default: Any
     description: str
+    validator: Callable[[Any], Any] | None = field(default=None, repr=False, compare=False)
 
 
 def _validate_non_negative_int(value: Any, *, minimum: int = 0, maximum: int = 3650) -> int:
@@ -116,6 +120,7 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         group="Follow-ups",
         default=30,
         description="Days within which a returning patient reopens the previous episode (0 means every return opens a new episode).",
+        validator=lambda v: _validate_non_negative_int(v, minimum=0),
     ),
     "followup_weeks": SettingDefinition(
         key="followup_weeks",
@@ -124,6 +129,7 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         group="Follow-ups",
         default=[2, 6],
         description="Post-discharge follow-up schedule in weeks.",
+        validator=_validate_positive_int_list,
     ),
     "unattended_registration_flag_days": SettingDefinition(
         key="unattended_registration_flag_days",
@@ -132,6 +138,7 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         group="Follow-ups",
         default=7,
         description="Days after registration with no appointment before flagging.",
+        validator=lambda v: _validate_non_negative_int(v, minimum=1),
     ),
     "noshow_limit": SettingDefinition(
         key="noshow_limit",
@@ -140,6 +147,7 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         group="Appointments",
         default=3,
         description="No-show threshold before flagging patient appointments.",
+        validator=lambda v: _validate_non_negative_int(v, minimum=1),
     ),
     "slot_minutes_assessment": SettingDefinition(
         key="slot_minutes_assessment",
@@ -148,6 +156,7 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         group="Appointments",
         default=45,
         description="Default duration in minutes for assessment slots.",
+        validator=lambda v: _validate_non_negative_int(v, minimum=1),
     ),
     "slot_minutes_session": SettingDefinition(
         key="slot_minutes_session",
@@ -156,6 +165,7 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         group="Appointments",
         default=45,
         description="Default duration in minutes for therapy session slots.",
+        validator=lambda v: _validate_non_negative_int(v, minimum=1),
     ),
     "slot_minutes_followup": SettingDefinition(
         key="slot_minutes_followup",
@@ -164,6 +174,7 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         group="Appointments",
         default=20,
         description="Default duration in minutes for follow-up slots.",
+        validator=lambda v: _validate_non_negative_int(v, minimum=1),
     ),
     "slot_minutes_home_visit": SettingDefinition(
         key="slot_minutes_home_visit",
@@ -172,6 +183,7 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         group="Appointments",
         default=60,
         description="Default duration in minutes for home-visit slots.",
+        validator=lambda v: _validate_non_negative_int(v, minimum=1),
     ),
     "calendar_grid_minutes": SettingDefinition(
         key="calendar_grid_minutes",
@@ -180,6 +192,7 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         group="Appointments",
         default=15,
         description="Slot start alignment grid in minutes (5 to 60).",
+        validator=lambda v: _validate_non_negative_int(v, minimum=5, maximum=60),
     ),
     "booking_horizon_days": SettingDefinition(
         key="booking_horizon_days",
@@ -188,6 +201,7 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         group="Appointments",
         default=90,
         description="Maximum days ahead appointments can be booked (7 to 365).",
+        validator=lambda v: _validate_non_negative_int(v, minimum=7, maximum=365),
     ),
     "centre_hours": SettingDefinition(
         key="centre_hours",
@@ -196,6 +210,7 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         group="Appointments",
         default=CentreHoursValue().model_dump(),
         description="Per-weekday centre opening and closing times (HH:MM or null when closed).",
+        validator=lambda v: CentreHoursValue.model_validate(v).model_dump(),
     ),
     "refund_policy": SettingDefinition(
         key="refund_policy",
@@ -204,6 +219,7 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         group="Money rules",
         default={"mode": "partial", "partial_percent": 100},
         description="Refund mode (full|partial|none) and partial_percent (0-100).",
+        validator=lambda v: RefundPolicyValue.model_validate(v).model_dump(),
     ),
     "quotation_valid_days": SettingDefinition(
         key="quotation_valid_days",
@@ -212,6 +228,7 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         group="Money rules",
         default=15,
         description="Default quotation validity in days.",
+        validator=lambda v: _validate_non_negative_int(v, minimum=1),
     ),
     "print_logo_document_id": SettingDefinition(
         key="print_logo_document_id",
@@ -220,6 +237,7 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         group="Printing",
         default=None,
         description="Document ID for the branch print logo, or null.",
+        validator=_validate_nullable_int,
     ),
     "print_letterhead_lines": SettingDefinition(
         key="print_letterhead_lines",
@@ -228,6 +246,7 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         group="Printing",
         default=[],
         description="Header lines printed on receipts and clinical documents.",
+        validator=_validate_str_list,
     ),
     "print_prefix": SettingDefinition(
         key="print_prefix",
@@ -236,6 +255,7 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         group="Printing",
         default="",
         description="Branch print prefix string.",
+        validator=_validate_str,
     ),
     "print_receipt_footer": SettingDefinition(
         key="print_receipt_footer",
@@ -244,43 +264,83 @@ SETTINGS_REGISTRY: dict[str, SettingDefinition] = {
         group="Printing",
         default="",
         description="Footer text printed on billing receipts.",
+        validator=_validate_str,
     ),
 }
+
+
+def register_setting(
+    definition: SettingDefinition,
+    *,
+    allow_override: bool = False,
+    target_registry: dict[str, SettingDefinition] | None = None,
+) -> None:
+    """Register one module setting definition and its validator."""
+    reg = SETTINGS_REGISTRY if target_registry is None else target_registry
+    if not allow_override and definition.key in reg:
+        raise ValueError(f"Duplicate setting key: {definition.key!r}")
+    if definition.validator is None:
+        raise ValueError(f"Setting {definition.key!r} must define a validator")
+    reg[definition.key] = definition
+
+
+def register_settings(
+    definitions: Iterable[SettingDefinition],
+    *,
+    allow_override: bool = False,
+    target_registry: dict[str, SettingDefinition] | None = None,
+) -> list[str]:
+    """Register multiple setting definitions for a module."""
+    keys: list[str] = []
+    for defn in definitions:
+        register_setting(defn, allow_override=allow_override, target_registry=target_registry)
+        keys.append(defn.key)
+    return keys
+
+
+def discover_module_settings(
+    package_name: str = "app.settings_modules",
+    package_path: Iterable[str] | None = None,
+    *,
+    target_registry: dict[str, SettingDefinition] | None = None,
+) -> list[str]:
+    """Auto-discover per-module settings files exposing SETTINGS or register_settings."""
+    if package_path is None:
+        try:
+            pkg = importlib.import_module(package_name)
+        except ModuleNotFoundError:
+            return []
+        search_paths = list(getattr(pkg, "__path__", []))
+    else:
+        search_paths = list(package_path)
+
+    keys: list[str] = []
+    modules = sorted(
+        (info for info in pkgutil.iter_modules(search_paths) if not info.name.startswith("_")),
+        key=lambda info: info.name,
+    )
+    for info in modules:
+        mod = importlib.import_module(f"{package_name}.{info.name}")
+        defs = getattr(mod, "SETTINGS", None)
+        if defs is not None:
+            keys.extend(register_settings(defs, allow_override=True, target_registry=target_registry))
+        reg_fn = getattr(mod, "register_settings", None)
+        if callable(reg_fn):
+            reg_fn(lambda d: register_setting(d, allow_override=True, target_registry=target_registry))
+    return keys
 
 
 def validate_setting_value(key: str, value: Any) -> Any:
     """Validate a setting key and return normalized JSON-serializable value."""
     if key not in SETTINGS_REGISTRY:
         raise ValueError(f"Unknown setting key: {key!r}")
-    if key == "episode_window_days":
-        return _validate_non_negative_int(value, minimum=0)
-    if key in {
-        "noshow_limit",
-        "quotation_valid_days",
-        "unattended_registration_flag_days",
-        "slot_minutes_assessment",
-        "slot_minutes_session",
-        "slot_minutes_followup",
-        "slot_minutes_home_visit",
-    }:
-        return _validate_non_negative_int(value, minimum=1)
-    if key == "calendar_grid_minutes":
-        return _validate_non_negative_int(value, minimum=5, maximum=60)
-    if key == "booking_horizon_days":
-        return _validate_non_negative_int(value, minimum=7, maximum=365)
-    if key == "refund_policy":
-        return RefundPolicyValue.model_validate(value).model_dump()
-    if key == "followup_weeks":
-        return _validate_positive_int_list(value)
-    if key == "centre_hours":
-        return CentreHoursValue.model_validate(value).model_dump()
-    if key == "print_logo_document_id":
-        return _validate_nullable_int(value)
-    if key == "print_letterhead_lines":
-        return _validate_str_list(value)
-    if key in {"print_prefix", "print_receipt_footer"}:
-        return _validate_str(value)
-    raise ValueError(f"Unhandled setting key: {key!r}")
+    defn = SETTINGS_REGISTRY[key]
+    if defn.validator is None:
+        raise ValueError(f"Unhandled setting key: {key!r}")
+    return defn.validator(value)
+
+
+discover_module_settings()
 
 
 def get_default_settings() -> dict[str, Any]:

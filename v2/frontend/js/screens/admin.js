@@ -23,6 +23,19 @@ function canAccess(me, perm, minLevel) {
   return (RANK[actual] || 0) >= (RANK[minLevel] || 99);
 }
 
+export const screenMeta = {
+  id: "Admin",
+  sidebarGroup: "Admin",
+  label: "Admin",
+  route: null,
+  permission: "admin",
+  isDefaultForGroup: true,
+};
+
+export function render(container, ctx) {
+  return renderAdminScreen(container, ctx);
+}
+
 export function renderAdminScreen(container, ctx) {
   clear(container);
   const visibleTabs = ADMIN_TABS.filter((tab) => canAccess(ctx.me, tab.perm, tab.minLevel));

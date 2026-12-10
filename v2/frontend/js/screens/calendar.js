@@ -1,4 +1,5 @@
 import { apiRequest } from "../api.js";
+import { formatAppointmentKindLabel, formatAppointmentStatusLabel } from "../labels.js";
 import {
   clear,
   closeDrawer,
@@ -131,6 +132,19 @@ function layoutOverlappingEvents(appts) {
     }
   }
   return laidOut;
+}
+
+export const screenMeta = {
+  id: "Calendar",
+  sidebarGroup: "Calendar",
+  label: "Calendar",
+  route: "#/calendar",
+  permission: "calendar.book",
+  isDefaultForGroup: true,
+};
+
+export function render(container, ctx) {
+  return renderCalendarScreen(container, ctx);
 }
 
 export function renderCalendarScreen(container, ctx) {
@@ -352,11 +366,11 @@ export function renderCalendarScreen(container, ctx) {
         body.appendChild(
           el("ul", { class: "kv-list soft-panel" }, [
             el("li", { text: `Code: ${appt.code}` }),
-            el("li", { text: `Kind: ${appt.kind.replace("_", " ")}` }),
+            el("li", { text: `Kind: ${formatAppointmentKindLabel(appt.kind, { prose: true })}` }),
             el("li", { text: `Clinician: ${appt.staff_name}` }),
             el("li", { text: `Date: ${appt.local_date}` }),
             el("li", { text: `Time: ${appt.local_start_time} - ${appt.local_end_time}` }),
-            el("li", { text: `Status: ${appt.status.replace("_", " ")}` }),
+            el("li", { text: `Status: ${formatAppointmentStatusLabel(appt.status, { lowercase: true })}` }),
             appt.cancel_reason ? el("li", { text: `Cancel reason: ${appt.cancel_reason}` }) : null,
           ])
         );
@@ -409,7 +423,7 @@ export function renderCalendarScreen(container, ctx) {
               onClick: async () => {
                 const res = await confirmDialog({
                   title: `Cancel ${appt.code}`,
-                  message: `Cancel ${appt.kind.replace("_", " ")} appointment for ${appt.patient_name}?`,
+                  message: `Cancel ${formatAppointmentKindLabel(appt.kind, { prose: true })} appointment for ${appt.patient_name}?`,
                   confirmLabel: "Confirm cancellation",
                   cancelLabel: "Keep appointment",
                   danger: true,
@@ -619,10 +633,10 @@ export function renderCalendarScreen(container, ctx) {
         el("div", { text: a.is_busy ? "Busy" : a.patient_name }),
         el("div", {
           class: "cal-appt-meta",
-          text: `${a.local_start_time}-${a.local_end_time} | ${showStaffName ? a.staff_name + " | " : ""}${a.status.replace("_", " ")}`,
+          text: `${a.local_start_time}-${a.local_end_time} | ${showStaffName ? a.staff_name + " | " : ""}${formatAppointmentStatusLabel(a.status, { lowercase: true })}`,
         }),
         a.kind !== "assessment"
-          ? el("div", { class: "cal-appt-meta", text: a.kind.replace("_", " ") })
+          ? el("div", { class: "cal-appt-meta", text: formatAppointmentKindLabel(a.kind, { prose: true }) })
           : null,
       ]);
       btn.style.top = `${(sMin - minStart) * PX_PER_MIN}px`;
@@ -918,10 +932,10 @@ export function renderCalendarScreen(container, ctx) {
       if (!todayData) return;
 
       const groups = [
-        { title: "Booked", rows: todayData.booked || [] },
-        { title: "Arrived", rows: todayData.arrived || [] },
-        { title: "No-show", rows: todayData.no_show || [] },
-        { title: "Cancelled", rows: todayData.cancelled || [] },
+        { title: formatAppointmentStatusLabel("booked"), rows: todayData.booked || [] },
+        { title: formatAppointmentStatusLabel("arrived"), rows: todayData.arrived || [] },
+        { title: formatAppointmentStatusLabel("no_show"), rows: todayData.no_show || [] },
+        { title: formatAppointmentStatusLabel("cancelled"), rows: todayData.cancelled || [] },
       ];
       const totalToday = groups.reduce((acc, g) => acc + g.rows.length, 0);
       if (totalToday === 0) {
@@ -944,7 +958,7 @@ export function renderCalendarScreen(container, ctx) {
                   onClick: () => openAppointmentDrawer(row),
                 }),
               ]),
-              el("div", { class: "cal-appt-meta", text: `${row.kind.replace("_", " ")} | ${row.staff_name}` }),
+              el("div", { class: "cal-appt-meta", text: `${formatAppointmentKindLabel(row.kind, { prose: true })} | ${row.staff_name}` }),
               row.not_arrived_yet
                 ? el("div", { class: "stack-gap" }, [
                     el("span", { class: "badge badge-notice", text: "Not arrived yet" }),
@@ -959,7 +973,7 @@ export function renderCalendarScreen(container, ctx) {
                           el("button", {
                             type: "button",
                             class: "btn btn-sm",
-                            text: "No-show",
+                            text: formatAppointmentStatusLabel("no_show"),
                             onClick: () => runMarkNoShow(row, todayError),
                           }),
                         ])

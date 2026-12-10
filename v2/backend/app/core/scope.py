@@ -1,6 +1,9 @@
 """Row-level patient visibility scope helper for all clinical and module queries."""
 from __future__ import annotations
 
+import importlib
+import pkgutil
+from collections.abc import Callable, Iterable
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -175,6 +178,88 @@ def visible_patient_filter(user: CurrentUser) -> ColumnElement[bool]:
             )
         )
 
+    for scope_builder in PATIENT_SCOPE_REGISTRY.values():
+        mod_clause = scope_builder(user, now)
+        if mod_clause is not None:
+            clauses.append(mod_clause)
+
     if not clauses:
         return false()
     return or_(*clauses)
+
+
+PATIENT_SCOPE_REGISTRY: dict[str, Callable[[CurrentUser, datetime], ColumnElement[bool] | None]] = {}
+ENTITY_SCOPE_REGISTRY: dict[str, Callable[[CurrentUser, datetime], ColumnElement[bool]]] = {}
+
+
+def register_patient_scope(
+    key: str,
+    builder: Callable[[CurrentUser, datetime], ColumnElement[bool] | None],
+    *,
+    allow_override: bool = True,
+) -> None:
+    """Register a patient-visibility clause builder `fn(user, now) -> ColumnElement[bool] | None`."""
+    if not allow_override and key in PATIENT_SCOPE_REGISTRY:
+        raise ValueError(f"Duplicate patient scope key: {key!r}")
+    PATIENT_SCOPE_REGISTRY[key] = builder
+
+
+def register_entity_scope(
+    entity_key: str,
+    builder: Callable[[CurrentUser, datetime], ColumnElement[bool]],
+    *,
+    allow_override: bool = True,
+) -> None:
+    """Register a record-visibility clause builder `fn(user, now) -> ColumnElement[bool]` for `entity_key`."""
+    if not allow_override and entity_key in ENTITY_SCOPE_REGISTRY:
+        raise ValueError(f"Duplicate entity scope key: {entity_key!r}")
+    ENTITY_SCOPE_REGISTRY[entity_key] = builder
+
+
+def visible_entity_filter(entity_key: str, user: CurrentUser) -> ColumnElement[bool]:
+    """Return a SQLAlchemy WHERE clause restricting `entity_key` rows to what `user` may view."""
+    if user.is_admin or user.has_scope("patients.see_all"):
+        return true()
+    builder = ENTITY_SCOPE_REGISTRY.get(entity_key)
+    if builder is None:
+        return false()
+    return builder(user, utc_now())
+
+
+def discover_module_scopes(
+    package_name: str = "app.scope_modules",
+    package_path: Iterable[str] | None = None,
+) -> list[str]:
+    """Auto-discover per-module scope files exposing PATIENT_SCOPES, ENTITY_SCOPES, or register_scopes."""
+    if package_path is None:
+        try:
+            pkg = importlib.import_module(package_name)
+        except ModuleNotFoundError:
+            return []
+        search_paths = list(getattr(pkg, "__path__", []))
+    else:
+        search_paths = list(package_path)
+
+    loaded: list[str] = []
+    modules = sorted(
+        (info for info in pkgutil.iter_modules(search_paths) if not info.name.startswith("_")),
+        key=lambda info: info.name,
+    )
+    for info in modules:
+        mod = importlib.import_module(f"{package_name}.{info.name}")
+        pt_scopes = getattr(mod, "PATIENT_SCOPES", None)
+        if isinstance(pt_scopes, dict):
+            for k, fn in pt_scopes.items():
+                register_patient_scope(k, fn)
+        ent_scopes = getattr(mod, "ENTITY_SCOPES", None)
+        if isinstance(ent_scopes, dict):
+            for k, fn in ent_scopes.items():
+                register_entity_scope(k, fn)
+        reg_fn = getattr(mod, "register_scopes", None)
+        if callable(reg_fn):
+            reg_fn(register_patient_scope, register_entity_scope)
+        loaded.append(info.name)
+    return loaded
+
+
+discover_module_scopes()

@@ -2,11 +2,9 @@
 from __future__ import annotations
 
 import os
-import secrets
 import shutil
 import sys
 from collections.abc import Generator
-from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -24,18 +22,23 @@ for path in (str(BACKEND_DIR), str(SCRIPTS_DIR)):
         sys.path.insert(0, path)
 
 import app.models  # noqa: E402, F401
-from app.db.codes import CODE_PREFIXES, next_code  # noqa: E402
 from app.db.session import create_db_engine  # noqa: E402
 from app.main import create_app  # noqa: E402
-from app.models.foundation import Branch, Staff  # noqa: E402
-from app.models.patients import Patient  # noqa: E402
 from bootstrap import run_bootstrap  # noqa: E402
 from create_admin import create_admin_user  # noqa: E402
-
-CSRF_HEADERS: dict[str, str] = {
-    "X-Requested-With": "hospai",
-    "Origin": "http://testserver",
-}
+from tests.factories import (  # noqa: E402, F401
+    CSRF_HEADERS,
+    api_login,
+    book_appointment_api,
+    create_branch,
+    create_checked_in_patient_with_episode,
+    create_patient,
+    create_patient_api,
+    create_staff,
+    create_staff_with_role,
+    freeze_utc,
+    set_staff_working_hours,
+)
 
 
 def make_alembic_config(db_url: str) -> Config:
@@ -88,67 +91,6 @@ def db_session(db_engine: Engine) -> Generator[Session, None, None]:
         connection.close()
 
 
-def create_branch(session: Session, name: str = "Test Branch") -> Branch:
-    branch = Branch(
-        code=next_code(session, CODE_PREFIXES["branch"]),
-        name=name,
-        timezone="Asia/Kolkata",
-        is_active=True,
-    )
-    session.add(branch)
-    session.flush()
-    return branch
-
-
-def create_staff(session: Session, full_name: str = "Dr. Test Clinician") -> Staff:
-    staff = Staff(
-        code=next_code(session, CODE_PREFIXES["staff"]),
-        full_name=full_name,
-        status="active",
-    )
-    session.add(staff)
-    session.flush()
-    return staff
-
-
-def create_patient(
-    session: Session,
-    branch_id: int,
-    staff_id: int | None = None,
-    *,
-    full_name: str = "Rohan Sharma",
-    id_type_value: str | None = "Aadhaar",
-    id_number_norm: str | None = None,
-    no_id_basis: str | None = None,
-    dedupe_key: str | None = None,
-    qr_token: str | None = None,
-) -> Patient:
-    if id_number_norm is None and no_id_basis is None:
-        id_number_norm = f"{secrets.randbelow(900000000000) + 100000000000:012d}"
-    patient = Patient(
-        code=next_code(session, CODE_PREFIXES["patient"]),
-        full_name=full_name,
-        date_of_birth=date(1990, 5, 14),
-        sex="male",
-        phone="9876543210",
-        home_branch_id=branch_id,
-        id_type_value=id_type_value,
-        id_number=id_number_norm,
-        id_number_norm=id_number_norm,
-        no_id_basis=no_id_basis,
-        dedupe_key=dedupe_key,
-        qr_token=qr_token or secrets.token_urlsafe(32),
-        status="active",
-        registered_at=datetime.now(timezone.utc),
-        registered_by_staff_id=staff_id,
-        created_by_staff_id=staff_id,
-        updated_by_staff_id=staff_id,
-    )
-    session.add(patient)
-    session.flush()
-    return patient
-
-
 @pytest.fixture(scope="session")
 def migrated_template_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Create one Alembic-migrated bootstrapped template SQLite file per test session."""
@@ -189,12 +131,3 @@ def api_env(migrated_template_db: Path, tmp_path: Path) -> Generator[tuple[TestC
     app = create_app(url)
     with TestClient(app) as client:
         yield client, app.state.engine, url
-
-
-def api_login(client: TestClient, username: str = "admin", password: str = "AdminPass!123"):
-    """Helper to sign into a TestClient using valid CSRF headers."""
-    return client.post(
-        "/api/auth/login",
-        json={"username": username, "password": password},
-        headers=CSRF_HEADERS,
-    )

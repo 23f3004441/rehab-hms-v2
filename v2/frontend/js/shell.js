@@ -1,50 +1,54 @@
 import { apiRequest } from "./api.js";
+import {
+  buildScreenRegistry,
+  canAccessScreen,
+  loadScreensFromManifest,
+  matchScreenRoute,
+} from "./screen_loader.js";
 import { clear, closeDrawer, el, showToast } from "./ui.js";
 import { setValidationCatalogue } from "./validate.js";
-import { renderHomeScreen } from "./screens/home.js";
 import { renderPlaceholderScreen } from "./screens/placeholder.js";
 import { renderChangePasswordScreen } from "./screens/change_password.js";
-import { renderAdminScreen } from "./screens/admin.js";
-import { renderPatientsScreen } from "./screens/patients.js";
-import { renderPatientRegisterScreen } from "./screens/patient_register.js";
-import { renderPatientRecordScreen } from "./screens/patient_record.js";
-import { renderCalendarScreen } from "./screens/calendar.js";
 
-const SCREEN_REGISTRY = {
-  Home: (container, ctx) => renderHomeScreen(container, ctx),
-  Patients: (container, ctx) => renderPatientsScreen(container, ctx),
-  Calendar: (container, ctx) => renderCalendarScreen(container, ctx),
-  Inpatient: (container) => renderPlaceholderScreen(container, "Inpatient"),
-  Billing: (container) => renderPlaceholderScreen(container, "Billing"),
-  Pharmacy: (container) => renderPlaceholderScreen(container, "Pharmacy"),
-  Lab: (container) => renderPlaceholderScreen(container, "Lab"),
-  Reports: (container) => renderPlaceholderScreen(container, "Reports"),
-  Admin: (container, ctx) => renderAdminScreen(container, ctx),
-};
+let screenRegistry = buildScreenRegistry([], (container, groupName) =>
+  renderPlaceholderScreen(container, groupName)
+);
 
 const state = {
   me: null,
   activeMenu: "Home",
   activeAdminTab: "Staff",
   patientTab: "Patients",
-  patientRoute: null,
+  routeMatch: null,
+  routeParams: {},
   navigate(target) {
     closeDrawer();
+    if (target && target.route) {
+      state.routeParams = target.params || {};
+      window.location.hash = target.route;
+      applyHashRoute();
+      renderActiveScreen();
+      return;
+    }
     if (!target || target.view === "patients") {
       state.activeMenu = "Patients";
-      state.patientRoute = null;
+      state.routeMatch = null;
+      state.routeParams = {};
       window.location.hash = "#/patients";
     } else if (target.view === "patient-register") {
       state.activeMenu = "Patients";
-      state.patientRoute = { view: "register", prefill: target.prefill || null };
+      state.routeParams = { prefill: target.prefill || null };
       window.location.hash = "#/patients/register";
+      applyHashRoute();
     } else if (target.view === "patient-record") {
       state.activeMenu = "Patients";
-      state.patientRoute = { view: "record", patientId: target.patientId };
+      state.routeParams = {};
       window.location.hash = `#/patients/${target.patientId}`;
+      applyHashRoute();
     } else if (target.view === "calendar-book") {
       state.activeMenu = "Calendar";
-      state.patientRoute = null;
+      state.routeMatch = null;
+      state.routeParams = {};
       state.pendingBookingPatient = target.patient || null;
       window.location.hash = "#/calendar";
     }
@@ -70,12 +74,12 @@ function renderSidebar(menuItems) {
       onClick: () => {
         closeDrawer();
         state.activeMenu = label;
-        state.patientRoute = null;
-        if (label === "Patients") {
-          window.location.hash = "#/patients";
-        } else if (label === "Calendar") {
-          window.location.hash = "#/calendar";
-        } else if (window.location.hash.startsWith("#/patients") || window.location.hash.startsWith("#/calendar")) {
+        state.routeMatch = null;
+        state.routeParams = {};
+        const groupRoute = screenRegistry.groupRoutes[label];
+        if (groupRoute) {
+          window.location.hash = groupRoute;
+        } else if (window.location.hash) {
           window.location.hash = "";
         }
         renderSidebar(state.me.menu || []);
@@ -105,50 +109,51 @@ function renderActiveScreen() {
   const allowed = state.me.menu || [];
   if (!allowed.includes(state.activeMenu)) {
     state.activeMenu = allowed[0] || "Home";
-    state.patientRoute = null;
+    state.routeMatch = null;
   }
   renderSidebar(allowed);
-  if (state.activeMenu === "Patients" && state.patientRoute?.view === "register") {
-    renderPatientRegisterScreen(root, state, state.patientRoute.prefill || null);
-    return;
+
+  if (state.routeMatch && state.routeMatch.meta.sidebarGroup === state.activeMenu) {
+    if (canAccessScreen(state.me, state.routeMatch.meta)) {
+      state.routeMatch.render(root, state, {
+        ...state.routeMatch.params,
+        ...state.routeParams,
+      });
+      return;
+    }
   }
-  if (state.activeMenu === "Patients" && state.patientRoute?.view === "record") {
-    renderPatientRecordScreen(root, state, state.patientRoute.patientId);
-    return;
-  }
-  const renderer = SCREEN_REGISTRY[state.activeMenu] || SCREEN_REGISTRY.Home;
-  renderer(root, state);
+
+  const renderer = screenRegistry.getGroupRenderer(state.activeMenu);
+  renderer(root, state, state.routeParams);
 }
 
 function applyHashRoute() {
   const hash = window.location.hash || "";
-  if (hash === "#/calendar" || hash === "#calendar") {
-    state.activeMenu = "Calendar";
-    state.patientRoute = null;
-  } else if (hash === "#/patients" || hash === "#patients") {
-    state.activeMenu = "Patients";
-    state.patientRoute = null;
-  } else if (hash === "#/patients/register" || hash === "#patients/register") {
-    state.activeMenu = "Patients";
-    state.patientRoute = { view: "register", prefill: state.patientRoute?.prefill || null };
-  } else if (hash.startsWith("#/patients/") || hash.startsWith("#patients/")) {
-    const idText = hash.split("/").slice(1).join("/");
-    const num = Number(idText);
-    if (Number.isInteger(num) && num > 0 && String(num) === idText) {
-      state.activeMenu = "Patients";
-      state.patientRoute = { view: "record", patientId: num };
-    }
+  const match = matchScreenRoute(screenRegistry.routeEntries, hash);
+  if (match) {
+    state.activeMenu = match.meta.sidebarGroup;
+    state.routeMatch = match;
+  } else {
+    state.routeMatch = null;
   }
 }
 
 async function bootWorkspace() {
   const root = document.getElementById("page-root");
   try {
-    const [me, rules] = await Promise.all([
+    const [me, rules, screensManifest] = await Promise.all([
       apiRequest("/api/me"),
       apiRequest("/api/validation-rules"),
+      apiRequest("/api/ui/screens"),
     ]);
     setValidationCatalogue(rules);
+    const loadedScreens = await loadScreensFromManifest(
+      screensManifest?.screens || [],
+      (modPath) => import(modPath)
+    );
+    screenRegistry = buildScreenRegistry(loadedScreens, (container, groupName) =>
+      renderPlaceholderScreen(container, groupName)
+    );
     state.me = me;
     state.validationRules = rules;
     applyHashRoute();

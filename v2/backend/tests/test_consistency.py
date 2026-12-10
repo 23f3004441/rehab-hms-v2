@@ -1,0 +1,210 @@
+"""Cross-module consistency tests and Billing/downstream placeholders (P-0)."""
+from __future__ import annotations
+
+from datetime import date, datetime, time, timezone
+from zoneinfo import ZoneInfo
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.core import permissions as perm_mod
+from app.models.foundation import Staff, UserAccount
+from app.services.patient_summary import get_patient_summary
+from tests.factories import (
+    CSRF_HEADERS,
+    api_login,
+    book_appointment_api,
+    create_patient_api,
+    create_staff_with_role,
+    freeze_utc,
+    set_staff_working_hours,
+)
+
+IST = ZoneInfo("Asia/Kolkata")
+
+
+def build_shared_clinical_story(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    with_checkin: bool = True,
+) -> dict:
+    """Build the canonical cross-module story step by step: doctor, shifts, patient, booked appointment, check-in."""
+    mon = date(2026, 6, 8)
+    freeze_utc(monkeypatch, datetime.combine(mon, time(9, 0), tzinfo=IST).astimezone(timezone.utc))
+    assert api_login(client).status_code == 200
+
+    doctor, doc_pw = create_staff_with_role(
+        client,
+        full_name="Dr. Story Clinician",
+        username="dr_story_p0",
+        role_names=["Doctor"],
+    )
+    set_staff_working_hours(
+        client,
+        doctor["id"],
+        [{"weekday": 0, "start_time": "09:00", "end_time": "17:00", "valid_from": "2026-01-01"}],
+    )
+    patient = create_patient_api(
+        client,
+        full_name="Meera Krishnan",
+        phone="9876543210",
+        aadhaar="2345 6789 0123",
+        date_of_birth="1992-07-15",
+        sex="female",
+    )
+    # Record a severe allergy so allergy alert flag is exercised across modules
+    al_res = client.post(
+        f"/api/patients/{patient['id']}/allergies",
+        json={"substance": "Latex", "severity": "severe", "reaction": "Rash"},
+        headers=CSRF_HEADERS,
+    )
+    assert al_res.status_code == 201, al_res.text
+
+    appointment = book_appointment_api(
+        client,
+        patient_id=patient["id"],
+        staff_id=doctor["id"],
+        target_date=mon,
+        start_time="10:00",
+        kind="assessment",
+    )
+
+    episode = None
+    if with_checkin:
+        ci_res = client.post(
+            f"/api/appointments/{appointment['id']}/check-in",
+            json={},
+            headers=CSRF_HEADERS,
+        )
+        assert ci_res.status_code == 200, ci_res.text
+        appointment = ci_res.json()["appointment"]
+        episode = ci_res.json()["episode"]
+
+    return {
+        "date": mon,
+        "doctor": doctor,
+        "doctor_password": doc_pw,
+        "patient": patient,
+        "appointment": appointment,
+        "episode": episode,
+    }
+
+
+def test_consistency_appointment_identical_across_today_week_day_and_detail(
+    api_env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same appointment reports identical status, times, and clinician across today, week, day, and detail."""
+    client, _engine, _url = api_env
+    story = build_shared_clinical_story(client, monkeypatch, with_checkin=False)
+    mon: date = story["date"]
+    appt_id = story["appointment"]["id"]
+
+    def _assert_same_appt(expected_status: str) -> None:
+        today_list = client.get("/api/calendar/today").json()[expected_status]
+        week_list = client.get(f"/api/calendar/week?start={mon.isoformat()}").json()["appointments"]
+        day_list = client.get(f"/api/calendar/day?date={mon.isoformat()}").json()["appointments"]
+        detail = client.get(f"/api/appointments/{appt_id}").json()
+
+        a_today = next(a for a in today_list if a["id"] == appt_id)
+        a_week = next(a for a in week_list if a["id"] == appt_id)
+        a_day = next(a for a in day_list if a["id"] == appt_id)
+
+        fields = (
+            "id",
+            "code",
+            "status",
+            "kind",
+            "staff_id",
+            "staff_name",
+            "local_date",
+            "local_start_time",
+            "local_end_time",
+            "starts_at",
+            "ends_at",
+        )
+        for key in fields:
+            assert a_today[key] == detail[key]
+            assert a_week[key] == detail[key]
+            assert a_day[key] == detail[key]
+        assert detail["status"] == expected_status
+
+    _assert_same_appt("booked")
+
+    ci = client.post(f"/api/appointments/{appt_id}/check-in", json={}, headers=CSRF_HEADERS)
+    assert ci.status_code == 200
+    _assert_same_appt("arrived")
+
+
+def test_consistency_patient_identical_across_directory_record_calendar_and_summary(
+    api_env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same patient reports identical name, code, age, sex, masked phone, and allergy flag everywhere."""
+    client, engine, _url = api_env
+    story = build_shared_clinical_story(client, monkeypatch, with_checkin=True)
+    mon: date = story["date"]
+    patient_id = story["patient"]["id"]
+    appt_id = story["appointment"]["id"]
+
+    directory_item = client.get("/api/patients?q=Meera").json()["items"][0]
+    record = client.get(f"/api/patients/{patient_id}").json()
+    day_appt = client.get(f"/api/calendar/day?date={mon.isoformat()}").json()["appointments"][0]
+    week_appt = client.get(f"/api/calendar/week?start={mon.isoformat()}").json()["appointments"][0]
+    appt_detail = client.get(f"/api/appointments/{appt_id}").json()
+
+    with Session(engine) as session:
+        from sqlalchemy import select
+
+        staff = session.scalar(select(Staff).where(Staff.id == story["doctor"]["id"]))
+        acct = session.scalar(select(UserAccount).where(UserAccount.staff_id == story["doctor"]["id"]))
+        assert staff is not None and acct is not None
+        ctx = perm_mod.build_user_context(session, session_id=0, account=acct, staff=staff)
+        summary = get_patient_summary(session, ctx, patient_id)
+
+    for source_name, code, name, age, sex in (
+        ("directory", directory_item["code"], directory_item["full_name"], directory_item["age"], directory_item["sex"]),
+        ("record", record["code"], record["full_name"], record["age"], record["sex"]),
+        ("summary", summary.code, summary.display_name, summary.age, summary.sex),
+        ("calendar_day", day_appt["patient_code"], day_appt["patient_name"], day_appt["patient_age"], day_appt["patient_sex"]),
+        ("calendar_week", week_appt["patient_code"], week_appt["patient_name"], week_appt["patient_age"], week_appt["patient_sex"]),
+        ("appointment_detail", appt_detail["patient_code"], appt_detail["patient_name"], appt_detail["patient_age"], appt_detail["patient_sex"]),
+    ):
+        assert code == record["code"], source_name
+        assert name == record["full_name"], source_name
+        assert age == record["age"], source_name
+        assert sex == record["sex"], source_name
+
+    assert directory_item["masked_phone"] == summary.masked_phone
+    assert day_appt["patient_masked_phone"] == summary.masked_phone
+    assert directory_item["has_severe_allergy"] is True
+    assert record["has_severe_allergy"] is True
+    assert summary.has_severe_allergy is True
+
+
+def test_consistency_registration_fee_placeholder() -> None:
+    pytest.skip("needs Billing")
+
+
+def test_consistency_payment_placeholder() -> None:
+    pytest.skip("needs Billing")
+
+
+def test_consistency_advance_placeholder() -> None:
+    pytest.skip("needs Billing")
+
+
+def test_consistency_refund_placeholder() -> None:
+    pytest.skip("needs Billing")
+
+
+def test_consistency_discharge_clearance_placeholder() -> None:
+    pytest.skip("needs Billing")
+
+
+def test_consistency_day_close_placeholder() -> None:
+    pytest.skip("needs Billing")
+
+
+def test_consistency_reports_revenue_placeholder() -> None:
+    pytest.skip("needs Billing")

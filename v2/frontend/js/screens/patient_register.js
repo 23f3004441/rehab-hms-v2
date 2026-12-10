@@ -39,6 +39,19 @@ export function renderPrimaryPostSaveAction(patient, ctx) {
   });
 }
 
+export const screenMeta = {
+  id: "PatientRegister",
+  sidebarGroup: "Patients",
+  label: "Register patient",
+  route: "#/patients/register",
+  permission: "patients.register",
+  isDefaultForGroup: false,
+};
+
+export function render(container, ctx, params = {}) {
+  return renderPatientRegisterScreen(container, ctx, params?.prefill || null);
+}
+
 export function renderPatientRegisterScreen(container, ctx, prefill = null) {
   let options = null;
 

@@ -1,3 +1,4 @@
+import { EPISODE_ROLE_LABELS, formatEpisodeRoleLabel } from "./labels.js";
 import { applyRuleAttributes, validateControl } from "./validate.js";
 
 export function el(tag, attrs = {}, children = []) {
@@ -411,12 +412,22 @@ export function confirmDialog({
   });
 }
 
-export const EPISODE_ROLE_LABELS = {
-  assessing_doctor: "Assessing doctor",
-  owner_doctor: "Responsible doctor",
-  treating_therapist: "Therapist",
-};
+export { EPISODE_ROLE_LABELS, formatEpisodeRoleLabel };
 
-export function formatEpisodeRoleLabel(roleKey) {
-  return EPISODE_ROLE_LABELS[roleKey] || "Clinician";
+const _inrFormatter = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+export function formatMoney(paise) {
+  if (typeof paise !== "number" || !Number.isInteger(paise)) {
+    throw new TypeError("formatMoney expects integer paise.");
+  }
+  const sign = paise < 0 ? "-" : "";
+  const abs = Math.abs(paise);
+  const rem = abs % 100;
+  const whole = (abs - rem) / 100;
+  return _inrFormatter.format(`${sign}${whole}.${String(rem).padStart(2, "0")}`);
 }

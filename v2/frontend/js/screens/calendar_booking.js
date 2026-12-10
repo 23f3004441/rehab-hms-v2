@@ -1,4 +1,5 @@
 import { apiRequest } from "../api.js";
+import { formatAppointmentKindLabel } from "../labels.js";
 import {
   clear,
   closeDrawer,
@@ -73,10 +74,10 @@ export function openBookingDrawer(
     required: true,
     disabled: Boolean(followup),
     options: followup
-      ? [{ value: "follow_up", label: "Follow-up" }]
+      ? [{ value: "follow_up", label: formatAppointmentKindLabel("follow_up") }]
       : [
-          { value: "assessment", label: "Assessment" },
-          { value: "reconsultation", label: "Reconsultation" },
+          { value: "assessment", label: formatAppointmentKindLabel("assessment") },
+          { value: "reconsultation", label: formatAppointmentKindLabel("reconsultation") },
         ],
   });
   const kindSelect = fKind.querySelector("#bk-kind");
@@ -359,7 +360,7 @@ export function openBookingDrawer(
         class: "form-help",
         text: [
           selectedPatient ? `${selectedPatient.full_name} (${selectedPatient.code})` : "No patient selected",
-          selectedKind.replace("_", " "),
+          formatAppointmentKindLabel(selectedKind, { prose: true }),
           stObj ? stObj.full_name : "No clinician selected",
           dateInput.value || "No date",
           selectedStartTime || "No time selected",
