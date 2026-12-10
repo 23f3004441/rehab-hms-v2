@@ -56,3 +56,5 @@ All tests are in `v2/backend/tests/test_db2a_finance_mis.py` unless stated.
 | S17 | Documentation; schema drift and counts guarded by `test_migration_0013_upgrade_downgrade_upgrade_and_no_drift` and `test_alembic_upgrade_downgrade_upgrade_cycle` (`test_migrations_and_bootstrap.py`) |
 
 Corrections to the plan above found during implementation: S12 keeps the existing `follow_up` enquiry status; S13 adds `appointment.started_at`/`ended_at` because `session.started_at`/`ended_at` do not cover appointments without a session; the three existing views listed in S16 plus `v_payment_unallocated` must be dropped and recreated because SQLite table rebuilds fail while a view references the table.
+
+Fix note: migration 0013 now also widens `ck_ref_item_list_key_enum` on `ref_item` (and 0001 freezes the original 7 keys), so databases upgraded through Alembic accept the new reference lists; regression test `test_regression_bootstrap_after_alembic_upgrade_from_0012_and_cycle_with_data`.
