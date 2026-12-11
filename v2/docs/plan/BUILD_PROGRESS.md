@@ -9,7 +9,7 @@ Baseline known gaps from earlier reports: dashboard cards do not pass the date f
 ## Phase table (status: NEXT, IN PROGRESS, DONE)
 | # | Phase | Branch | Status | Commit | Tests (passed/failed/skipped) | Notes |
 |---|-------|--------|--------|--------|-------------------------------|-------|
-| P1 | DB-2B schema | v2/db-2b | DONE | see Phase log | 668 passed / 0 failed / 2 skipped (full suite, xdist -n 4); 27 new tests (26 in test_db2b.py + 1 consistency) + 4 front end smoke checks | 12 starter measures, 4 new tables, 9 altered, 0 views changed |
+| P1 | DB-2B schema | v2/db-2b | DONE | acf6820 | 668 passed / 0 failed / 2 skipped (full suite, xdist -n 4); 27 new tests (26 in test_db2b.py + 1 consistency) + 4 front end smoke checks | 12 starter measures, 4 new tables, 9 altered, 0 views changed |
 | P2 | M-1 reports framework, management dashboard, Home | v2/reports-1 | NEXT | | | |
 | P3 | M-2 finance reports | v2/reports-2 | PENDING | | | |
 | P4 | D-1 documents service | v2/documents | PENDING | | | |
@@ -63,7 +63,7 @@ Decisions:
 P1 (old app patient model, backend/app/models.py): blood_group = patient.blood_group DONE; priority = patient.priority DONE; payer_type = corporate account and billing (earlier phases) DONE; gender, dob, phone, Aadhaar, alt id = already in v2 DONE; email, marital status, referring doctor, referral centre, known conditions = DB-2B DONE. Old care_setting, clinical_stage, admission_status, care_plan_status, therapy_status, financial_status, followup_status are derived statuses in v2 (workflow chip in P8, not stored) so they are intentionally not added.
 
 ## Phase log
-- P1 DB-2B: branch v2/db-2b, commits 2017dc2 (schema), then services, tests, frontend, demo, docs (see git log), pushed. Test checklist: v2/docs/modules/db2b/TEST_CHECKLIST_DB2B.md. Test map: v2/docs/modules/db2b/DB2B_TEST_MAP.md. Front end smoke: v2/scripts/smoke_frontend_db2b.mjs. End state: fresh DB API story passed; headless Edge walk of 14 steps passed with 0 console errors. alembic check clean (on a temp DB at head).
+- P1 DB-2B: branch v2/db-2b, commits 2017dc2 (schema) to acf6820 (final), pushed to origin v2/db-2b. Test checklist: v2/docs/modules/db2b/TEST_CHECKLIST_DB2B.md. Test map: v2/docs/modules/db2b/DB2B_TEST_MAP.md. Front end smoke: v2/scripts/smoke_frontend_db2b.mjs. End state: fresh DB API story passed; headless Edge walk of 14 steps passed with 0 console errors. alembic check clean (on a temp DB at head).
 
 ## Where I stopped (only when a phase is IN PROGRESS)
 None. Next: P2 (v2/reports-1), branch from v2/db-2b.
