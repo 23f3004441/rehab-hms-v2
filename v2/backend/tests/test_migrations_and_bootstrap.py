@@ -56,7 +56,7 @@ def test_alembic_upgrade_downgrade_upgrade_cycle(tmp_path: Path) -> None:
             insp = inspect(engine)
             tables = set(insp.get_table_names()) - {"alembic_version"}
             views = set(insp.get_view_names())
-            assert len(tables) == 118
+            assert len(tables) == 123
             assert len(views) == 10
             patient_cols = {c["name"] for c in insp.get_columns("patient")}
             guardian_cols = {c["name"] for c in insp.get_columns("patient_guardian")}
@@ -87,7 +87,7 @@ def test_bootstrap_idempotent_and_no_dummy_data(db_session: Session) -> None:
     }
 
     assert counts_after_first["branches"] == 1
-    assert counts_after_first["settings"] == len(SETTINGS_REGISTRY) == 22
+    assert counts_after_first["settings"] == len(SETTINGS_REGISTRY) == 23
     assert counts_after_first["permissions"] == len(PERMISSION_CATALOGUE) == 35
     assert counts_after_first["roles"] == 13
     assert counts_after_first["ref_items"] == 58  # 3+6+4+3+3+11+0 + service_category 8, discount_reason 6, complaint_category 7, discontinuation_reason 7
