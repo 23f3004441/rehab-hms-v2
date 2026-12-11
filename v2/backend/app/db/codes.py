@@ -38,6 +38,8 @@ CODE_PREFIXES: dict[str, str] = {
     "prescription": "RX",
     "purchase_order": "PO",
     "lab_request": "LR",
+    "diagnostic_centre": "DGC",
+    "therapy_template": "TPL",
 }
 
 

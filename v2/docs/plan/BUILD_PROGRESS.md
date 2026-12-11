@@ -28,6 +28,16 @@ Baseline known gaps from earlier reports: dashboard cards do not pass the date f
 | P17 | Document AI intake | v2/doc-intake | PENDING | | | |
 | P18 | FINAL acceptance | v2/rc1 | PENDING | | | |
 
+## P1 DB-2B plan and decisions (2026-12-11)
+Plan: (1) migration 0016 + models [DONE, commit 2017dc2]; (2) schemas/services/routers: patient fields, measure catalogue depth + reading status rules, equipment fields on inventory_item + due-soon API, exercise defaults, lab test details, diagnostic centre catalogue, staff HR fields + pay components, therapy templates; (3) bootstrap starters (12 outcome measures); (4) tests + TEST_MAP; (5) frontend (register, record, admin screens); (6) demo + docs + checklist.
+Decisions:
+- Equipment lives on inventory_item (kind equipment) as serial_number, last_service_date, next_service_due, equipment_status; one owner for equipment stock and maintenance. CHECK: fields only allowed when kind = equipment. Due-soon window = setting equipment_due_soon_days (default 14).
+- patient.referring_doctor and referral_centre are new; existing referred_by and referral_source_value stay untouched.
+- measure_reading.value is now nullable; CHECK ties it to observation_status (recorded <=> value present). unable_to_assess and declined need a reason of 10+ chars. Side reuses existing BodySide enum (left, right, both, na).
+- Staff allowances and default deductions are rows in staff_pay_component (kind, name, paise); read by payroll in the HR phase.
+- therapy_template (+ therapy_template_exercise) is the saved session note template; diagnostic_centre is the external centre catalogue; external_referral gets a nullable diagnostic_centre_id (external_lab_name stays).
+- Migration 0016 saves and recreates SQLite views around table rebuilds; patient and staff use plain ADD COLUMN so their expression indexes survive.
+
 ## Init notes (fill on first run)
 - xdist result: pytest-xdist 3.8.0 installed in .venv. tests/test_billing_b3_packages.py: 50 passed normal (190s) and 50 passed with -n 4 (165s). Same count, so xdist is USED for full suites.
 - Test command (from v2/backend): ..\..\.venv\Scripts\python.exe -m pytest <files> -q -p no:cacheprovider -o pythonpath=.   (the -o pythonpath=. is REQUIRED: repo-root pyproject.toml puts the OLD backend on the path and breaks imports). Add -n 4 for the full suite.

@@ -29,6 +29,7 @@ from app.models.catalogues import (
     VitalRange,
 )
 from app.models.enums import (
+    EquipmentStatus,
     InventoryKind,
     OutcomeDirection,
     RefListKey,
@@ -387,6 +388,8 @@ def _exercise_out(row: Exercise) -> ExerciseOut:
         body_region=row.body_region,
         instructions=row.instructions,
         media_document_id=row.media_document_id,
+        default_sets=row.default_sets,
+        default_reps=row.default_reps,
         is_active=row.is_active,
     )
 
@@ -415,6 +418,8 @@ def create_exercise(
         body_region=payload.body_region.strip() if payload.body_region else None,
         instructions=payload.instructions.strip() if payload.instructions else None,
         media_document_id=payload.media_document_id,
+        default_sets=payload.default_sets,
+        default_reps=payload.default_reps,
         is_active=True,
         created_by_staff_id=ctx.staff_id,
         updated_by_staff_id=ctx.staff_id,
@@ -446,6 +451,10 @@ def update_exercise(
         row.instructions = payload.instructions.strip() or None
     if payload.media_document_id is not None:
         row.media_document_id = payload.media_document_id
+    if "default_sets" in payload.model_fields_set:
+        row.default_sets = payload.default_sets
+    if "default_reps" in payload.model_fields_set:
+        row.default_reps = payload.default_reps
     if payload.is_active is not None:
         row.is_active = payload.is_active
     row.updated_by_staff_id = ctx.staff_id
@@ -477,6 +486,51 @@ def deactivate_exercise(
 # ---- 4. Inventory Items ----
 
 
+def _check_equipment_fields(kind: str, serial, last_service, next_due, eq_status) -> None:
+    """Service fields apply to equipment only; the date order is checked in plain words."""
+    has_any = any(v is not None and v != "" for v in (serial, last_service, next_due, eq_status))
+    if kind != InventoryKind.EQUIPMENT.value and has_any:
+        raise FieldValidationError(
+            {"serial_number": "Serial number and service details apply only to items of kind Equipment."}
+        )
+    if last_service is not None and next_due is not None and next_due < last_service:
+        raise FieldValidationError({"next_service_due": "Next service due cannot be before the last service date."})
+
+
+def _equipment_status_for(kind: str, eq_status) -> str | None:
+    if kind != InventoryKind.EQUIPMENT.value:
+        return None
+    return eq_status.value if eq_status is not None else EquipmentStatus.IN_SERVICE.value
+
+
+def _apply_equipment_update(row: InventoryItem, payload) -> None:
+    sent = payload.model_fields_set
+    new_kind = row.kind
+    serial = row.serial_number
+    last_service = row.last_service_date
+    next_due = row.next_service_due
+    eq_status = row.equipment_status
+    if "serial_number" in sent:
+        serial = payload.serial_number.strip() if payload.serial_number else None
+    if "last_service_date" in sent:
+        last_service = payload.last_service_date
+    if "next_service_due" in sent:
+        next_due = payload.next_service_due
+    if "equipment_status" in sent:
+        eq_status = payload.equipment_status.value if payload.equipment_status else None
+    if new_kind != InventoryKind.EQUIPMENT.value:
+        if any(v is not None for v in (serial, last_service, next_due, eq_status)):
+            raise FieldValidationError(
+                {"serial_number": "Serial number and service details apply only to items of kind Equipment."}
+            )
+    else:
+        _check_equipment_fields(new_kind, serial, last_service, next_due, eq_status)
+        eq_status = eq_status or EquipmentStatus.IN_SERVICE.value
+    row.serial_number, row.last_service_date, row.next_service_due, row.equipment_status = (
+        serial, last_service, next_due, eq_status,
+    )
+
+
 def _inv_out(row: InventoryItem) -> InventoryItemOut:
     return InventoryItemOut(
         id=row.id,
@@ -491,6 +545,10 @@ def _inv_out(row: InventoryItem) -> InventoryItemOut:
         tax_enabled=row.tax_enabled,
         tax_basis_points=row.tax_basis_points,
         requires_prescription=row.requires_prescription,
+        serial_number=row.serial_number,
+        last_service_date=row.last_service_date,
+        next_service_due=row.next_service_due,
+        equipment_status=row.equipment_status,
         is_active=row.is_active,
     )
 
@@ -513,6 +571,7 @@ def create_inventory_item(
     db: Session = Depends(get_db),
 ) -> InventoryItemOut:
     mrp_paise = _safe_resolve_paise(paise=payload.mrp_paise, rupees=payload.mrp_rupees, label="mrp", required=False)
+    _check_equipment_fields(payload.kind.value, payload.serial_number, payload.last_service_date, payload.next_service_due, payload.equipment_status)
     row = InventoryItem(
         code=next_code(db, CODE_PREFIXES["inventory_item"]),
         branch_id=ctx.branch_id,
@@ -524,6 +583,10 @@ def create_inventory_item(
         tax_enabled=payload.tax_enabled,
         tax_basis_points=payload.tax_basis_points,
         requires_prescription=payload.requires_prescription,
+        serial_number=payload.serial_number.strip() if payload.serial_number else None,
+        last_service_date=payload.last_service_date,
+        next_service_due=payload.next_service_due,
+        equipment_status=_equipment_status_for(payload.kind.value, payload.equipment_status),
         is_active=True,
         created_by_staff_id=ctx.staff_id,
         updated_by_staff_id=ctx.staff_id,
@@ -564,6 +627,7 @@ def update_inventory_item(
         row.tax_basis_points = payload.tax_basis_points
     if payload.requires_prescription is not None:
         row.requires_prescription = payload.requires_prescription
+    _apply_equipment_update(row, payload)
     if payload.is_active is not None:
         row.is_active = payload.is_active
     row.updated_by_staff_id = ctx.staff_id
@@ -708,6 +772,9 @@ def _lab_test_out(session: Session, row: LabTest) -> LabTestOut:
         price_rupees=paise_to_rupees_str(row.price_paise),
         tax_enabled=row.tax_enabled,
         tax_basis_points=row.tax_basis_points,
+        sample_type=row.sample_type,
+        fasting_required=row.fasting_required,
+        turnaround_hours=row.turnaround_hours,
         is_active=row.is_active,
         parameters=[
             LabParameterOut(
@@ -751,6 +818,9 @@ def create_lab_test(
         price_paise=price_paise,  # type: ignore[arg-type]
         tax_enabled=payload.tax_enabled,
         tax_basis_points=payload.tax_basis_points,
+        sample_type=payload.sample_type.value if payload.sample_type else None,
+        fasting_required=bool(payload.fasting_required),
+        turnaround_hours=payload.turnaround_hours,
         is_active=True,
         created_by_staff_id=ctx.staff_id,
         updated_by_staff_id=ctx.staff_id,
@@ -804,6 +874,12 @@ def update_lab_test(
         row.tax_enabled = payload.tax_enabled
     if payload.tax_basis_points is not None:
         row.tax_basis_points = payload.tax_basis_points
+    if "sample_type" in payload.model_fields_set:
+        row.sample_type = payload.sample_type.value if payload.sample_type else None
+    if payload.fasting_required is not None:
+        row.fasting_required = payload.fasting_required
+    if "turnaround_hours" in payload.model_fields_set:
+        row.turnaround_hours = payload.turnaround_hours
     if payload.is_active is not None:
         row.is_active = payload.is_active
     row.updated_by_staff_id = ctx.staff_id
@@ -980,6 +1056,11 @@ def _measure_out(session: Session, row: OutcomeMeasure) -> OutcomeMeasureOut:
         scale_max=str(row.scale_max) if row.scale_max is not None else None,
         direction=row.direction,
         unit=row.unit,
+        version=row.version,
+        uses_region=row.uses_region,
+        uses_side=row.uses_side,
+        uses_movement=row.uses_movement,
+        keywords=row.keywords,
         is_active=row.is_active,
         diagnosis_ids=diag_ids,
     )
@@ -1027,6 +1108,11 @@ def create_outcome_measure(
         scale_max=payload.scale_max,
         direction=payload.direction.value,
         unit=payload.unit.strip() if payload.unit else None,
+        version=(payload.version or "1").strip(),
+        uses_region=bool(payload.uses_region),
+        uses_side=bool(payload.uses_side),
+        uses_movement=bool(payload.uses_movement),
+        keywords=payload.keywords.strip() if payload.keywords else None,
         is_active=True,
         created_by_staff_id=ctx.staff_id,
         updated_by_staff_id=ctx.staff_id,
@@ -1071,6 +1157,13 @@ def update_outcome_measure(
         row.direction = payload.direction.value
     if payload.unit is not None:
         row.unit = payload.unit.strip() or None
+    if payload.version is not None:
+        row.version = payload.version.strip() or "1"
+    for flag in ("uses_region", "uses_side", "uses_movement"):
+        if getattr(payload, flag) is not None:
+            setattr(row, flag, getattr(payload, flag))
+    if "keywords" in payload.model_fields_set:
+        row.keywords = payload.keywords.strip() if payload.keywords else None
     if payload.is_active is not None:
         row.is_active = payload.is_active
     row.updated_by_staff_id = ctx.staff_id

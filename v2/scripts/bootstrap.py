@@ -17,6 +17,7 @@ from app.db.codes import CODE_PREFIXES, next_code  # noqa: E402
 from app.db.session import create_db_engine, create_session_factory  # noqa: E402
 from app.models.enums import PermissionKind, PermissionLevel, RefListKey  # noqa: E402
 from app.models.billing import ExpenseCategory  # noqa: E402
+from app.models.catalogues import OutcomeMeasure  # noqa: E402
 from app.models.enums import ExpenseCategoryKind  # noqa: E402
 from app.models.foundation import (  # noqa: E402
     Branch,
@@ -328,6 +329,22 @@ STARTER_REF_ITEMS: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 
+# (code, name, scale_min, scale_max, direction, unit, uses_region, uses_side, uses_movement, keywords)
+STARTER_OUTCOME_MEASURES: tuple[tuple[str, str, int | None, int | None, str, str, bool, bool, bool, str], ...] = (
+    ("NPRS", "Numeric Pain Rating Scale", 0, 10, "lower_better", "points", True, True, False, "pain,nprs,vas"),
+    ("ROM", "Range of Motion", 0, 360, "higher_better", "degrees", True, True, True, "range of motion,goniometer,flexion,extension"),
+    ("MMT", "Manual Muscle Testing (MRC grade)", 0, 5, "higher_better", "grade", True, True, True, "strength,mrc,muscle power"),
+    ("LEFS", "Lower Extremity Functional Scale", 0, 80, "higher_better", "points", False, False, False, "lower limb,knee,hip,ankle,function"),
+    ("ODI", "Oswestry Disability Index", 0, 100, "lower_better", "%", False, False, False, "low back,lumbar,oswestry"),
+    ("NDI", "Neck Disability Index", 0, 100, "lower_better", "%", False, False, False, "neck,cervical"),
+    ("QUICKDASH", "QuickDASH (arm, shoulder and hand)", 0, 100, "lower_better", "points", False, True, False, "arm,shoulder,elbow,wrist,hand,dash"),
+    ("BERG", "Berg Balance Scale", 0, 56, "higher_better", "points", False, False, False, "balance,falls,stroke"),
+    ("TUG", "Timed Up and Go", 0, None, "lower_better", "seconds", False, False, False, "mobility,falls,gait,timed up and go"),
+    ("6MWT", "Six Minute Walk Test", 0, None, "higher_better", "metres", False, False, False, "walk,endurance,cardiac,distance"),
+    ("PSFS", "Patient Specific Functional Scale", 0, 10, "higher_better", "points", False, False, False, "patient specific,function,activity"),
+    ("GIRTH", "Girth (circumference)", 0, None, "lower_better", "cm", True, True, False, "circumference,swelling,oedema,atrophy"),
+)
+
 def run_bootstrap(session: Session) -> Branch:
     """Populate default branch, branch settings, permissions, default roles, and starter reference lists."""
     branch = session.scalar(select(Branch).order_by(Branch.id.asc()).limit(1))
@@ -449,6 +466,26 @@ def run_bootstrap(session: Session) -> Branch:
                         is_active=True,
                     )
                 )
+
+    existing_measure_codes = set(session.scalars(select(OutcomeMeasure.code)).all())
+    for code, name, lo, hi, direction, unit, region, side, movement, keywords in STARTER_OUTCOME_MEASURES:
+        if code not in existing_measure_codes:
+            session.add(
+                OutcomeMeasure(
+                    code=code,
+                    name=name,
+                    scale_min=lo,
+                    scale_max=hi,
+                    direction=direction,
+                    unit=unit,
+                    version="1",
+                    uses_region=region,
+                    uses_side=side,
+                    uses_movement=movement,
+                    keywords=keywords,
+                    is_active=True,
+                )
+            )
 
     session.flush()
     return branch

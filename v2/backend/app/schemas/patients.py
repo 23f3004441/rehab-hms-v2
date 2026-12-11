@@ -9,13 +9,14 @@ from app.core.validation import (
     StrictRequestModel,
     clean_text,
     validate_dob,
+    validate_email,
     validate_person_name,
     validate_phone_person,
     validate_pincode,
     validate_reason,
     validate_whole_int,
 )
-from app.models.enums import AllergySeverity, PatientStatus, Sex
+from app.models.enums import AllergySeverity, BloodGroup, MaritalStatus, PatientPriority, PatientStatus, Sex
 
 
 class OptionItemOut(BaseModel):
@@ -153,7 +154,39 @@ class AllergyOut(BaseModel):
     is_active: bool
 
 
-class PatientCreateRequest(StrictRequestModel):
+class PatientExtrasIn(StrictRequestModel):
+    """DB-2B patient fields shared by create and update (all optional)."""
+
+    email: str | None = None
+    blood_group: BloodGroup | None = None
+    marital_status: MaritalStatus | None = None
+    priority: PatientPriority | None = None
+    referring_doctor: str | None = None
+    referral_centre: str | None = None
+    known_conditions: str | None = None
+
+    @field_validator("email")
+    @classmethod
+    def _v_email(cls, v: str | None) -> str | None:
+        return validate_email(v, required=False)
+
+    @field_validator("referring_doctor")
+    @classmethod
+    def _v_ref_doc(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=200, allow_newlines=False, required=False, field_label="Referring doctor")
+
+    @field_validator("referral_centre")
+    @classmethod
+    def _v_ref_centre(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=200, allow_newlines=False, required=False, field_label="Referral centre")
+
+    @field_validator("known_conditions")
+    @classmethod
+    def _v_known(cls, v: str | None) -> str | None:
+        return clean_text(v, min_length=1, max_length=1000, allow_newlines=True, required=False, field_label="Known conditions")
+
+
+class PatientCreateRequest(PatientExtrasIn):
     full_name: str
     date_of_birth: date | None = None
     dob_is_approximate: bool = False
@@ -311,7 +344,7 @@ class PatientDuplicateCheckResponse(BaseModel):
     possible_duplicates: list[PatientDuplicateCandidateOut] = Field(default_factory=list)
 
 
-class PatientUpdateRequest(StrictRequestModel):
+class PatientUpdateRequest(PatientExtrasIn):
     full_name: str | None = None
     date_of_birth: date | None = None
     dob_is_approximate: bool | None = None
@@ -444,6 +477,13 @@ class PatientDetailOut(BaseModel):
     no_id_basis: str | None
     referral_source_value: str | None
     referred_by: str | None
+    email: str | None
+    blood_group: str | None
+    marital_status: str | None
+    priority: str
+    referring_doctor: str | None
+    referral_centre: str | None
+    known_conditions: str | None
     status: PatientStatus
     deactivated_reason: str | None
     registered_at: datetime

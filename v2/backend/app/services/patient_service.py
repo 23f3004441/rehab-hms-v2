@@ -34,6 +34,7 @@ from app.models.enums import (
     AllergySeverity,
     EnquiryStatus,
     NoIdBasis,
+    PatientPriority,
     PatientStatus,
     RefListKey,
     Sex,
@@ -501,9 +502,32 @@ def _patient_snapshot(patient: Patient) -> dict[str, Any]:
         "no_id_basis": patient.no_id_basis,
         "referral_source_value": patient.referral_source_value,
         "referred_by": patient.referred_by,
+        "email": patient.email,
+        "blood_group": patient.blood_group,
+        "marital_status": patient.marital_status,
+        "priority": patient.priority,
+        "referring_doctor": patient.referring_doctor,
+        "referral_centre": patient.referral_centre,
+        "known_conditions": patient.known_conditions,
         "status": patient.status,
         "deactivated_reason": patient.deactivated_reason,
     }
+
+
+def _apply_extras_update(patient: Patient, payload, fields_set: set[str]) -> None:
+    """Apply the DB-2B optional fields that were sent (a sent null clears the field, except priority)."""
+    if "email" in fields_set:
+        patient.email = payload.email.strip().lower() if payload.email else None
+    if "blood_group" in fields_set:
+        patient.blood_group = payload.blood_group.value if payload.blood_group else None
+    if "marital_status" in fields_set:
+        patient.marital_status = payload.marital_status.value if payload.marital_status else None
+    if "priority" in fields_set and payload.priority is not None:
+        patient.priority = payload.priority.value
+    for name in ("referring_doctor", "referral_centre", "known_conditions"):
+        if name in fields_set:
+            value = getattr(payload, name)
+            setattr(patient, name, value.strip() if value else None)
 
 
 def build_patient_detail(
@@ -554,6 +578,13 @@ def build_patient_detail(
         no_id_basis=patient.no_id_basis,
         referral_source_value=patient.referral_source_value,
         referred_by=patient.referred_by,
+        email=patient.email,
+        blood_group=patient.blood_group,
+        marital_status=patient.marital_status,
+        priority=patient.priority,
+        referring_doctor=patient.referring_doctor,
+        referral_centre=patient.referral_centre,
+        known_conditions=patient.known_conditions,
         status=PatientStatus(patient.status),
         deactivated_reason=patient.deactivated_reason,
         registered_at=patient.registered_at,
@@ -685,6 +716,13 @@ def register_patient(
         dedupe_key=dedupe_key,
         referral_source_value=referral_source_val,
         referred_by=payload.referred_by.strip() if payload.referred_by else None,
+        email=payload.email.strip().lower() if payload.email else None,
+        blood_group=payload.blood_group.value if payload.blood_group else None,
+        marital_status=payload.marital_status.value if payload.marital_status else None,
+        priority=payload.priority.value if payload.priority else PatientPriority.NORMAL.value,
+        referring_doctor=payload.referring_doctor.strip() if payload.referring_doctor else None,
+        referral_centre=payload.referral_centre.strip() if payload.referral_centre else None,
+        known_conditions=payload.known_conditions.strip() if payload.known_conditions else None,
         qr_token=secrets.token_urlsafe(32),
         status=PatientStatus.ACTIVE.value,
         registered_at=now,
@@ -1076,6 +1114,7 @@ def update_patient(
     patient.dedupe_key = dedupe_key
     patient.referral_source_value = new_ref_source
     patient.referred_by = new_referred_by
+    _apply_extras_update(patient, payload, fields_set)
     patient.updated_by_staff_id = ctx.staff_id
 
     try:

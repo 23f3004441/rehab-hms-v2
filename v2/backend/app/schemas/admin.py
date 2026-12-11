@@ -25,10 +25,14 @@ from app.core.validation import (
     validate_whole_int,
 )
 from app.models.enums import (
+    WEEKDAY_KEYS,
+    EmploymentType,
+    EquipmentStatus,
     InventoryKind,
     OutcomeDirection,
     PermissionLevel,
     RefListKey,
+    SampleType,
     ServiceKind,
     ServicePricing,
     VitalKey,
@@ -90,7 +94,33 @@ def _pos_id_list(values: list[Any], label: str = "ID") -> list[int]:
 # ---- Staff ----
 
 
-class StaffCreateRequest(StrictRequestModel):
+class _StaffHrIn(StrictRequestModel):
+    """DB-2B HR fields on staff (department, employment type, weekly off days)."""
+
+    department_id: int | None = None
+    employment_type: EmploymentType | None = None
+    weekly_off: list[str] | None = Field(default=None, max_length=7)
+
+    @field_validator("department_id", mode="before")
+    @classmethod
+    def _v_dept(cls, v: Any) -> int | None:
+        return validate_whole_int(v, minimum=1, maximum=2_000_000_000, field_label="Department") if v is not None else None
+
+    @field_validator("weekly_off")
+    @classmethod
+    def _v_off(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        cleaned = [str(x) for x in v]
+        bad = [x for x in cleaned if x not in WEEKDAY_KEYS]
+        if bad:
+            raise ValueError("Weekly off days must be from Monday to Sunday.")
+        if len(set(cleaned)) != len(cleaned):
+            raise ValueError("Each weekly off day can be chosen only once.")
+        return [d for d in WEEKDAY_KEYS if d in cleaned]
+
+
+class StaffCreateRequest(_StaffHrIn):
     full_name: str
     username: str
     phone: str | None = None
@@ -146,7 +176,7 @@ class StaffCreateRequest(StrictRequestModel):
         return _pos_id_list(v)
 
 
-class StaffUpdateRequest(StrictRequestModel):
+class StaffUpdateRequest(_StaffHrIn):
     full_name: str | None = None
     phone: str | None = None
     email: str | None = None
@@ -254,6 +284,10 @@ class StaffOut(BaseModel):
     designation: str | None
     registration_no: str | None
     joined_on: date | None
+    department_id: int | None = None
+    department_name: str | None = None
+    employment_type: str | None = None
+    weekly_off: list[str] = Field(default_factory=list)
     status: str
     must_change_password: bool | None
     deactivated_at: datetime | None
@@ -537,7 +571,74 @@ class PackageOut(BaseModel):
     is_active: bool
 
 
-class ExerciseCreateRequest(StrictRequestModel):
+
+# ---- DB-2B optional-field mixins (shared by create and update requests) ----
+
+
+class _ExerciseDefaultsIn(StrictRequestModel):
+    default_sets: int | None = None
+    default_reps: int | None = None
+
+    @field_validator("default_sets", mode="before")
+    @classmethod
+    def _v_sets(cls, v: Any) -> int | None:
+        return validate_whole_int(v, minimum=1, maximum=50, field_label="Default sets") if v is not None else None
+
+    @field_validator("default_reps", mode="before")
+    @classmethod
+    def _v_reps(cls, v: Any) -> int | None:
+        return validate_whole_int(v, minimum=1, maximum=500, field_label="Default reps") if v is not None else None
+
+
+class _EquipmentFieldsIn(StrictRequestModel):
+    serial_number: str | None = None
+    last_service_date: date | None = None
+    next_service_due: date | None = None
+    equipment_status: EquipmentStatus | None = None
+
+    @field_validator("serial_number")
+    @classmethod
+    def _v_serial(cls, v: str | None) -> str | None:
+        return _opt_short_text(v, "Serial number", 100)
+
+    @field_validator("last_service_date", "next_service_due")
+    @classmethod
+    def _v_service_dates(cls, v: date | None) -> date | None:
+        if v is not None and not (date(2000, 1, 1) <= v <= date(2100, 12, 31)):
+            raise ValueError("Service date must be between the years 2000 and 2100.")
+        return v
+
+
+class _LabDetailsIn(StrictRequestModel):
+    sample_type: SampleType | None = None
+    fasting_required: bool | None = None
+    turnaround_hours: int | None = None
+
+    @field_validator("turnaround_hours", mode="before")
+    @classmethod
+    def _v_tat(cls, v: Any) -> int | None:
+        return validate_whole_int(v, minimum=1, maximum=2160, field_label="Turnaround hours") if v is not None else None
+
+
+class _MeasureDepthIn(StrictRequestModel):
+    version: str | None = None
+    uses_region: bool | None = None
+    uses_side: bool | None = None
+    uses_movement: bool | None = None
+    keywords: str | None = None
+
+    @field_validator("version")
+    @classmethod
+    def _v_version(cls, v: str | None) -> str | None:
+        return _opt_short_text(v, "Measure version", 20)
+
+    @field_validator("keywords")
+    @classmethod
+    def _v_keywords(cls, v: str | None) -> str | None:
+        return _opt_short_text(v, "Keywords", 300)
+
+
+class ExerciseCreateRequest(_ExerciseDefaultsIn):
     name: str
     body_region: str | None = None
     instructions: str | None = None
@@ -564,7 +665,7 @@ class ExerciseCreateRequest(StrictRequestModel):
         return validate_whole_int(v, minimum=1, field_label="Media document ID") if v is not None else None
 
 
-class ExerciseUpdateRequest(StrictRequestModel):
+class ExerciseUpdateRequest(_ExerciseDefaultsIn):
     name: str | None = None
     body_region: str | None = None
     instructions: str | None = None
@@ -600,10 +701,12 @@ class ExerciseOut(BaseModel):
     body_region: str | None
     instructions: str | None
     media_document_id: int | None
+    default_sets: int | None = None
+    default_reps: int | None = None
     is_active: bool
 
 
-class InventoryItemCreateRequest(StrictRequestModel):
+class InventoryItemCreateRequest(_EquipmentFieldsIn):
     name: str
     kind: InventoryKind
     unit: str
@@ -647,7 +750,7 @@ class InventoryItemCreateRequest(StrictRequestModel):
         return v
 
 
-class InventoryItemUpdateRequest(StrictRequestModel):
+class InventoryItemUpdateRequest(_EquipmentFieldsIn):
     name: str | None = None
     kind: InventoryKind | None = None
     unit: str | None = None
@@ -705,6 +808,10 @@ class InventoryItemOut(BaseModel):
     tax_enabled: bool
     tax_basis_points: int
     requires_prescription: bool
+    serial_number: str | None = None
+    last_service_date: date | None = None
+    next_service_due: date | None = None
+    equipment_status: str | None = None
     is_active: bool
 
 
@@ -824,7 +931,7 @@ class LabParameterOut(BaseModel):
     sort_order: int
 
 
-class LabTestCreateRequest(StrictRequestModel):
+class LabTestCreateRequest(_LabDetailsIn):
     name: str
     group_name: str | None = None
     price_paise: int | None = None
@@ -861,7 +968,7 @@ class LabTestCreateRequest(StrictRequestModel):
         return v
 
 
-class LabTestUpdateRequest(StrictRequestModel):
+class LabTestUpdateRequest(_LabDetailsIn):
     name: str | None = None
     group_name: str | None = None
     price_paise: int | None = None
@@ -909,6 +1016,9 @@ class LabTestOut(BaseModel):
     price_rupees: str
     tax_enabled: bool
     tax_basis_points: int
+    sample_type: str | None = None
+    fasting_required: bool = False
+    turnaround_hours: int | None = None
     is_active: bool
     parameters: list[LabParameterOut]
 
@@ -951,7 +1061,7 @@ class DiagnosisOut(BaseModel):
     is_active: bool
 
 
-class OutcomeMeasureCreateRequest(StrictRequestModel):
+class OutcomeMeasureCreateRequest(_MeasureDepthIn):
     code: str
     name: str
     scale_min: Decimal | None = None
@@ -988,7 +1098,7 @@ class OutcomeMeasureCreateRequest(StrictRequestModel):
         return _pos_id_list(v, "Diagnosis ID")
 
 
-class OutcomeMeasureUpdateRequest(StrictRequestModel):
+class OutcomeMeasureUpdateRequest(_MeasureDepthIn):
     code: str | None = None
     name: str | None = None
     scale_min: Decimal | None = None
@@ -1036,6 +1146,11 @@ class OutcomeMeasureOut(BaseModel):
     scale_max: str | None
     direction: str
     unit: str | None
+    version: str = "1"
+    uses_region: bool = False
+    uses_side: bool = False
+    uses_movement: bool = False
+    keywords: str | None = None
     is_active: bool
     diagnosis_ids: list[int]
 

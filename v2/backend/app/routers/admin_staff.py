@@ -22,6 +22,7 @@ from app.models.enums import StaffStatus
 from app.models.foundation import (
     AuthSession,
     Branch,
+    Department,
     Role,
     Staff,
     StaffBranch,
@@ -62,10 +63,27 @@ def _staff_snapshot(session: Session, staff: Staff) -> dict:
         "designation": staff.designation,
         "registration_no": staff.registration_no,
         "joined_on": staff.joined_on,
+        "department_id": staff.department_id,
+        "employment_type": staff.employment_type,
+        "weekly_off": staff.weekly_off,
         "status": staff.status,
         "role_ids": [r.id for r in roles],
         "branch_ids": [b.id for b in branches],
     }
+
+
+def db_dept(session: Session, department_id: int | None) -> Department | None:
+    return session.get(Department, department_id) if department_id else None
+
+
+def _check_department(session: Session, ctx: CurrentUser, department_id: int | None) -> None:
+    if department_id is None:
+        return
+    dept = session.get(Department, department_id)
+    if dept is None or dept.branch_id != ctx.branch_id or not dept.is_active:
+        raise AppError(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "DEPARTMENT_NOT_FOUND", "Choose a department that exists in this centre"
+        )
 
 
 def _to_staff_out(session: Session, staff: Staff) -> StaffOut:
@@ -82,6 +100,7 @@ def _to_staff_out(session: Session, staff: Staff) -> StaffOut:
         .where(StaffBranch.staff_id == staff.id)
         .order_by(Branch.id.asc())
     ).all()
+    dept = db_dept(session, staff.department_id)
     return StaffOut(
         id=staff.id,
         code=staff.code,
@@ -92,6 +111,10 @@ def _to_staff_out(session: Session, staff: Staff) -> StaffOut:
         designation=staff.designation,
         registration_no=staff.registration_no,
         joined_on=staff.joined_on,
+        department_id=staff.department_id,
+        department_name=dept.name if dept else None,
+        employment_type=staff.employment_type,
+        weekly_off=[d for d in (staff.weekly_off or "").split(",") if d],
         status=staff.status,
         must_change_password=account.must_change_password if account else None,
         deactivated_at=staff.deactivated_at,
@@ -263,6 +286,7 @@ def create_staff(
 
     roles = _validate_roles(db, payload.role_ids)
     branch_ids = _validate_branches(db, payload.branch_ids, ctx.branch_id)
+    _check_department(db, ctx, payload.department_id)
     temp_pw = generate_temporary_password()
 
     staff = Staff(
@@ -273,6 +297,9 @@ def create_staff(
         designation=payload.designation.strip() if payload.designation else None,
         registration_no=payload.registration_no.strip() if payload.registration_no else None,
         joined_on=payload.joined_on,
+        department_id=payload.department_id,
+        employment_type=payload.employment_type.value if payload.employment_type else None,
+        weekly_off=",".join(payload.weekly_off) if payload.weekly_off else None,
         status=StaffStatus.ACTIVE.value,
         created_by_staff_id=ctx.staff_id,
         updated_by_staff_id=ctx.staff_id,
@@ -338,6 +365,14 @@ def update_staff(
         staff.registration_no = payload.registration_no.strip() or None
     if payload.joined_on is not None:
         staff.joined_on = payload.joined_on
+    sent = payload.model_fields_set
+    if "department_id" in sent:
+        _check_department(db, ctx, payload.department_id)
+        staff.department_id = payload.department_id
+    if "employment_type" in sent:
+        staff.employment_type = payload.employment_type.value if payload.employment_type else None
+    if "weekly_off" in sent:
+        staff.weekly_off = ",".join(payload.weekly_off) if payload.weekly_off else None
     staff.updated_by_staff_id = ctx.staff_id
 
     if payload.role_ids is not None:
