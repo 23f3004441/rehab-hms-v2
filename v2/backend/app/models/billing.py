@@ -473,9 +473,15 @@ class PackageSessionUse(FullAuditMixin, Base):
         Integer, ForeignKey("staff.id", ondelete="RESTRICT"), nullable=False, index=True
     )
     status: Mapped[str] = mapped_column(Text, nullable=False, default=PackageSessionUseStatus.USED.value)
+    reversed_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reversed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reversed_by_staff_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("staff.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
 
     __table_args__ = (
         enum_check("status", PackageSessionUseStatus),
+        CheckConstraint("status != 'reversed' OR reversed_reason IS NOT NULL", name="reversed_has_reason"),
         CheckConstraint("qty > 0", name="qty_positive"),
         UniqueConstraint("appointment_id", name="uq_package_session_use_appointment_id"),
     )
@@ -501,10 +507,17 @@ class ReceivableFollowup(CreatedAuditMixin, Base):
     note: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False, default=ReceivableStatus.OPEN.value)
     next_followup_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    promised_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    promised_paise: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     __table_args__ = (
         enum_check("channel", ReceivableChannel),
         enum_check("status", ReceivableStatus),
+        CheckConstraint("promised_paise IS NULL OR promised_paise > 0", name="promised_paise_positive"),
+        CheckConstraint(
+            "status != 'promised' OR (promised_on IS NOT NULL AND promised_paise IS NOT NULL)",
+            name="promise_needs_date_and_amount",
+        ),
     )
 
 

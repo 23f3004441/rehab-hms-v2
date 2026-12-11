@@ -50,6 +50,7 @@ from app.models.catalogues import (  # noqa: F401
     LabTestParameter,
     OutcomeMeasure,
     Package,
+    PackageService,
     ServiceItem,
     ServiceRate,
     Supplier,

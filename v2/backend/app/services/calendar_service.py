@@ -583,6 +583,30 @@ def mark_appointment_noshow(
     return appointment_to_out(db, ctx, appt, force_visible=True)
 
 
+def complete_appointment(db: Session, ctx: CurrentUser, appointment_id: int) -> AppointmentOut:
+    """Mark an arrived or in-progress appointment completed. A covering package session is consumed in the same transaction."""
+    from app.services import package_service
+
+    appt = db.get(Appointment, appointment_id)
+    if appt is None or appt.branch_id != ctx.branch_id:
+        raise AppError(status.HTTP_404_NOT_FOUND, "APPOINTMENT_NOT_FOUND", "Appointment not found.")
+    if appt.status not in (AppointmentStatus.ARRIVED.value, AppointmentStatus.IN_PROGRESS.value):
+        raise AppError(status.HTTP_409_CONFLICT, "INVALID_STATUS", "Only arrived or in-progress appointments can be completed.")
+    before = appointment_snapshot(appt)
+    appt.status = AppointmentStatus.COMPLETED.value
+    appt.ended_at = utc_now()
+    appt.updated_by_staff_id = ctx.staff_id
+    db.flush()
+    write_audit(
+        db, ctx, action="appointment.complete", entity_type="appointment", entity_id=appt.id, before=before,
+        after=appointment_snapshot(appt), patient_id=appt.patient_id, episode_id=appt.episode_id,
+    )
+    package_service.consume_for_appointment(db, ctx, appt.id)
+    db.commit()
+    db.refresh(appt)
+    return appointment_to_out(db, ctx, appt, force_visible=True)
+
+
 def get_week_schedule(
     db: Session,
     ctx: CurrentUser,

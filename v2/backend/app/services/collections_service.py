@@ -210,6 +210,8 @@ def record_payment(db: Session, ctx: CurrentUser, payload: PaymentCreateRequest)
                 raise FieldValidationError({f"allocations.{idx}.invoice_id": "That invoice does not belong to this patient."})
             if inv.status != InvoiceStatus.ISSUED.value:
                 raise FieldValidationError({f"allocations.{idx}.invoice_id": "Only issued invoices can receive a payment."})
+            if inv.corporate_account_id is not None:
+                raise FieldValidationError({f"allocations.{idx}.invoice_id": "This invoice is billed to a corporate account. Record the payment on the corporate account."})
             part = alloc.amount_paise()
             balance = _invoice_row(db, inv.id)["balance_paise"]
             if part > balance:
@@ -262,6 +264,8 @@ def apply_advance(db: Session, ctx: CurrentUser, invoice_id: int, payload: Apply
     inv = billing_service._get_invoice(db, ctx, invoice_id)
     if inv.status != InvoiceStatus.ISSUED.value:
         raise _err(status.HTTP_409_CONFLICT, "INVOICE_NOT_ISSUED", "Advance can only be applied to an issued invoice.")
+    if inv.corporate_account_id is not None:
+        raise _err(status.HTTP_409_CONFLICT, "INVOICE_BILLED_TO_CORPORATE", "This invoice is billed to a corporate account. A patient's advance cannot pay it.")
     pay = _get_payment(db, ctx, payload.payment_id)
     if pay.kind != "advance_deposit" or pay.status != "valid" or pay.patient_id != inv.patient_id:
         raise FieldValidationError({"payment_id": "Choose a valid advance held for this patient."})
@@ -345,7 +349,7 @@ def list_payments(
     page: int,
     page_size: int,
 ) -> dict:
-    stmt = select(Payment).join(Patient, Patient.id == Payment.patient_id).where(Payment.branch_id == ctx.branch_id)
+    stmt = select(Payment).outerjoin(Patient, Patient.id == Payment.patient_id).where(Payment.branch_id == ctx.branch_id)
     if status_filter:
         stmt = stmt.where(Payment.status == status_filter)
     if method:

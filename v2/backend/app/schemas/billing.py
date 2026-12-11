@@ -71,6 +71,7 @@ class BillItemIn(StrictRequestModel):
 class InvoicePreviewRequest(StrictRequestModel):
     patient_id: int = Field(ge=1, le=2_147_483_647)
     items: list[BillItemIn] = Field(min_length=1, max_length=50)
+    bill_to: Literal["patient", "corporate"] | None = None
 
 
 class InvoiceCreateRequest(InvoicePreviewRequest):

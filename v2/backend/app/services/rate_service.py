@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.audit import write_audit
 from app.core.errors import AppError
 from app.core.permissions import CurrentUser
+from app.models.billing import CorporateRate
 from app.models.catalogues import ServiceItem, ServiceRate
 from app.models.foundation import Department, Staff
 from app.schemas.billing import RateCreateRequest
@@ -19,6 +20,7 @@ SOURCE_THERAPIST = "therapist"
 SOURCE_DEPARTMENT = "department"
 SOURCE_BRANCH = "branch"
 SOURCE_DEFAULT = "default"
+SOURCE_CORPORATE = "corporate"
 
 
 @dataclass(frozen=True)
@@ -54,12 +56,29 @@ def resolve_rate(
     branch_id: int | None = None,
     department_id: int | None = None,
     therapist_staff_id: int | None = None,
+    corporate_account_id: int | None = None,
 ) -> ResolvedRate:
-    """Most specific effective rate wins: therapist, then department, then branch, then the service default.
+    """Most specific effective rate wins: corporate contract, then therapist, department, branch, then the service default.
+
+    A contracted corporate rate (valid on the date) beats every other rate when the bill is for that corporate account;
+    among several valid contracts the latest start date wins.
 
     A scoped rate only applies when every scope column it sets matches the request. Among applicable rates the
     highest tier wins, then the most scope columns set, then the latest effective start date.
     """
+    if corporate_account_id is not None:
+        contracts = [
+            c
+            for c in db.scalars(
+                select(CorporateRate).where(
+                    CorporateRate.corporate_account_id == corporate_account_id, CorporateRate.service_item_id == service.id
+                )
+            ).all()
+            if c.effective_from <= on_date and (c.effective_to is None or on_date <= c.effective_to)
+        ]
+        if contracts:
+            best_c = max(contracts, key=lambda c: (c.effective_from, c.id))
+            return ResolvedRate(best_c.price_paise, SOURCE_CORPORATE, None)
     rows = db.scalars(select(ServiceRate).where(ServiceRate.service_item_id == service.id)).all()
     applicable: list[ServiceRate] = []
     for r in rows:

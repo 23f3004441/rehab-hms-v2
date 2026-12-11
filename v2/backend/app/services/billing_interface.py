@@ -201,7 +201,7 @@ def get_patient_account(session: Session, patient_id: int) -> PatientAccount:
         text(
             "SELECT COALESCE(SUM(vib.total_paise - vib.credit_paise), 0), COALESCE(SUM(vib.paid_paise), 0) "
             "FROM v_invoice_balance vib JOIN invoice i ON i.id = vib.invoice_id "
-            "WHERE i.patient_id = :p AND i.status = 'issued'"
+            "WHERE i.patient_id = :p AND i.status = 'issued' AND i.corporate_account_id IS NULL"
         ),
         {"p": patient_id},
     ).one()

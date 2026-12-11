@@ -22,6 +22,7 @@ from app.core.settings_registry import get_setting
 from app.core.validation import FieldValidationError, escape_like
 from app.db.codes import CODE_PREFIXES, next_code
 from app.models.billing import (
+    CorporateAccount,
     CreditApplication,
     CreditNote,
     Invoice,
@@ -225,12 +226,23 @@ def _package_covered(db: Session, appointment_ids: list[int]) -> set[int]:
     )
 
 
-def _build_item(db: Session, ctx: CurrentUser, appt: Appointment, service: ServiceItem, source_type: str) -> BillableItem:
+def _corporate_for(db: Session, patient: Patient, bill_to: str | None) -> int | None:
+    """Corporate account an invoice is billed to: the patient's linked active account unless billed to the patient."""
+    if patient.corporate_account_id is None or bill_to == "patient":
+        return None
+    acct = db.get(CorporateAccount, patient.corporate_account_id)
+    return acct.id if acct is not None and acct.status == "active" else None
+
+
+def _build_item(
+    db: Session, ctx: CurrentUser, appt: Appointment, service: ServiceItem, source_type: str, corporate_id: int | None = None
+) -> BillableItem:
     staff = db.get(Staff, appt.staff_id)
     dept_id = staff.department_id if staff is not None else None
     svc_date = _local_date(ctx, appt.starts_at)
     rate = resolve_rate(
-        db, service, svc_date, branch_id=ctx.branch_id, department_id=dept_id, therapist_staff_id=appt.staff_id
+        db, service, svc_date, branch_id=ctx.branch_id, department_id=dept_id, therapist_staff_id=appt.staff_id,
+        corporate_account_id=corporate_id,
     )
     return BillableItem(
         source_type=source_type,
@@ -249,7 +261,11 @@ def _build_item(db: Session, ctx: CurrentUser, appt: Appointment, service: Servi
 
 def list_billable_items(db: Session, ctx: CurrentUser, patient_id: int) -> dict:
     """Items that can be billed now. Booking alone never makes an item billable."""
+    from app.services import package_service
+
     patient = _patient_or_404(db, patient_id)
+    package_service.sync_patient_packages(db, ctx, patient_id)
+    corporate_id = _corporate_for(db, patient, None)
     appts = db.scalars(
         select(Appointment)
         .where(
@@ -275,7 +291,9 @@ def list_billable_items(db: Session, ctx: CurrentUser, patient_id: int) -> dict:
                 {"source_type": source_type, "source_id": appt.id, "appointment_code": appt.code, "service_kind": svc_kind}
             )
             continue
-        items.append(_item_out(_build_item(db, ctx, appt, service, source_type)))
+        if package_service.covering_purchase(db, ctx, appt, service) is not None:
+            continue  # a package will cover this visit; it is never billed as a single session
+        items.append(_item_out(_build_item(db, ctx, appt, service, source_type, corporate_id)))
     reg = _active_service(db, ctx, "registration")
     if reg is not None and not _billed_sources(db, "registration", [patient.id]):
         reg_date = _today(ctx)
@@ -311,7 +329,9 @@ def _item_out(item: BillableItem) -> dict:
     }
 
 
-def _require_item(db: Session, ctx: CurrentUser, patient: Patient, ref: BillItemIn) -> BillableItem:
+def _require_item(
+    db: Session, ctx: CurrentUser, patient: Patient, ref: BillItemIn, corporate_id: int | None = None
+) -> BillableItem:
     def not_billable(why: str) -> AppError:
         return _err(status.HTTP_409_CONFLICT, "ITEM_NOT_BILLABLE", why, source_type=ref.source_type, source_id=ref.source_id)
 
@@ -345,14 +365,18 @@ def _require_item(db: Session, ctx: CurrentUser, patient: Patient, ref: BillItem
     service = _active_service(db, ctx, mapped[1])
     if service is None:
         raise not_billable("No active price is set for this service. Ask an administrator to add it.")
-    return _build_item(db, ctx, appt, service, ref.source_type)
+    from app.services import package_service
+
+    if package_service.covering_purchase(db, ctx, appt, service) is not None:
+        raise not_billable("This visit is covered by a package and must not be billed again.")
+    return _build_item(db, ctx, appt, service, ref.source_type, corporate_id)
 
 
 # --------------------------------------------------------------------------- computation
 
 
 def _compute_lines(
-    db: Session, ctx: CurrentUser, patient: Patient, refs: list[BillItemIn]
+    db: Session, ctx: CurrentUser, patient: Patient, refs: list[BillItemIn], corporate_id: int | None = None
 ) -> tuple[list[dict], dict, list[int]]:
     seen: set[str] = set()
     threshold = int(get_setting(db, ctx.branch_id, "discount_approval_threshold_percent"))
@@ -362,7 +386,7 @@ def _compute_lines(
     lines: list[dict] = []
     needing: list[int] = []
     for idx, ref in enumerate(refs):
-        item = _require_item(db, ctx, patient, ref)
+        item = _require_item(db, ctx, patient, ref, corporate_id)
         if item.key in seen:
             raise _err(
                 status.HTTP_409_CONFLICT, "ITEM_NOT_BILLABLE", "The same item was listed twice.",
@@ -431,10 +455,12 @@ def _preview_line_out(ln: dict) -> dict:
 def preview_invoice(db: Session, ctx: CurrentUser, payload: InvoicePreviewRequest) -> dict:
     """Server-computed totals for the chosen items. Screens must display these and never add money."""
     patient = _patient_or_404(db, payload.patient_id)
-    lines, totals, needing = _compute_lines(db, ctx, patient, payload.items)
+    corporate_id = _corporate_for(db, patient, payload.bill_to)
+    lines, totals, needing = _compute_lines(db, ctx, patient, payload.items, corporate_id)
     threshold = int(get_setting(db, ctx.branch_id, "discount_approval_threshold_percent"))
     return {
         "patient": {"id": patient.id, "code": patient.code, "full_name": patient.full_name},
+        "corporate_account_id": corporate_id,
         "lines": [_preview_line_out(ln) for ln in lines],
         "totals": totals,
         "approval": {
@@ -451,7 +477,8 @@ def preview_invoice(db: Session, ctx: CurrentUser, payload: InvoicePreviewReques
 
 def create_draft_invoice(db: Session, ctx: CurrentUser, payload: InvoiceCreateRequest) -> dict:
     patient = _patient_or_404(db, payload.patient_id)
-    lines, _totals, needing = _compute_lines(db, ctx, patient, payload.items)
+    corporate_id = _corporate_for(db, patient, payload.bill_to)
+    lines, _totals, needing = _compute_lines(db, ctx, patient, payload.items, corporate_id)
     approver_id: int | None = None
     if needing:
         approver_id = resolve_approver(db, ctx, "approve.discount", payload.approver)
@@ -470,6 +497,7 @@ def create_draft_invoice(db: Session, ctx: CurrentUser, payload: InvoiceCreateRe
         episode_id=next(iter(episodes)) if len(episodes) == 1 else None,
         kind=InvoiceKind.CLINICAL.value,
         status=InvoiceStatus.DRAFT.value,
+        corporate_account_id=corporate_id,
         created_by_staff_id=ctx.staff_id,
         updated_by_staff_id=ctx.staff_id,
     )
@@ -560,7 +588,11 @@ def issue_invoice(db: Session, ctx: CurrentUser, invoice_id: int, payload: Invoi
     if not count:
         raise _err(status.HTTP_409_CONFLICT, "INVOICE_EMPTY", "An invoice needs at least one line.")
     today = _today(ctx)
-    due = payload.due_date or today
+    credit_days = 0
+    if inv.corporate_account_id is not None:
+        corp = db.get(CorporateAccount, inv.corporate_account_id)
+        credit_days = corp.credit_period_days if corp is not None else 0
+    due = payload.due_date or (today + timedelta(days=credit_days))
     if due < today:
         raise FieldValidationError({"due_date": "The due date cannot be in the past."})
     before = _snap(db, inv)
@@ -573,6 +605,9 @@ def issue_invoice(db: Session, ctx: CurrentUser, invoice_id: int, payload: Invoi
         db, ctx, action="invoice.issue", entity_type="invoice", entity_id=inv.id, before=before, after=_snap(db, inv),
         patient_id=inv.patient_id, episode_id=inv.episode_id,
     )
+    from app.services import package_service
+
+    package_service.activate_for_invoice(db, ctx, inv)
     return get_invoice_detail(db, ctx, inv.id)
 
 
@@ -598,6 +633,9 @@ def void_invoice(db: Session, ctx: CurrentUser, invoice_id: int, payload: Invoic
         for ln in lines
         if ln.source_id is not None
     ]
+    from app.services import package_service
+
+    package_service.cancel_for_invoice(db, ctx, inv, payload.reason)
     for ln in lines:
         ln.source_id = None  # frees the unique (source_type, source_id) so the item can be billed again
     inv.status = InvoiceStatus.VOID.value
@@ -695,6 +733,13 @@ def _line_out(ln: InvoiceLine, names: dict[int, str], dept_names: dict[int, str]
     }
 
 
+def _corporate_ref(db: Session, corporate_id: int | None) -> dict | None:
+    if corporate_id is None:
+        return None
+    acct = db.get(CorporateAccount, corporate_id)
+    return {"id": acct.id, "code": acct.code, "name": acct.name} if acct is not None else None
+
+
 def _payment_status(inv_status: str, snap: dict, overdue: bool) -> str:
     if inv_status == InvoiceStatus.VOID.value:
         return "cancelled"
@@ -766,6 +811,7 @@ def get_invoice_detail(db: Session, ctx: CurrentUser, invoice_id: int) -> dict:
         "id": inv.id,
         "code": inv.code,
         "status": inv.status,
+        "corporate_account": _corporate_ref(db, inv.corporate_account_id),
         "payment_status": _payment_status(inv.status, snap, overdue),
         "patient": {"id": patient.id, "code": patient.code, "full_name": patient.full_name} if patient else None,
         "invoice_date": inv_date.isoformat(),
@@ -1076,5 +1122,9 @@ def billing_options(db: Session, ctx: CurrentUser) -> dict:
         "can_self_approve_reversal": ctx.has_approval("approve.payment_reversal"),
         "can_self_approve_refund": ctx.has_approval("approve.refund") or ctx.has_approval("approve.payment_reversal"),
         "payment_methods": ref("payment_method"),
+        "services": [
+            {"id": r.id, "name": r.name, "kind": r.kind}
+            for r in db.scalars(select(ServiceItem).where(ServiceItem.branch_id == ctx.branch_id, ServiceItem.is_active.is_(True)).order_by(ServiceItem.name)).all()
+        ],
         "refund_requires_approval": bool(get_setting(db, ctx.branch_id, "refund_requires_approval")),
     }

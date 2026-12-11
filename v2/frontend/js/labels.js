@@ -95,6 +95,7 @@ export const RATE_SCOPE_LABELS = {
   department: "Department rate",
   branch: "Branch rate",
   default: "Standard price",
+  corporate: "Contracted rate",
 };
 
 export const CREDIT_NOTE_KIND_LABELS = {

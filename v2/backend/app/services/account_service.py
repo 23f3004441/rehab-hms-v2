@@ -72,13 +72,20 @@ def _events(db: Session, ctx: CurrentUser, patient_id: int) -> list[_Event]:
             {"p": patient_id},
         ).all()
     }
-    for inv in db.scalars(select(Invoice).where(Invoice.patient_id == patient_id, Invoice.branch_id == ctx.branch_id, Invoice.issued_at.is_not(None))).all():
+    for inv in db.scalars(select(Invoice).where(
+            Invoice.patient_id == patient_id, Invoice.branch_id == ctx.branch_id, Invoice.issued_at.is_not(None), Invoice.corporate_account_id.is_(None)
+        )).all():
         add(_local_date(ctx, inv.issued_at), "invoice", inv.code, f"Invoice {inv.code}", totals[inv.id])
         if inv.status == "void" and inv.voided_at is not None:
             add(_local_date(ctx, inv.voided_at), "invoice_void", inv.code, f"Invoice {inv.code} voided", -totals[inv.id])
-    for n_ in db.scalars(select(CreditNote).where(CreditNote.patient_id == patient_id, CreditNote.status == "issued")).all():
+    for n_ in db.scalars(select(CreditNote).join(Invoice, Invoice.id == CreditNote.invoice_id).where(
+            CreditNote.patient_id == patient_id, CreditNote.status == "issued", Invoice.corporate_account_id.is_(None)
+        )).all():
         add(_local_date(ctx, n_.issued_at), "credit_note", n_.code, f"Credit note {n_.code}", -n_.amount_paise)
-    for w in db.scalars(select(InvoiceWaiver).where(InvoiceWaiver.patient_id == patient_id)).all():
+    for w in db.scalars(select(InvoiceWaiver).join(Invoice, Invoice.id == InvoiceWaiver.invoice_id).where(
+            InvoiceWaiver.patient_id == patient_id, Invoice.corporate_account_id.is_(None)
+        )
+    ).all():
         add(_local_date(ctx, w.waived_at), "waiver", w.code, f"Waiver {w.code} ({w.reason_value})", -w.amount_paise)
     for p in db.scalars(select(Payment).where(Payment.patient_id == patient_id, Payment.branch_id == ctx.branch_id)).all():
         what = "Advance received" if p.kind == "advance_deposit" else "Payment received"

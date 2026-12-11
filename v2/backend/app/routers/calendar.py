@@ -47,6 +47,7 @@ from app.services.calendar_service import (
     get_day_schedule,
     get_today_queue,
     get_week_schedule,
+    complete_appointment,
     mark_appointment_noshow,
     reschedule_appointment,
 )
@@ -219,6 +220,15 @@ def api_noshow_appointment(
     db: Session = Depends(get_db),
 ) -> AppointmentOut:
     return mark_appointment_noshow(db, ctx, appointment_id, payload)
+
+
+@router.post("/api/appointments/{appointment_id}/complete", response_model=AppointmentOut)
+def api_complete_appointment(
+    appointment_id: PositiveId,
+    ctx: CurrentUser = Depends(require_permission("calendar.book", "edit")),
+    db: Session = Depends(get_db),
+) -> AppointmentOut:
+    return complete_appointment(db, ctx, appointment_id)
 
 
 @router.post("/api/appointments/{appointment_id}/check-in", response_model=CheckInResponseOut)

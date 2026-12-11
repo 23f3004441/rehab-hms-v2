@@ -100,6 +100,9 @@ class Package(FullAuditMixin, Base):
     tax_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     tax_basis_points: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    department_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("department.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
     kind: Mapped[str] = mapped_column(
         Text, nullable=False, default=PackageKind.FIXED_SESSIONS.value, server_default=text("'fixed_sessions'")
     )
@@ -311,3 +314,19 @@ class VitalRange(FullAuditMixin, Base):
         CheckConstraint("high >= low", name="range_high_gte_low"),
         CheckConstraint("age_min_years >= 0 AND age_max_years >= age_min_years", name="age_bounds_valid"),
     )
+
+
+class PackageService(CreatedAuditMixin, Base):
+    """Services a package covers (a visit for any listed service consumes one session)."""
+
+    __tablename__ = "package_service"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    package_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("package.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    service_item_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("service_item.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+
+    __table_args__ = (UniqueConstraint("package_id", "service_item_id", name="uq_package_service_package_id_service_item_id"),)
