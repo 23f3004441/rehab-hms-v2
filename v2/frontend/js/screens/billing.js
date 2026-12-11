@@ -3,6 +3,9 @@ import { formatDay, kpiCard, moneyCell, openApproverDialog, statusBadge, totalsB
 import { renderServicesTab } from "../billing_services.js";
 import { accountKpis, buildRegistrationFeeCard, openRecordPaymentModal } from "../billing_forms.js";
 import { renderPaymentsTab, renderRefundsTab } from "../billing_payments.js";
+import { renderPackagesTab } from "../billing_packages.js";
+import { renderReceivablesTab } from "../billing_receivables.js";
+import { renderCorporateTab } from "../billing_corporate.js";
 import { BILL_SOURCE_LABELS, REGISTRATION_FEE_LABELS, INVOICE_STATUS_LABELS, RATE_SCOPE_LABELS, labelFor } from "../labels.js";
 import {
   clear,
@@ -36,7 +39,7 @@ export function render(container, ctx) {
   const canCatalogue = hasPermission(ctx, "billing.catalogue", "view") || hasPermission(ctx, "admin", "view");
 
   const tabs = [];
-  if (canView) tabs.push("Invoices", "Payments", "Refunds");
+  if (canView) tabs.push("Invoices", "Payments", "Refunds", "Packages", "Receivables", "Corporate");
   if (canCollect) tabs.push("Patient billing");
   if (canCatalogue) tabs.push("Services and rates");
   let activeTab = ctx.billingTab && tabs.includes(ctx.billingTab) ? ctx.billingTab : tabs[0];
@@ -75,6 +78,9 @@ export function render(container, ctx) {
     if (activeTab === "Invoices") renderInvoicesTab(bodyHost, ctx);
     else if (activeTab === "Payments") renderPaymentsTab(bodyHost, ctx);
     else if (activeTab === "Refunds") renderRefundsTab(bodyHost, ctx);
+    else if (activeTab === "Packages") renderPackagesTab(bodyHost, ctx);
+    else if (activeTab === "Receivables") renderReceivablesTab(bodyHost, ctx);
+    else if (activeTab === "Corporate") renderCorporateTab(bodyHost, ctx);
     else if (activeTab === "Patient billing") renderPatientBillingTab(bodyHost, ctx, () => {
       activeTab = "Invoices";
       ctx.billingTab = "Invoices";

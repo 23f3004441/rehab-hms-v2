@@ -126,3 +126,46 @@ export const REFUND_STATUS_LABELS = {
   rejected: "Rejected",
   processed: "Paid out",
 };
+
+export const PACKAGE_STATUS_LABELS = {
+  pending_payment: "Waiting for invoice",
+  active: "Active",
+  completed: "All sessions used",
+  expired: "Expired",
+  cancelled: "Cancelled",
+  refunded: "Refunded",
+};
+
+export const PACKAGE_KIND_LABELS = {
+  fixed_sessions: "Fixed sessions",
+  monthly_membership: "Monthly membership",
+  quarterly_membership: "Quarterly membership",
+};
+
+export const AGEING_BUCKET_LABELS = {
+  "0-30": "0 to 30 days",
+  "31-60": "31 to 60 days",
+  "61-90": "61 to 90 days",
+  "90+": "Over 90 days",
+};
+
+export const FOLLOWUP_CHANNEL_LABELS = {
+  call: "Phone call",
+  visit: "Visit",
+  message: "Message",
+  other: "Other",
+};
+
+export const FOLLOWUP_STATUS_LABELS = {
+  open: "Open",
+  promised: "Promised to pay",
+  paid: "Paid",
+  escalated: "Escalated",
+  closed: "Closed",
+};
+
+export const CONSOLIDATED_STATUS_LABELS = {
+  draft: "Draft",
+  issued: "Issued",
+  void: "Void",
+};

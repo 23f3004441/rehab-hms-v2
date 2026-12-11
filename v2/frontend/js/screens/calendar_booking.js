@@ -193,6 +193,16 @@ export function openBookingDrawer(
           if (acct.registration_fee_status === "due") feeChip.classList.remove("hidden");
         })
         .catch(() => {});
+      const pkgChip = el("div", { class: "soft-panel hidden" });
+      patientSection.appendChild(pkgChip);
+      apiRequest(`/api/packages/patients/${selectedPatient.id}`)
+        .then((pk) => {
+          if (pk.active_count > 0) {
+            pkgChip.textContent = `Package: ${pk.sessions_remaining} sessions left, next expiry ${pk.next_expiry}.`;
+            pkgChip.classList.remove("hidden");
+          }
+        })
+        .catch(() => {});
       if (followup) {
         patientSection.appendChild(
           el("div", { class: "notice-box", text: `Linked follow-up: ${followup.check_label} (due ${followup.due_on})` })

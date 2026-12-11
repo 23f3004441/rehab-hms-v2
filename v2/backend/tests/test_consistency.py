@@ -380,6 +380,135 @@ def test_consistency_registration_fee_collected_same_number_everywhere(api_env, 
     assert receipt["amount_paise"] == 20000 and receipt["allocations"][0]["invoice_id"] == inv_id
 
 
+def _b3_everywhere(story, expected_dues: int, invoice_id: int | None = None) -> dict:
+    """Patient dues agree on the invoice, patient account, receivables, interface and statement (corporate excluded)."""
+    from app.services import billing_interface
+
+    client, pid = story.client, story.patient["id"]
+    account = client.get(f"/api/billing/patients/{pid}/account-detail").json()
+    recv = client.get("/api/receivables?billed_to=patient").json()
+    statement = client.get(f"/api/billing/patients/{pid}/statement?date_from=2026-01-01&date_to=2026-12-31").json()
+    with Session(story.engine) as session:
+        dues = billing_interface.get_patient_dues(session, pid)
+        acct = billing_interface.get_patient_account(session, pid)
+    assert dues == acct.dues_paise == account["dues_paise"] == recv["total_outstanding_paise"] == expected_dues
+    assert statement["closing_paise"] == expected_dues - acct.advance_held_paise
+    if invoice_id is not None:
+        assert client.get(f"/api/invoices/{invoice_id}").json()["totals"]["balance_paise"] == next(i for i in account["invoices"] if i["id"] == invoice_id)["balance_paise"]
+    return account
+
+
+def _b3_story(api_env, monkeypatch):
+    from tests.test_billing_b1 import Story
+
+    client, engine, _url = api_env
+    return Story(client, engine, monkeypatch)
+
+
+def test_consistency_package_sold_and_paid(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_billing_b2 import pay
+    from tests.test_billing_b3_packages import purchase, sold
+
+    story = _b3_story(api_env, monkeypatch)
+    p = sold(story)
+    inv_id = p["invoice"]["id"]
+    _b3_everywhere(story, 500000, inv_id)
+    pay(story, "1500", inv_id)
+    _b3_everywhere(story, 350000, inv_id)
+    m = purchase(story, p["id"])["measures"]
+    assert m["receivable_paise"] == 350000 and m["collected_paise"] == 150000 and m["billed_paise"] == 500000
+
+
+def test_consistency_package_session_consumed(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_billing_b3_packages import add_visit, billable_ids, complete, purchase, sold
+
+    story = _b3_story(api_env, monkeypatch)
+    p = sold(story)
+    appt = add_visit(story, status="arrived")
+    assert complete(story, appt).status_code == 200
+    _b3_everywhere(story, 500000, p["invoice"]["id"])  # a covered session adds nothing to bill
+    d = purchase(story, p["id"])
+    assert (d["sessions_used"], d["sessions_remaining"]) == (1, 4) and appt not in billable_ids(story)
+    assert d["measures"]["recognised_paise"] == 100000 and d["measures"]["consumed_value_paise"] == 100000
+
+
+def test_consistency_package_expiry(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import date
+
+    from sqlalchemy import text as sql
+
+    from tests.test_billing_b3_packages import _advance_clock, purchase, sold
+    from app.services import package_service
+
+    story = _b3_story(api_env, monkeypatch)
+    p = sold(story, valid_days=5)
+    _advance_clock(monkeypatch, 9)
+    assert purchase(story, p["id"])["effective_status"] == "expired"
+    with Session(story.engine) as s:
+        branch_id = s.scalar(sql("SELECT id FROM branch LIMIT 1"))
+        assert package_service.close_expired_packages(s, branch_id, date(2026, 6, 17)) == 1
+        s.commit()
+    assert purchase(story, p["id"])["status"] == "expired"
+    _b3_everywhere(story, 500000, p["invoice"]["id"])  # expiry never changes what is owed
+
+
+def test_consistency_package_unused_refund(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_billing_b2 import pay
+    from tests.test_billing_b3_packages import _used, purchase, sold
+
+    story = _b3_story(api_env, monkeypatch)
+    p = sold(story)
+    pay(story, "5000", p["invoice"]["id"])
+    _used(story, 2)
+    res = story.client.post(f"/api/packages/purchases/{p['id']}/refund-unused", json={"reason": "Patient is relocating abroad"}, headers=CSRF_HEADERS).json()
+    rid = res["refund_request"]["id"]
+    story.client.post(f"/api/refunds/{rid}/decision", json={"decision": "approve"}, headers=CSRF_HEADERS)
+    story.client.post(f"/api/refunds/{rid}/process", json={"method_value": "Cash"}, headers=CSRF_HEADERS)
+    _b3_everywhere(story, 0, p["invoice"]["id"])
+    m = purchase(story, p["id"])["measures"]
+    assert m["adjustment_paise"] == 300000 and m["refunded_paise"] == 300000 and m["receivable_paise"] == 0 and m["overpaid_paise"] == 0
+
+
+def test_consistency_corporate_invoice_consolidated_and_payment(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_billing_b3_corporate import _consolidate, corp_invoice, cpay, linked_corp, second_corp_invoice
+
+    story = _b3_story(api_env, monkeypatch)
+    acct = linked_corp(story)
+    a = corp_invoice(story)
+    b = second_corp_invoice(story)
+    ci = _consolidate(story, acct["id"]).json()
+    story.client.post(f"/api/corporate/consolidated/{ci['id']}/issue", json={}, headers=CSRF_HEADERS)
+    assert story.client.post(f"/api/corporate/consolidated/{ci['id']}/payments", json={"amount_rupees": "1200", "method_value": "Cash"}, headers=CSRF_HEADERS).status_code == 201
+    client = story.client
+    account = client.get(f"/api/corporate/accounts/{acct['id']}").json()
+    consolidated = client.get(f"/api/corporate/consolidated/{ci['id']}").json()
+    recv = client.get(f"/api/receivables?corporate_account_id={acct['id']}").json()
+    statement = client.get(f"/api/corporate/accounts/{acct['id']}/statement?date_from=2026-01-01&date_to=2026-12-31").json()
+    balances = sum(client.get(f"/api/invoices/{i['id']}").json()["totals"]["balance_paise"] for i in (a, b))
+    from app.services import billing_interface
+
+    with Session(story.engine) as session:
+        assert billing_interface.get_patient_dues(session, story.patient["id"]) == 0  # billed to the corporate account, not the patient
+    assert account["account"]["outstanding_paise"] == consolidated["totals"]["balance_paise"] == recv["total_outstanding_paise"] == balances == 60000
+    assert statement["closing_paise"] == statement["current"]["outstanding_paise"] == 60000
+    _b3_everywhere(story, 0)
+
+
+def test_consistency_receivable_ageing(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import timedelta
+
+    from tests.test_billing_b3_corporate import go_to, issued_with_due, receivables
+    from tests.test_billing_b1 import MON
+
+    story = _b3_story(api_env, monkeypatch)
+    inv = issued_with_due(story, MON.isoformat())
+    go_to(monkeypatch, MON + timedelta(days=75))
+    data = receivables(story)
+    assert [r["bucket"] for r in data["rows"]] == ["61-90"] and data["rows"][0]["days_past_due"] == 75
+    assert next(b for b in data["buckets"] if b["bucket"] == "61-90")["balance_paise"] == data["total_outstanding_paise"] == 100000
+    _b3_everywhere(story, 100000, inv["id"])
+
+
 def test_consistency_discharge_clearance_placeholder() -> None:
     pytest.skip("needs Billing")
 

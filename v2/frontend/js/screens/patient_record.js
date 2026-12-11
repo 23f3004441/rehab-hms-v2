@@ -1,6 +1,7 @@
 import { apiRequest } from "../api.js";
 import { APPOINTMENT_KIND_PROSE_LABELS, formatAppointmentKindLabel, formatEpisodeRoleLabel } from "../labels.js";
 import { buildRegistrationFeeCard } from "../billing_forms.js";
+import { openSellPackageModal } from "../billing_packages.js";
 import { openBookingDrawer, openRescheduleModal } from "./calendar_booking.js";
 import {
   clear,
@@ -62,6 +63,20 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
         if (chip && acct.registration_fee_status === "due") chip.classList.remove("hidden");
         buildRegistrationFeeCard(ctx, { patient: { id: patientId }, onChange: () => loadPatient() })
           .then((feeCard) => card.appendChild(feeCard))
+          .catch(() => {});
+        apiRequest(`/api/packages/patients/${patientId}`)
+          .then((pk) => {
+            const live = pk.purchases.filter((p) => p.effective_status === "active");
+            const lines = live.length
+              ? live.map((p) => el("div", {}, [el("strong", { text: p.package.name }), el("span", { class: "muted-text", text: ` ${p.sessions_remaining} of ${p.sessions_total} sessions left, valid until ${p.valid_to}` })]))
+              : [el("div", { class: "muted-text", text: "No active package." })];
+            const actions = [];
+            if (hasPermission(ctx, "billing.collect", "edit")) {
+              actions.push(el("button", { type: "button", class: "btn btn-sm", text: "Sell a package", onClick: () => openSellPackageModal(ctx, { patient: { id: patientId, full_name: patient ? patient.full_name : "this patient" }, onDone: () => loadPatient() }) }));
+            }
+            pk.purchases.slice(0, 1).forEach((p) => actions.push(el("button", { type: "button", class: "btn btn-sm", text: "Package details", onClick: () => ctx.navigate({ route: `#/billing/package/${p.id}`, params: {} }) })));
+            card.appendChild(el("div", { class: "soft-panel stack-gap" }, [el("div", { class: "section-heading", text: "Package" }), ...lines, el("div", { class: "inline-gap" }, actions)]));
+          })
           .catch(() => {});
       })
       .catch((err) => {

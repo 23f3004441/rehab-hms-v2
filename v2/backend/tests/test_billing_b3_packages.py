@@ -422,13 +422,13 @@ def _advance_clock(monkeypatch: pytest.MonkeyPatch, days: int) -> None:
 
 def test_d_status_is_derived_from_dates_and_balance(story: Story, monkeypatch: pytest.MonkeyPatch) -> None:
     p = sold(story, valid_days=10)
+    p2 = sold(story, name="Tiny", sessions_count=1, valid_days=5)
     assert purchase(story, p["id"])["effective_status"] == "active"
+    complete(story, add_visit(story, status="arrived"))
+    assert purchase(story, p2["id"])["effective_status"] == "completed"
     _advance_clock(monkeypatch, 10)
     d = purchase(story, p["id"])
     assert d["effective_status"] == "expired" and d["status"] == "active"
-    p2 = sold(story, name="Tiny", sessions_count=1, valid_days=5)
-    complete(story, add_visit(story, status="arrived"))
-    assert purchase(story, p2["id"])["effective_status"] == "completed"
 
 
 def test_d_close_expired_packages_is_idempotent_and_audited(story: Story, monkeypatch: pytest.MonkeyPatch) -> None:
