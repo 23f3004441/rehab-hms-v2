@@ -468,6 +468,25 @@ export function renderCalendarScreen(container, ctx) {
         } else if (!canEdit && appt.status === "booked") {
           body.appendChild(el("div", { class: "muted-text", text: NO_BOOK_PERMISSION_NOTE }));
         }
+        if (canEdit && (appt.status === "arrived" || appt.status === "in_progress")) {
+          body.appendChild(
+            el("button", {
+              type: "button",
+              class: "btn btn-primary",
+              text: "Mark visit completed",
+              onClick: async () => {
+                try {
+                  await apiRequest(`/api/appointments/${appt.id}/complete`, { method: "POST", body: {} });
+                  closeDrawer();
+                  showToast(`${appt.code} completed.`);
+                  await loadScheduleAndToday();
+                } catch (err) {
+                  showToast(formatApiErrorMessage(err, "Could not complete the visit."), "error");
+                }
+              },
+            })
+          );
+        }
       } catch (err) {
         renderError(body, formatApiErrorMessage(err, "Failed to load appointment details."));
       }

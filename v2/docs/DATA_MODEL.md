@@ -4535,3 +4535,23 @@ Permission: `billing.manual_line` (access, edit) added; Finance Manager holds it
 Service rules built in B-2 (deferred in the DB-2A matrix): S1 payment above due only as advance (kind `advance_deposit`; kind `payment` must allocate its full amount), S2 allocation never above the invoice balance, S3 no payment on a closed business date.
 
 Statement identity: `closing balance = dues_paise - advance_held_paise` (both from the views), checked in tests after payments, advances, credit notes, waivers, reversals and refunds.
+
+### 3M. Billing B-3 (migration 0015)
+
+New table
+- `package_service` (`package_id`, `service_item_id`, unique pair): the services a package covers. A visit for any listed service consumes one session.
+
+New columns and rules
+- `package.department_id` (optional).
+- `package_session_use.reversed_reason`, `reversed_at`, `reversed_by_staff_id`; `CHECK (status != 'reversed' OR reversed_reason IS NOT NULL)`. One use per appointment stays unique, so a reversed use also blocks a second use for that visit (the visit becomes billable instead).
+- `receivable_followup.promised_on`, `promised_paise`; `CHECK (promised_paise IS NULL OR promised_paise > 0)` and `CHECK (status != 'promised' OR (promised_on IS NOT NULL AND promised_paise IS NOT NULL))`. The `note` column holds the outcome text.
+
+View changes
+- `v_patient_balance`: `dues_paise` now excludes invoices billed to a corporate account (`invoice.corporate_account_id IS NOT NULL`). Advance held is unchanged.
+- `v_package_balance` gains `price_paise`, `billed_paise` (issued package invoice line), `collected_paise` (invoice paid), `consumed_value_paise` (price x sessions used / sessions total, rounded half up), `receivable_paise` (invoice balance) and `adjustment_paise` (credit notes). The package service applies the `package_revenue_recognition` setting to these to give recognised and deferred.
+- `v_corporate_balance` is unchanged; it equals the corporate receivable.
+
+Service rules built in B-3
+- Rate resolution (S13) now starts with a contracted corporate rate: corporate, then therapist, department, branch, then the standard price. Among valid contracts the latest start date wins.
+- A visit covered by a package (used, or waiting for completion with a session reserved) is never billed as a single session (S15).
+- Ageing buckets are computed in `receivable_service` from days past the due date (S18).
