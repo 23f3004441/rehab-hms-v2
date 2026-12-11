@@ -32,7 +32,7 @@ def test_small_run_passes_every_audit_line(seeded) -> None:
     _db, res = seeded
     assert res.returncode == 0, res.stdout[-2000:] + res.stderr[-2000:]
     audit = res.stdout.split("AUDIT", 1)[1].split("COUNTS", 1)[0]
-    assert audit.count("PASS") == 11 and "FAIL" not in audit
+    assert audit.count("PASS") == 15 and "FAIL" not in audit
 
 
 def test_small_run_counts_are_above_zero(seeded) -> None:

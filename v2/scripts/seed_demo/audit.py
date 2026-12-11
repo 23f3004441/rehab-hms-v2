@@ -97,6 +97,22 @@ def run_audit(engine) -> tuple[list[tuple[str, bool, str]], dict]:
         counts["days closed"] = _scalar(c, "SELECT COUNT(*) FROM day_close WHERE status = 'closed'")
         counts["days closed with a difference"] = _scalar(c, "SELECT COUNT(*) FROM day_close WHERE variance_paise != 0")
         counts["appointments total"] = _scalar(c, "SELECT COUNT(*) FROM appointment")
+        # k. DB-2B reference data and patient fields
+        bad = _scalar(c, "SELECT COUNT(*) FROM patient WHERE priority NOT IN ('normal','high','urgent')")
+        bad += _scalar(c, "SELECT COUNT(*) FROM patient WHERE email IS NOT NULL AND (email != lower(email) OR instr(email, '@') = 0)")
+        check("p. patient priority and email values are valid", bad, f"{bad} patients differ")
+        bad = _scalar(c, "SELECT COUNT(*) FROM inventory_item WHERE kind != 'equipment' AND (serial_number IS NOT NULL OR next_service_due IS NOT NULL OR equipment_status IS NOT NULL)")
+        bad += _scalar(c, "SELECT COUNT(*) FROM inventory_item WHERE kind = 'equipment' AND equipment_status IS NULL")
+        check("q. equipment fields only on equipment, every equipment item has a status", bad, f"{bad} items differ")
+        bad = _scalar(c, "SELECT COUNT(*) FROM measure_reading WHERE (observation_status = 'recorded') != (value IS NOT NULL)")
+        check("r. every reading value matches its observation status", bad, f"{bad} readings differ")
+        bad = 1 if _scalar(c, "SELECT COUNT(*) FROM outcome_measure") < 12 else 0
+        check("s. the 12 starter outcome measures exist", bad, "starter measures missing")
+        counts["diagnostic centres"] = _scalar(c, "SELECT COUNT(*) FROM diagnostic_centre")
+        counts["therapy templates"] = _scalar(c, "SELECT COUNT(*) FROM therapy_template")
+        counts["equipment items"] = _scalar(c, "SELECT COUNT(*) FROM inventory_item WHERE kind = 'equipment'")
+        counts["staff pay components"] = _scalar(c, "SELECT COUNT(*) FROM staff_pay_component WHERE is_active = 1")
+        counts["patients with blood group"] = _scalar(c, "SELECT COUNT(*) FROM patient WHERE blood_group IS NOT NULL")
     return results, counts
 
 

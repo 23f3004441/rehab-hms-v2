@@ -172,3 +172,12 @@
 - The Finance Manager role holds billing.expenses, billing.reconcile, billing.view and approve.expense, but not approve.reopen_day. Reopening a closed day therefore needs an approver login (admin) for a Finance Manager.
 - Exports have no row limit and read the same service queries as the screens. CSV is UTF-8 with a byte order mark. Excel files are written without external libraries.
 - Attachments for bills are a placeholder until D-1.
+
+## DB-2B assumptions
+- Equipment is an inventory item of kind Equipment; there is no separate equipment table, so stock and maintenance have one owner.
+- A reading's status Not recorded and Not applicable need no reason; Unable to assess and Declined need one of at least 10 characters. A value can be stored only with status Recorded.
+- Girth is "lower is better" (swelling reduction) because the direction list has only higher or lower.
+- Starter outcome measures are reference data created by bootstrap (12 codes); an admin may edit or deactivate them but a second bootstrap never recreates edited ones.
+- Staff compensation (pay components) is available only to users with the Admin permission until the HR phase defines finer HR permission keys.
+- Weekly off days are recorded on the staff member; the HR phase will use them for attendance and shifts. They do not change calendar availability yet (working hours still decide that).
+- Priority is a registration label only; it changes no queue order yet.

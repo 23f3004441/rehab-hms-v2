@@ -199,3 +199,13 @@ All state-changing routes (`POST`, `PUT`, `PATCH`, `DELETE`) require header `X-R
 | `GET` | `/api/exports/{report}` | per report | `format=csv\|xlsx`; reports invoices, payments, refunds, receivables, payables, expenses, day_close, collections_by_mode; same filters as the screen; audited as `export.downloaded` |
 
 `POST /api/refunds/{id}/process` now also returns `409 BUSINESS_DATE_CLOSED` when today is closed.
+
+## DB-2B endpoints (router `admin_db2b.py`; permission `admin` unless stated)
+- `GET /api/catalogues/db2b-options`: dropdown values for the new fields (blood groups, marital statuses, priorities, equipment statuses, sample types, employment types, weekdays, pay component kinds, observation statuses, reason-required statuses, body sides, departments).
+- `GET/POST /api/catalogues/diagnostic-centres`, `PUT /api/catalogues/diagnostic-centres/{id}`, `POST .../{id}/deactivate`: centre catalogue (search `q`, `include_inactive`).
+- `GET/POST /api/catalogues/therapy-templates`, `PUT .../{id}`, `POST .../{id}/deactivate`: templates with an ordered exercise list (the list in a PUT replaces the old one).
+- `GET /api/catalogues/equipment/due-soon?days=`: active, non-retired equipment overdue or due within `days` (default: setting `equipment_due_soon_days`, 14). Each row has days_until_due and state (overdue, due_soon).
+- `GET/PUT /api/staff/{id}/pay-components`: allowances and default deductions; PUT replaces the full list, amounts are entered as `amount_rupees`, the server returns paise and the totals.
+- `GET /api/outcome-measures/suggest?text=` (permission `assessment` view): keyword suggestions only; nothing is created.
+- Extended: patient create and update accept the seven patient fields; exercises accept default_sets and default_reps; inventory items accept the equipment fields; lab tests accept sample_type, fasting_required, turnaround_hours; outcome measures accept version, uses_region, uses_side, uses_movement, keywords; staff create and PATCH accept department_id, employment_type, weekly_off.
+- Reading rules live in `app/services/measure_rules.py` (`validate_reading`, `suggest_measures`); the assessment and session phases must call `validate_reading` before writing a reading.

@@ -550,3 +550,40 @@ def test_consistency_day_close_and_expenses_same_number_everywhere(api_env, monk
 
 def test_consistency_reports_revenue_placeholder() -> None:
     pytest.skip("needs Billing")
+
+
+def test_consistency_db2b_patient_fields_and_equipment_same_everywhere(api_env) -> None:
+    """DB-2B: patient fields read the same on detail, search, database and audit; equipment due list equals the database."""
+    import json
+    from datetime import timedelta
+
+    from sqlalchemy import text
+
+    from app.core import config as config_mod
+    from tests.conftest import CSRF_HEADERS, api_login
+
+    client, engine, _ = api_env
+    assert api_login(client).status_code == 200
+    created = client.post("/api/patients", json={
+        "full_name": "Kavya Reddy", "date_of_birth": "1985-07-09", "sex": "female", "phone": "9812345670", "address_line": "2 Park Lane",
+        "city": "Hyderabad", "pincode": "500001", "id_type_value": "Aadhaar", "id_number": "3456 7890 1234",
+        "email": "kavya@example.com", "blood_group": "A+", "priority": "high", "known_conditions": "Hypertension",
+    }, headers=CSRF_HEADERS).json()
+    pid = created["id"]
+    upd = client.put(f"/api/patients/{pid}", json={"priority": "urgent", "reason": "Escalated after the doctor review"}, headers=CSRF_HEADERS)
+    assert upd.status_code == 200, upd.text
+    detail = client.get(f"/api/patients/{pid}").json()
+    with engine.connect() as c:
+        row = c.execute(text("SELECT blood_group, priority, email, known_conditions FROM patient WHERE id=:i"), {"i": pid}).one()
+        after = json.loads(c.execute(text("SELECT after_json FROM audit_log WHERE action='patient.update' AND entity_id=:i ORDER BY id DESC LIMIT 1"), {"i": pid}).scalar_one())
+    assert (detail["blood_group"], detail["priority"], detail["email"], detail["known_conditions"]) == tuple(row) == ("A+", "urgent", "kavya@example.com", "Hypertension")
+    assert (after["blood_group"], after["priority"]) == ("A+", "urgent")
+    today = config_mod.utc_now().date()
+    for name, offset in (("Ultrasound", -3), ("TENS", 5), ("Treadmill", 90)):
+        res = client.post("/api/catalogues/inventory-items", json={"name": name, "kind": "equipment", "unit": "nos", "next_service_due": (today + timedelta(days=offset)).isoformat()}, headers=CSRF_HEADERS)
+        assert res.status_code == 201, res.text
+    for window, expected in ((14, 2), (120, 3), (1, 1)):
+        api = client.get("/api/catalogues/equipment/due-soon", params={"days": window}).json()["items"]
+        with engine.connect() as c:
+            sql = c.execute(text("SELECT COUNT(*) FROM inventory_item WHERE kind='equipment' AND next_service_due <= :lim"), {"lim": (today + timedelta(days=window)).isoformat()}).scalar_one()
+        assert len(api) == sql == expected

@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from .core import ADMIN_PASSWORD, ADMIN_USER, Ctx, call, try_call
+from . import db2b_flow
 from .setup import person_name
 
 _D = [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 4, 0, 6, 7, 8, 9, 5], [2, 3, 4, 0, 1, 7, 8, 9, 5, 6], [3, 4, 0, 1, 2, 8, 9, 5, 6, 7], [4, 0, 1, 2, 3, 9, 5, 6, 7, 8],
@@ -41,6 +42,7 @@ def register_patient(ctx: Ctx, day, client, minor: bool = False) -> dict:
         "city": city, "state": state, "pincode": f"{pin}{rng.randint(10, 99)}",
         "referral_source_value": rng.choice(ctx.options["referral_sources"])["value"] if ctx.options["referral_sources"] else None,
     }
+    body.update(db2b_flow.patient_extras(ctx, seq))
     if minor:
         body["no_id_basis"] = None
         body["id_type_value"], body["id_number"] = "Aadhaar", aadhaar(rng)

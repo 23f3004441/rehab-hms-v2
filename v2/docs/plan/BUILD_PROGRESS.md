@@ -9,8 +9,8 @@ Baseline known gaps from earlier reports: dashboard cards do not pass the date f
 ## Phase table (status: NEXT, IN PROGRESS, DONE)
 | # | Phase | Branch | Status | Commit | Tests (passed/failed/skipped) | Notes |
 |---|-------|--------|--------|--------|-------------------------------|-------|
-| P1 | DB-2B schema | v2/db-2b | IN PROGRESS | | | |
-| P2 | M-1 reports framework, management dashboard, Home | v2/reports-1 | PENDING | | | |
+| P1 | DB-2B schema | v2/db-2b | DONE | see Phase log | 668 passed / 0 failed / 2 skipped (full suite, xdist -n 4); 27 new tests (26 in test_db2b.py + 1 consistency) + 4 front end smoke checks | 12 starter measures, 4 new tables, 9 altered, 0 views changed |
+| P2 | M-1 reports framework, management dashboard, Home | v2/reports-1 | NEXT | | | |
 | P3 | M-2 finance reports | v2/reports-2 | PENDING | | | |
 | P4 | D-1 documents service | v2/documents | PENDING | | | |
 | P5 | Phase 5 vitals and assessment | v2/assessment | PENDING | | | |
@@ -41,18 +41,29 @@ Decisions:
 ## Init notes (fill on first run)
 - xdist result: pytest-xdist 3.8.0 installed in .venv. tests/test_billing_b3_packages.py: 50 passed normal (190s) and 50 passed with -n 4 (165s). Same count, so xdist is USED for full suites.
 - Test command (from v2/backend): ..\..\.venv\Scripts\python.exe -m pytest <files> -q -p no:cacheprovider -o pythonpath=.   (the -o pythonpath=. is REQUIRED: repo-root pyproject.toml puts the OLD backend on the path and breaks imports). Add -n 4 for the full suite.
-- Demo DB files created:
+- Demo DB files created: v2/hospai_v2_demo_db2b.db (medium, built at end of P1; admin / DemoAdmin!2026; not committed). Tools added: v2/scripts/browser_check.py (headless Edge walk with console error capture, per-phase step lists; run from v2 with --base --user --password --phase).
 
 ## Decisions log
-(builder appends: date, phase, decision)
+- 2026-12-11 P1: test run command needs `-o pythonpath=.` (see init notes). Full suite 668 passed in about 11.5 minutes with `-n 4`.
+- 2026-12-11 P1: tests/test_migrations_and_bootstrap.py had an unstaged local edit (table count 119, CRLF) that is not mine. I committed only my own lines in it (tables 123, settings 23) through the index and left the rest of the working-copy edit unstaged, as instructed.
+- 2026-12-11 P1: counts in test_seed_demo (audit lines 11 to 15) and test_v1_validation (rules 49 to 52, sample values for 3 new rules) were updated because this phase adds audit lines and validation rules. No test was weakened.
+- 2026-12-11 P1: staff pay components are entered as amount_rupees (server converts and returns paise and totals), shown through formatMoney. Only the Admin permission can read or edit them for now.
+- 2026-12-11 P1: new catalogues (diagnostic centres, therapy templates, equipment service due) are categories inside Admin, Catalogues; equipment fields live in the Inventory items form and appear only when Kind is Equipment.
 
 ## Known gaps log
-(builder appends: phase, gap, reason)
+- P1: measure_reading rules (`validate_reading`) are implemented and tested but no screen writes readings yet; the assessment phase (P5) must call it. Reason: readings belong to assessment.
+- P1: weekly off, priority and employment type are stored and shown only; attendance, queue order and payroll use them in later phases (HR, Reports).
+- P1: patient list and calendar screens do not yet show blood group or priority; they are on the record and edit screens. Reason: kept list columns unchanged to avoid layout churn; revisit in P-2 (patient extras).
+- P1: browser check cannot test pre-selected dropdowns and ticked boxes in the fake-DOM smoke script, so that was covered by the headless Edge walk (no console errors).
 
 ## New permission keys log
-(builder appends)
+- P1: none (new endpoints use existing `admin` and `assessment` keys). New setting key: equipment_due_soon_days (default 14). New code prefixes: DGC (diagnostic centre), TPL (therapy template).
 
 ## Parity checklist per phase
-(builder appends: old feature, v2 location, status)
+P1 (old app patient model, backend/app/models.py): blood_group = patient.blood_group DONE; priority = patient.priority DONE; payer_type = corporate account and billing (earlier phases) DONE; gender, dob, phone, Aadhaar, alt id = already in v2 DONE; email, marital status, referring doctor, referral centre, known conditions = DB-2B DONE. Old care_setting, clinical_stage, admission_status, care_plan_status, therapy_status, financial_status, followup_status are derived statuses in v2 (workflow chip in P8, not stored) so they are intentionally not added.
+
+## Phase log
+- P1 DB-2B: branch v2/db-2b, commits 2017dc2 (schema), then services, tests, frontend, demo, docs (see git log), pushed. Test checklist: v2/docs/modules/db2b/TEST_CHECKLIST_DB2B.md. Test map: v2/docs/modules/db2b/DB2B_TEST_MAP.md. Front end smoke: v2/scripts/smoke_frontend_db2b.mjs. End state: fresh DB API story passed; headless Edge walk of 14 steps passed with 0 console errors. alembic check clean (on a temp DB at head).
 
 ## Where I stopped (only when a phase is IN PROGRESS)
+None. Next: P2 (v2/reports-1), branch from v2/db-2b.

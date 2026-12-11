@@ -130,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
     url = f"sqlite:///{db_path.as_posix()}" if args.append else prepare_database(db_path)
     os.environ["DATABASE_URL"] = url
     from app.main import create_app
-    from seed_demo import audit, setup, sim
+    from seed_demo import audit, db2b_flow, setup, sim
 
     app = create_app(url)
     ctx = None
@@ -145,6 +145,7 @@ def main(argv: list[str] | None = None) -> int:
                 setup.create_people(ctx, history)
                 setup.create_catalogue(ctx)
                 setup.create_corporates(ctx)
+                db2b_flow.create_reference(ctx)
                 save_state(ctx, state_file)
             sim.run(ctx, args.size)
         except SeedError as exc:

@@ -80,3 +80,6 @@ Delete `v2/hospai_v2_demo.db` and `v2/hospai_v2_demo.db.state.json`, then run th
 
 - Therapy session visits have no booking endpoint yet (the care plan module is pending), so the generator inserts those visit rows the same way the test suite does, then uses the real check in and complete endpoints.
 - Demo accounts use a cheap password hash so the generator stays fast. Do not reuse this setup for real data.
+
+## DB-2B additions to the demo data
+Created through the real endpoints by `scripts/seed_demo/db2b_flow.py`: 3 diagnostic centres, 10 exercises with default sets and reps, 3 therapy templates, 5 equipment items with service dates (one overdue, two due soon, two not due), 4 lab tests with sample type, fasting and turnaround, department, employment type and weekly off on every staff member, allowances and a deduction for therapists and front desk staff. Patients carry blood group (about 80 percent), marital status, priority, email, known conditions and referring doctor in realistic proportions. The audit adds lines p to s. Demo file for this phase: `hospai_v2_demo_db2b.db`.

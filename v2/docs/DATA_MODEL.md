@@ -4565,3 +4565,21 @@ B-4 adds no table and no column. It uses the DB-2A tables as follows.
 - `expense_payment`: one row per payment, `business_date` decides the day close it belongs to.
 - `day_close`: one row per branch and date. `expected_cash_paise`, `counted_cash_paise` and `variance_paise` are the cash figures. `snapshot_json` holds the per-mode table (collected, refunds, expense payments, expected, counted, difference), warnings at close and the close and reopen history. `status` is `closed` or `reopened`. A reopened day is closed again by updating the same row.
 - Service rules S3 (closed day blocks payments) now also covers refund payout (`process_refund`) and expense payments. S16 is implemented in `dayclose_service.figures`.
+
+## 3N. DB-2B additions (migration 0016_db_2b: 4 new tables, 9 altered tables, no new views)
+
+New tables
+- `diagnostic_centre` (code DGC-, branch_id, name, contact_person, phone, email, address, is_active): external centre catalogue; `external_referral.diagnostic_centre_id` (nullable FK) links a referral to it, `external_lab_name` stays.
+- `therapy_template` (code TPL-, branch_id, name, body_region, note_text, modalities, is_active) and `therapy_template_exercise` (template_id, exercise_id, sets, reps, sort_order; unique per template and exercise): saved session note templates.
+- `staff_pay_component` (staff_id, kind allowance or deduction, name, amount_paise, is_active; unique per staff, kind, name): default allowances and deductions read by payroll in the HR phase.
+
+Altered tables (all additive)
+- `patient`: email, blood_group (A+ ... O-, unknown), marital_status, priority (normal, high, urgent; default normal), referring_doctor, referral_centre, known_conditions. Existing `referred_by` and `referral_source_value` are untouched.
+- `outcome_measure`: version (default 1), uses_region, uses_side, uses_movement, keywords.
+- `measure_reading`: value is now nullable; observation_status (recorded, not_recorded, not_applicable, unable_to_assess, declined), status_reason, body_region, side (reuses BodySide: left, right, both, na), movement, method, measure_version. CHECKs: value present exactly when status is recorded; unable_to_assess and declined need a reason of 10 or more characters.
+- `inventory_item`: serial_number, last_service_date, next_service_due, equipment_status (in_service, under_maintenance, out_of_service, retired). CHECK: these fields exist only when kind = equipment; next service cannot precede last service.
+- `exercise`: default_sets (1 to 50), default_reps (1 to 500).
+- `lab_test`: sample_type (blood, serum, urine, stool, swab, sputum, fluid, tissue, other), fasting_required, turnaround_hours (1 to 2160).
+- `staff`: employment_type (full_time, part_time, contract, consultant, visiting, intern), weekly_off (comma separated weekday keys in Monday to Sunday order). `staff.department_id` already existed and is now exposed in the staff API.
+
+Migration notes: patient and staff use plain ADD COLUMN so their expression indexes survive; other tables use batch mode and the migration saves, drops and recreates all SQLite views around the rebuild (no view definition changed).
