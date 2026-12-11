@@ -31,7 +31,7 @@ export function rupeesText(paise) {
   return `${whole}.${String(rem).padStart(2, "0")}`;
 }
 
-function modeOptions(options, blank) {
+export function modeOptions(options, blank) {
   const opts = blank ? [{ value: "", label: blank }] : [];
   for (const m of options.payment_methods || []) opts.push({ value: m.value, label: m.label });
   return opts;
@@ -317,6 +317,48 @@ export async function openRefundRequestModal(ctx, { patient, onDone }) {
 
 // ---------------------------------------------------------------- registration fee card
 
+/** Fields shared by the registration fee card and the post-registration prompt. */
+export function feeCollectFields(options) {
+  return [
+    createFormField({ id: "fee-mode", fieldName: "method_value", label: "Payment mode", type: "select", required: true, options: modeOptions(options, "Choose a mode") }),
+    createFormField({ id: "fee-ref", fieldName: "reference", label: "Reference", rule: "short_text", help: "Needed for every mode except cash." }),
+  ];
+}
+
+export function feeWaiveFields(options) {
+  return [
+    createFormField({
+      id: "fee-reason",
+      fieldName: "reason_value",
+      label: "Reason",
+      type: "select",
+      required: true,
+      options: [{ value: "", label: "Choose a reason" }].concat(options.discount_reasons.map((r) => ({ value: r.value, label: r.label }))),
+    }),
+    createFormField({ id: "fee-note", fieldName: "note", label: "Note (optional)", type: "textarea", rule: "long_text" }),
+  ];
+}
+
+export function feeCollectBody(form) {
+  return { action: "collect", payment: { method_value: form.querySelector("#fee-mode").value, reference: form.querySelector("#fee-ref").value.trim() || null } };
+}
+
+export function feeWaiveBody(form) {
+  return { action: "waive", waiver: { reason_value: form.querySelector("#fee-reason").value, note: form.querySelector("#fee-note").value.trim() || null } };
+}
+
+/** Send one registration fee action, asking for an approver when a waiver needs one. Returns null if cancelled. */
+export function sendRegistrationFee(patientId, body) {
+  return withApprover(
+    (approver) => {
+      const payload = approver && body.waiver ? { ...body, waiver: { ...body.waiver, approver } } : body;
+      return apiRequest(`/api/billing/patients/${patientId}/registration-fee`, { method: "POST", body: payload });
+    },
+    { codes: ["WAIVER_APPROVAL_REQUIRED"], title: "Waiver approval", message: "Waiving the fee needs an approver. Enter their username and password." }
+  );
+}
+
+
 /**
  * Registration fee card: status comes from billing_interface through the account endpoint.
  * Reception can collect or bill to account. Waiving always needs an approver.
@@ -336,13 +378,7 @@ export async function buildRegistrationFeeCard(ctx, { patient, onChange }) {
 
   async function act(body, doneMessage) {
     try {
-      const done = await withApprover(
-        (approver) => {
-          const payload = approver && body.waiver ? { ...body, waiver: { ...body.waiver, approver } } : body;
-          return apiRequest(`/api/billing/patients/${patient.id}/registration-fee`, { method: "POST", body: payload });
-        },
-        { codes: ["WAIVER_APPROVAL_REQUIRED"], title: "Waiver approval", message: "Waiving the fee needs an approver. Enter their username and password." }
-      );
+      const done = await sendRegistrationFee(patient.id, body);
       if (!done) return;
       showToast(doneMessage);
       if (onChange) await onChange();
@@ -356,8 +392,7 @@ export async function buildRegistrationFeeCard(ctx, { patient, onChange }) {
     const errorBox = el("div", { class: "error-box hidden" });
     const form = el("form", { class: "stack-gap", novalidate: "novalidate" }, [
       errorBox,
-      createFormField({ id: "fee-mode", fieldName: "method_value", label: "Payment mode", type: "select", required: true, options: modeOptions(options, "Choose a mode") }),
-      createFormField({ id: "fee-ref", fieldName: "reference", label: "Reference", rule: "short_text", help: "Needed for every mode except cash." }),
+      ...feeCollectFields(options),
       el("div", { class: "inline-gap" }, [el("button", { type: "submit", class: "btn btn-primary", text: "Collect fee" })]),
     ]);
     const modal = openModal({ title: "Collect registration fee", body: form });
@@ -368,7 +403,7 @@ export async function buildRegistrationFeeCard(ctx, { patient, onChange }) {
       try {
         const res = await apiRequest(`/api/billing/patients/${patient.id}/registration-fee`, {
           method: "POST",
-          body: { action: "collect", payment: { method_value: form.querySelector("#fee-mode").value, reference: form.querySelector("#fee-ref").value.trim() || null } },
+          body: feeCollectBody(form),
         });
         modal.close();
         showToast(`Registration fee collected. Receipt ${res.receipt_number}.`);
@@ -384,15 +419,7 @@ export async function buildRegistrationFeeCard(ctx, { patient, onChange }) {
     const errorBox = el("div", { class: "error-box hidden" });
     const form = el("form", { class: "stack-gap", novalidate: "novalidate" }, [
       errorBox,
-      createFormField({
-        id: "fee-reason",
-        fieldName: "reason_value",
-        label: "Reason",
-        type: "select",
-        required: true,
-        options: [{ value: "", label: "Choose a reason" }].concat(options.discount_reasons.map((r) => ({ value: r.value, label: r.label }))),
-      }),
-      createFormField({ id: "fee-note", fieldName: "note", label: "Note (optional)", type: "textarea", rule: "long_text" }),
+      ...feeWaiveFields(options),
       el("div", { class: "inline-gap" }, [el("button", { type: "submit", class: "btn btn-primary", text: "Waive fee" })]),
     ]);
     const modal = openModal({ title: "Waive registration fee", body: form });
@@ -402,7 +429,7 @@ export async function buildRegistrationFeeCard(ctx, { patient, onChange }) {
       if (!validateForm(form, errorBox)) return;
       modal.close();
       await act(
-        { action: "waive", waiver: { reason_value: form.querySelector("#fee-reason").value, note: form.querySelector("#fee-note").value.trim() || null } },
+        feeWaiveBody(form),
         "Registration fee waived."
       );
     });

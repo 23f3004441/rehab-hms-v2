@@ -968,6 +968,8 @@ def patient_billing_account(db: Session, ctx: CurrentUser, patient_id: int) -> d
         .select_from(Invoice)
         .where(Invoice.patient_id == patient_id, Invoice.status == "draft", Invoice.branch_id == ctx.branch_id)
     )
+    fee_service = _active_service(db, ctx, "registration")
+    fee_price = resolve_rate(db, fee_service, _today(ctx), branch_id=ctx.branch_id).price_paise if fee_service is not None else None
     return {
         "patient": {"id": patient.id, "code": patient.code, "full_name": patient.full_name},
         "billed_paise": acct.billed_paise,
@@ -977,6 +979,7 @@ def patient_billing_account(db: Session, ctx: CurrentUser, patient_id: int) -> d
         "waived_paise": acct.waived_paise,
         "dues_paise": acct.dues_paise,
         "registration_fee_status": billing_interface.get_registration_fee_status(db, patient_id),
+        "registration_fee_price_paise": fee_price,
         "draft_invoices": int(drafts or 0),
     }
 

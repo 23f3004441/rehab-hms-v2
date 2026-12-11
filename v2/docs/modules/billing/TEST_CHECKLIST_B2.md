@@ -55,3 +55,9 @@ Make three users: a Reception user, a Finance Manager user and admin (Admin area
 
 ## Console
 27. Press F12, Console tab, while doing the above: no red errors. The terminal running the app shows no "Traceback" and no lines ending in 500.
+
+## Registration fee prompt after saving a patient
+28. Admin, Billing, Services: make sure a Registration fee service has a price. As Reception, Register patient and save. A "Registration fee" window opens with the patient name and code, the fee amount and the status "Not charged". Press Skip for now: the patient record opens and its fee card still works.
+29. Register another patient. Press Collect now, choose a payment mode (a non-cash mode asks for a reference), press Collect fee. You see the receipt number with Print receipt and Continue. Press Continue: the record shows the fee as Paid. Press Collect fee twice quickly on another patient: only one receipt exists.
+30. Register a patient and press Bill to account: the record opens with the Registration fee "Due" chip. Register another, press Waive, choose a reason; as a user without the approval key you are asked for an approver username and password.
+31. Press Escape in the window: same as Skip for now. Remove the Registration fee price (or deactivate the service) and register a patient: the window says an administrator must set the fee, with one Continue button. Sign in as a user without billing access: no window, the patient is saved as before.

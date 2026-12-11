@@ -1188,3 +1188,13 @@ def test_i_unauthenticated_and_csrf_on_collections(api_env) -> None:
     assert client.get("/api/refunds").status_code == 401
     assert api_login(client).status_code == 200
     assert client.post("/api/payments", json={}).status_code in (403, 422)
+
+
+def test_e_account_returns_registration_fee_price_from_the_service(fee_story: Story) -> None:
+    data = fee_story.client.get(f"/api/billing/patients/{fee_story.patient['id']}/account").json()
+    assert data["registration_fee_price_paise"] == 20000 and data["registration_fee_status"] == "not_charged"
+
+
+def test_e_account_registration_fee_price_is_null_without_a_service(story: Story) -> None:
+    data = story.client.get(f"/api/billing/patients/{story.patient['id']}/account").json()
+    assert data["registration_fee_price_paise"] is None

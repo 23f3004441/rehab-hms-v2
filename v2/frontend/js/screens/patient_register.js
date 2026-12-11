@@ -16,6 +16,7 @@ import {
   normalizeControlValue,
   validateForm,
 } from "../validate.js";
+import { openRegistrationFeePrompt } from "../billing_reg_fee_prompt.js";
 
 function calcAgeOnToday(dobStr) {
   if (!dobStr) return null;
@@ -533,6 +534,11 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
           ]),
         ])
       );
+      openRegistrationFeePrompt(ctx, { patient })
+        .then((shown) => {
+          if (shown) ctx.navigate({ view: "patient-record", patientId: patient.id });
+        })
+        .catch(() => {});
     }
 
     function renderAlreadyRegisteredView(existing) {
