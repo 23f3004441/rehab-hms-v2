@@ -519,6 +519,8 @@ def _apply_equipment_update(row: InventoryItem, payload) -> None:
     if "equipment_status" in sent:
         eq_status = payload.equipment_status.value if payload.equipment_status else None
     if new_kind != InventoryKind.EQUIPMENT.value:
+        if "equipment_status" not in sent:
+            eq_status = None  # moving an item away from Equipment drops its automatic status
         if any(v is not None for v in (serial, last_service, next_due, eq_status)):
             raise FieldValidationError(
                 {"serial_number": "Serial number and service details apply only to items of kind Equipment."}
