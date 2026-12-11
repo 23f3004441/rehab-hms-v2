@@ -68,7 +68,7 @@ class CorporateRateRequest(StrictRequestModel):
     effective_from: date
     effective_to: date | None = None
 
-    @field_validator("price_rupees")
+    @field_validator("price_rupees", mode="before")
     @classmethod
     def _v_price(cls, v: Any) -> Any:
         if isinstance(v, (bool, float)):
@@ -95,7 +95,7 @@ class CorporatePaymentRequest(StrictRequestModel):
     business_date: date | None = None
     allocations: list[AllocationIn] = Field(min_length=1, max_length=100)
 
-    @field_validator("amount_rupees")
+    @field_validator("amount_rupees", mode="before")
     @classmethod
     def _v_amount(cls, v: Any) -> Any:
         if isinstance(v, (bool, float)):
@@ -148,7 +148,7 @@ class FollowupCreateRequest(StrictRequestModel):
         assert cleaned is not None
         return cleaned
 
-    @field_validator("promised_rupees")
+    @field_validator("promised_rupees", mode="before")
     @classmethod
     def _v_promised(cls, v: Any) -> Any:
         if v is None or v == "":
@@ -178,7 +178,7 @@ class ConsolidatedPaymentRequest(StrictRequestModel):
     reference: str | None = None
     business_date: date | None = None
 
-    @field_validator("amount_rupees")
+    @field_validator("amount_rupees", mode="before")
     @classmethod
     def _v_amount(cls, v: Any) -> Any:
         if isinstance(v, (bool, float)):

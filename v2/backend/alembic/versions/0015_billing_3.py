@@ -116,6 +116,14 @@ def upgrade() -> None:
     with op.batch_alter_table('receivable_followup', schema=None) as batch_op:
         batch_op.add_column(sa.Column('promised_on', sa.Date(), nullable=True))
         batch_op.add_column(sa.Column('promised_paise', sa.Integer(), nullable=True))
+    with op.batch_alter_table('package_session_use', schema=None) as batch_op:
+        batch_op.create_check_constraint(op.f('ck_package_session_use_reversed_has_reason'), "status != 'reversed' OR reversed_reason IS NOT NULL")
+    with op.batch_alter_table('receivable_followup', schema=None) as batch_op:
+        batch_op.create_check_constraint(op.f('ck_receivable_followup_promised_paise_positive'), 'promised_paise IS NULL OR promised_paise > 0')
+        batch_op.create_check_constraint(
+            op.f('ck_receivable_followup_promise_needs_date_and_amount'),
+            "status != 'promised' OR (promised_on IS NOT NULL AND promised_paise IS NOT NULL)",
+        )
     op.execute(sa.text(_PATIENT_BALANCE_B3))
     op.execute(sa.text(_PACKAGE_BALANCE_B3))
 
@@ -123,6 +131,11 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute(sa.text('DROP VIEW IF EXISTS v_package_balance'))
     op.execute(sa.text('DROP VIEW IF EXISTS v_patient_balance'))
+    with op.batch_alter_table('receivable_followup', schema=None) as batch_op:
+        batch_op.drop_constraint(op.f('ck_receivable_followup_promise_needs_date_and_amount'), type_='check')
+        batch_op.drop_constraint(op.f('ck_receivable_followup_promised_paise_positive'), type_='check')
+    with op.batch_alter_table('package_session_use', schema=None) as batch_op:
+        batch_op.drop_constraint(op.f('ck_package_session_use_reversed_has_reason'), type_='check')
     
     with op.batch_alter_table('receivable_followup', schema=None) as batch_op:
         batch_op.drop_column('promised_paise')

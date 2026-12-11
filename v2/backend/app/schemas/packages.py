@@ -34,7 +34,7 @@ class PackageUpsertRequest(StrictRequestModel):
         assert cleaned is not None
         return cleaned
 
-    @field_validator("price_rupees")
+    @field_validator("price_rupees", mode="before")
     @classmethod
     def _v_price(cls, v: Any) -> Any:
         if isinstance(v, (bool, float)):

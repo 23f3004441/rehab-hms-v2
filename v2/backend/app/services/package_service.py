@@ -97,6 +97,8 @@ def list_packages(db: Session, ctx: CurrentUser, *, q: str | None, include_inact
 
 
 def upsert_package(db: Session, ctx: CurrentUser, payload: PackageUpsertRequest, package_id: int | None) -> dict:
+    if package_id is not None and db.scalar(select(Package.id).where(Package.id == package_id, Package.branch_id == ctx.branch_id)) is None:
+        raise _err(status.HTTP_404_NOT_FOUND, "PACKAGE_NOT_FOUND", "Package not found.")
     fields: dict[str, str] = {}
     if payload.department_id is not None:
         ok = db.scalar(
@@ -236,7 +238,8 @@ def measures(db: Session, ctx: CurrentUser, purchase_id: int) -> dict:
         "collected_paise": b["collected_paise"],
         "recognised_paise": recognised,
         "deferred_paise": deferred,
-        "receivable_paise": b["receivable_paise"],
+        "receivable_paise": max(0, b["receivable_paise"]),
+        "overpaid_paise": max(0, -b["receivable_paise"]),
         "advance_applied_paise": advance_applied,
         "refunded_paise": refunded,
         "adjustment_paise": b["adjustment_paise"],

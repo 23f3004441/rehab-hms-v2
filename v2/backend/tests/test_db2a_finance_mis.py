@@ -763,7 +763,8 @@ def test_s16_package_balance(w: World) -> None:
     purchase = w.purchase(pkg.id, sessions_total=5)
     for status in ("used", "used", "reversed"):
         w.add(PackageSessionUse(package_purchase_id=purchase.id, appointment_id=w.appointment().id, used_on=TODAY,
-                                by_staff_id=w.staff.id, status=status))
+                                by_staff_id=w.staff.id, status=status,
+                                reversed_reason="Reversed in test" if status == "reversed" else None))
     row = w.db.execute(
         text("SELECT sessions_total, sessions_used, sessions_remaining FROM v_package_balance WHERE purchase_id = :p"),
         {"p": purchase.id},
@@ -778,7 +779,8 @@ def test_s16_expense_balance_excludes_reversed_payments(w: World) -> None:
     exp = w.expense(w.expense_category().id, amount_paise=10000, tax_paise=1800)
     for amount, status in ((3000, "valid"), (2000, "valid"), (5000, "reversed")):
         w.add(ExpensePayment(expense_id=exp.id, business_date=TODAY, amount_paise=amount, method_value="Cash",
-                             paid_by_staff_id=w.staff.id, status=status))
+                             paid_by_staff_id=w.staff.id, status=status,
+                                reversed_reason="Reversed in test" if status == "reversed" else None))
     row = w.db.execute(
         text("SELECT total_paise, paid_paise, outstanding_paise FROM v_expense_balance WHERE expense_id = :e"), {"e": exp.id}
     ).one()
