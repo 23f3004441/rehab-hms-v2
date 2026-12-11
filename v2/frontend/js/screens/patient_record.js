@@ -1,6 +1,7 @@
 import { apiRequest } from "../api.js";
 import { APPOINTMENT_KIND_PROSE_LABELS, formatAppointmentKindLabel, formatEpisodeRoleLabel } from "../labels.js";
 import { buildRegistrationFeeCard } from "../billing_forms.js";
+import { buildPatientExtraFields, patientExtraSummaryItems } from "../patient_extras.js";
 import { openSellPackageModal } from "../billing_packages.js";
 import { openBookingDrawer, openRescheduleModal } from "./calendar_booking.js";
 import {
@@ -247,6 +248,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
       options: [{ value: "", label: "None" }, ...(opts.referral_sources || [])],
     });
     const fRefBy = createFormField({ id: "ed-pt-ref-by", fieldName: "referred_by", label: "Referred by", rule: "short_text", value: patient.referred_by || "" });
+    const extras = buildPatientExtraFields("ed-pt-x", patient);
     const fReason = createFormField({
       id: "ed-pt-reason",
       fieldName: "reason",
@@ -297,6 +299,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
               id_number: idNumCtrl.value.trim() || null,
               referral_source_value: fRefSrc.querySelector("#ed-pt-ref-src").value || null,
               referred_by: fRefBy.querySelector("#ed-pt-ref-by").value.trim() || null,
+              ...extras.read(),
               reason: fReason.querySelector("#ed-pt-reason").value.trim() || null,
             },
           });
@@ -309,7 +312,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
           submitBtn.disabled = false;
         }
       },
-    }, [errorBox, fName, fDob, fSex, fPhone, fAddr, fCity, fState, fPin, fIdType, fIdNum, fRefSrc, fRefBy, fReason, submitBtn]);
+    }, [errorBox, fName, fDob, fSex, fPhone, fAddr, fCity, fState, fPin, fIdType, fIdNum, fRefSrc, fRefBy, extras.node, fReason, submitBtn]);
 
     const drawer = openDrawer({ title: "Edit patient details", body: form });
   }
@@ -966,6 +969,7 @@ export function renderPatientRecordScreen(container, ctx, patientId) {
         el("li", { text: `Branch: ${patient.home_branch_name || patient.home_branch_id}` }),
         el("li", { text: `Referral source: ${patient.referral_source_value || "-"}` }),
         el("li", { text: `Referred by: ${patient.referred_by || "-"}` }),
+        ...patientExtraSummaryItems(patient),
         patient.deactivated_reason ? el("li", { text: `Deactivation reason: ${patient.deactivated_reason}` }) : null,
       ]),
     ]);

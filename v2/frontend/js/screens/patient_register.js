@@ -17,6 +17,7 @@ import {
   validateForm,
 } from "../validate.js";
 import { openRegistrationFeePrompt } from "../billing_reg_fee_prompt.js";
+import { buildPatientExtraFields } from "../patient_extras.js";
 
 function calcAgeOnToday(dobStr) {
   if (!dobStr) return null;
@@ -203,6 +204,8 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
       options: [{ value: "", label: "Select referral source" }, ...(options.referral_sources || [])],
     });
     const fReferredBy = createFormField({ id: "reg-referred-by", fieldName: "referred_by", label: "Referred by", rule: "short_text" });
+
+    const extras = buildPatientExtraFields("reg-x", prefill || {});
 
     // Optional allergies list
     const allergyRowsHost = el("div", { class: "stack-gap" });
@@ -391,6 +394,7 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
         no_id_basis: isMinor && childNoIdChk.checked ? "child_with_guardian" : null,
         referral_source_value: fRefSource.querySelector("#reg-ref-source").value || null,
         referred_by: fReferredBy.querySelector("#reg-referred-by").value.trim() || null,
+        ...extras.read(),
         guardians,
         allergies,
         confirm_not_duplicate: confirmOverride,
@@ -466,6 +470,7 @@ export function renderPatientRegisterScreen(container, ctx, prefill = null) {
       cardWho,
       cardWhere,
       cardIdentity,
+      el("section", { class: "card stack-gap" }, [el("h2", { class: "section-heading", text: "More details (optional)" }), extras.node]),
       el("div", { class: "inline-gap" }, [
         saveBtn,
         el("button", {

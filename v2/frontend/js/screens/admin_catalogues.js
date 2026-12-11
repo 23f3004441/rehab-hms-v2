@@ -15,6 +15,7 @@ import {
   showToast,
 } from "../ui.js";
 import { applyFormApiErrors, validateControl, validateForm } from "../validate.js";
+import { EQUIPMENT_DUE_STATE_LABELS, EQUIPMENT_STATUS_LABELS, SAMPLE_TYPE_LABELS, labelFor, optionsFromLabels } from "../labels.js";
 
 const CATEGORIES = [
   { id: "services", label: "Services and prices", endpoint: "/api/catalogues/services", searchable: true, canDeactivate: true },
@@ -26,6 +27,9 @@ const CATEGORIES = [
   { id: "diagnoses", label: "Diagnoses", endpoint: "/api/catalogues/diagnoses", searchable: true, canDeactivate: true },
   { id: "measures", label: "Outcome measures", endpoint: "/api/catalogues/outcome-measures", searchable: true, canDeactivate: true },
   { id: "vital_ranges", label: "Vital ranges", endpoint: "/api/catalogues/vital-ranges", searchable: false, canDeactivate: false },
+  { id: "diagnostic_centres", label: "Diagnostic centres", endpoint: "/api/catalogues/diagnostic-centres", searchable: true, canDeactivate: true },
+  { id: "therapy_templates", label: "Therapy templates", endpoint: "/api/catalogues/therapy-templates", searchable: true, canDeactivate: true },
+  { id: "equipment_due", label: "Equipment service due", endpoint: "/api/catalogues/equipment/due-soon", searchable: false, canDeactivate: false, readOnly: true },
   { id: "ref_items", label: "Dropdown lists", endpoint: "/api/catalogues/ref-items", searchable: false, canDeactivate: true },
 ];
 
@@ -61,6 +65,8 @@ function getColumns(catId) {
         { label: "Code", render: (r) => el("span", { class: "mono", text: r.code }) },
         { label: "Name", key: "name" },
         { label: "Body region", key: "body_region" },
+        { label: "Default sets", render: (r) => (r.default_sets ?? "-") },
+        { label: "Default reps", render: (r) => (r.default_reps ?? "-") },
         { label: "Status", render: (r) => statusBadge(r.is_active) },
       ];
     case "inventory":
@@ -70,6 +76,8 @@ function getColumns(catId) {
         { label: "Kind", key: "kind" },
         { label: "Unit", key: "unit" },
         { label: "MRP (Rs.)", render: (r) => `Rs. ${r.mrp_rupees}` },
+        { label: "Serial number", render: (r) => r.serial_number || "-" },
+        { label: "Next service due", render: (r) => r.next_service_due || "-" },
         { label: "Status", render: (r) => statusBadge(r.is_active) },
       ];
     case "suppliers":
@@ -84,6 +92,9 @@ function getColumns(catId) {
         { label: "Code", render: (r) => el("span", { class: "mono", text: r.code }) },
         { label: "Name", key: "name" },
         { label: "Group", key: "group_name" },
+        { label: "Sample", render: (r) => (r.sample_type ? labelFor(SAMPLE_TYPE_LABELS, r.sample_type) : "-") },
+        { label: "Fasting", render: (r) => (r.fasting_required ? "Yes" : "No") },
+        { label: "Turnaround (hours)", render: (r) => (r.turnaround_hours ?? "-") },
         { label: "Parameters", render: (r) => String((r.parameters || []).length) },
         { label: "Price (Rs.)", render: (r) => `Rs. ${r.price_rupees}` },
         { label: "Status", render: (r) => statusBadge(r.is_active) },
@@ -100,7 +111,33 @@ function getColumns(catId) {
         { label: "Name", key: "name" },
         { label: "Direction", key: "direction" },
         { label: "Unit", key: "unit" },
+        { label: "Version", key: "version" },
         { label: "Status", render: (r) => statusBadge(r.is_active) },
+      ];
+    case "diagnostic_centres":
+      return [
+        { label: "Code", render: (r) => el("span", { class: "mono", text: r.code }) },
+        { label: "Name", key: "name" },
+        { label: "Contact person", render: (r) => r.contact_person || "-" },
+        { label: "Phone", render: (r) => r.phone || "-" },
+        { label: "Status", render: (r) => statusBadge(r.is_active) },
+      ];
+    case "therapy_templates":
+      return [
+        { label: "Code", render: (r) => el("span", { class: "mono", text: r.code }) },
+        { label: "Name", key: "name" },
+        { label: "Body region", render: (r) => r.body_region || "-" },
+        { label: "Exercises", render: (r) => String((r.exercises || []).length) },
+        { label: "Status", render: (r) => statusBadge(r.is_active) },
+      ];
+    case "equipment_due":
+      return [
+        { label: "Code", render: (r) => el("span", { class: "mono", text: r.code }) },
+        { label: "Equipment", key: "name" },
+        { label: "Serial number", render: (r) => r.serial_number || "-" },
+        { label: "Next service due", key: "next_service_due" },
+        { label: "Days left", render: (r) => String(r.days_until_due) },
+        { label: "State", render: (r) => el("span", { class: `badge ${r.state === "overdue" ? "badge-inactive" : "badge-active"}`, text: labelFor(EQUIPMENT_DUE_STATE_LABELS, r.state) }) },
       ];
     case "vital_ranges":
       return [
@@ -138,6 +175,7 @@ export function renderAdminCataloguesTab(container, ctx) {
     ref_list_keys: [],
   };
   let optionsLoaded = false;
+  let exerciseChoices = [];
   const canEdit = (ctx.me.permissions?.admin || "none") === "edit";
 
   const leftList = el("div", { class: "split-list" });
@@ -158,6 +196,8 @@ export function renderAdminCataloguesTab(container, ctx) {
     let labParams = isNew ? [] : [...(row.parameters || [])].map((p) => ({ ...p }));
     let labParamWrap = null;
     let diagCheckboxes = null;
+    let tplExercises = [];
+    let tplWrap = null;
 
     if (activeCatId === "services") {
       try {
@@ -188,6 +228,8 @@ export function renderAdminCataloguesTab(container, ctx) {
       fields.name = createFormField({ id: "cat-name", fieldName: "name", label: "Exercise name", rule: "short_text", value: row?.name || "", required: true, disabled: !canEdit });
       fields.body_region = createFormField({ id: "cat-region", fieldName: "body_region", label: "Body region", rule: "short_text", value: row?.body_region || "", disabled: !canEdit });
       fields.instructions = createFormField({ id: "cat-inst", fieldName: "instructions", label: "Instructions", type: "textarea", rule: "long_text", value: row?.instructions || "", disabled: !canEdit });
+      fields.default_sets = createFormField({ id: "cat-dsets", fieldName: "default_sets", label: "Default sets", rule: "default_sets", value: row?.default_sets ?? "", disabled: !canEdit, help: "Pre-filled when this exercise is added to a session. Optional." });
+      fields.default_reps = createFormField({ id: "cat-dreps", fieldName: "default_reps", label: "Default reps", rule: "default_reps", value: row?.default_reps ?? "", disabled: !canEdit });
       formNodes.push(...Object.values(fields));
     } else if (activeCatId === "inventory") {
       fields.name = createFormField({ id: "cat-name", fieldName: "name", label: "Item name", rule: "short_text", value: row?.name || "", required: true, disabled: !canEdit });
@@ -199,6 +241,22 @@ export function renderAdminCataloguesTab(container, ctx) {
       fields.tax_basis_points = createFormField({ id: "cat-tax-bp", fieldName: "tax_basis_points", label: "Tax basis points", type: "number", rule: "tax_basis_points", value: row?.tax_basis_points ?? 0, disabled: !canEdit });
       fields.requires_prescription = createFormField({ id: "cat-rx", fieldName: "requires_prescription", label: "Requires prescription", type: "checkbox", value: row?.requires_prescription || false, disabled: !canEdit });
       formNodes.push(...Object.values(fields));
+      const equipFields = {
+        serial_number: createFormField({ id: "cat-serial", fieldName: "serial_number", label: "Serial number", rule: "short_text", value: row?.serial_number || "", disabled: !canEdit }),
+        last_service_date: createFormField({ id: "cat-lastsvc", fieldName: "last_service_date", label: "Last service date", type: "date", value: row?.last_service_date || "", disabled: !canEdit }),
+        next_service_due: createFormField({ id: "cat-nextsvc", fieldName: "next_service_due", label: "Next service due", type: "date", value: row?.next_service_due || "", disabled: !canEdit }),
+        equipment_status: createFormField({ id: "cat-eqstatus", fieldName: "equipment_status", label: "Equipment status", type: "select", value: row?.equipment_status || "in_service", options: optionsFromLabels(EQUIPMENT_STATUS_LABELS), disabled: !canEdit }),
+      };
+      const equipBox = el("div", { class: "stack-gap" }, Object.values(equipFields));
+      const equipNote = el("div", { class: "muted", text: "Serial number and service dates apply only to items of kind Equipment." });
+      const syncEquip = () => {
+        const isEquip = fields.kind.querySelector("#cat-kind").value === "equipment";
+        equipBox.classList.toggle("hidden", !isEquip);
+        equipNote.classList.toggle("hidden", isEquip);
+      };
+      fields.kind.querySelector("#cat-kind").addEventListener("change", syncEquip);
+      syncEquip();
+      formNodes.push(equipNote, equipBox);
     } else if (activeCatId === "suppliers") {
       fields.name = createFormField({ id: "cat-name", fieldName: "name", label: "Supplier name", rule: "short_text", value: row?.name || "", required: true, disabled: !canEdit });
       fields.phone = createFormField({ id: "cat-phone", fieldName: "phone", label: "Phone", rule: "phone_org", value: row?.phone || "", disabled: !canEdit });
@@ -208,6 +266,9 @@ export function renderAdminCataloguesTab(container, ctx) {
     } else if (activeCatId === "lab_tests") {
       fields.name = createFormField({ id: "cat-name", fieldName: "name", label: "Test name", rule: "short_text", value: row?.name || "", required: true, disabled: !canEdit });
       fields.group_name = createFormField({ id: "cat-group", fieldName: "group_name", label: "Group name", rule: "short_text", value: row?.group_name || "", disabled: !canEdit });
+      fields.sample_type = createFormField({ id: "cat-sample", fieldName: "sample_type", label: "Sample type", type: "select", value: row?.sample_type || "", options: optionsFromLabels(SAMPLE_TYPE_LABELS, { blank: "Not specified" }), disabled: !canEdit });
+      fields.fasting_required = createFormField({ id: "cat-fasting", fieldName: "fasting_required", label: "Fasting required", type: "checkbox", value: row?.fasting_required || false, disabled: !canEdit });
+      fields.turnaround_hours = createFormField({ id: "cat-tat", fieldName: "turnaround_hours", label: "Turnaround (hours)", rule: "turnaround_hours", value: row?.turnaround_hours ?? "", disabled: !canEdit });
       fields.price_rupees = createFormField({ id: "cat-price", fieldName: "price_rupees", label: "Price (Rupees)", rule: "money", value: row?.price_rupees || "0.00", required: true, disabled: !canEdit });
       fields.tax_enabled = createFormField({ id: "cat-tax-on", fieldName: "tax_enabled", label: "Tax enabled", type: "checkbox", value: row?.tax_enabled || false, disabled: !canEdit });
       fields.tax_basis_points = createFormField({ id: "cat-tax-bp", fieldName: "tax_basis_points", label: "Tax basis points", type: "number", rule: "tax_basis_points", value: row?.tax_basis_points ?? 0, disabled: !canEdit });
@@ -295,6 +356,11 @@ export function renderAdminCataloguesTab(container, ctx) {
       fields.scale_min = createFormField({ id: "cat-min", fieldName: "scale_min", label: "Scale min", rule: "clinical_decimal", value: row?.scale_min ?? "", disabled: !canEdit });
       fields.scale_max = createFormField({ id: "cat-max", fieldName: "scale_max", label: "Scale max", rule: "clinical_decimal", value: row?.scale_max ?? "", disabled: !canEdit });
       fields.unit = createFormField({ id: "cat-unit", fieldName: "unit", label: "Unit", rule: "short_text", value: row?.unit || "", disabled: !canEdit });
+      fields.version = createFormField({ id: "cat-ver", fieldName: "version", label: "Measure version", rule: "short_text", value: row?.version || "1", disabled: !canEdit, help: "Saved with every reading so older results stay comparable." });
+      fields.uses_region = createFormField({ id: "cat-uregion", fieldName: "uses_region", label: "Measured per body region", type: "checkbox", value: row?.uses_region || false, disabled: !canEdit });
+      fields.uses_side = createFormField({ id: "cat-uside", fieldName: "uses_side", label: "Measured per side (left or right)", type: "checkbox", value: row?.uses_side || false, disabled: !canEdit });
+      fields.uses_movement = createFormField({ id: "cat-umove", fieldName: "uses_movement", label: "Measured per movement", type: "checkbox", value: row?.uses_movement || false, disabled: !canEdit });
+      fields.keywords = createFormField({ id: "cat-kw", fieldName: "keywords", label: "Suggestion keywords", rule: "short_text", value: row?.keywords || "", disabled: !canEdit, help: "Comma separated. Used only to suggest this measure; it is never added automatically." });
       formNodes.push(...Object.values(fields));
       const linked = new Set(row?.diagnosis_ids || []);
       const cbList = el(
@@ -309,6 +375,49 @@ export function renderAdminCataloguesTab(container, ctx) {
       );
       diagCheckboxes = cbList;
       formNodes.push(el("div", { class: "form-field" }, [el("label", { text: "Linked diagnoses" }), cbList]));
+    } else if (activeCatId === "diagnostic_centres") {
+      fields.name = createFormField({ id: "cat-name", fieldName: "name", label: "Centre name", rule: "short_text", value: row?.name || "", required: true, disabled: !canEdit });
+      fields.contact_person = createFormField({ id: "cat-contact", fieldName: "contact_person", label: "Contact person", rule: "person_name", value: row?.contact_person || "", disabled: !canEdit });
+      fields.phone = createFormField({ id: "cat-phone", fieldName: "phone", label: "Phone", rule: "phone_org", value: row?.phone || "", disabled: !canEdit });
+      fields.email = createFormField({ id: "cat-email", fieldName: "email", label: "Email", type: "email", rule: "email", value: row?.email || "", disabled: !canEdit });
+      fields.address = createFormField({ id: "cat-addr", fieldName: "address", label: "Address", type: "textarea", rule: "long_text", value: row?.address || "", disabled: !canEdit });
+      formNodes.push(...Object.values(fields));
+    } else if (activeCatId === "therapy_templates") {
+      try {
+        exerciseChoices = (await apiRequest("/api/catalogues/exercises")).filter((x) => x.is_active);
+      } catch (_e) {
+        exerciseChoices = [];
+      }
+      tplExercises = isNew ? [] : (row.exercises || []).map((x) => ({ exercise_id: x.exercise_id, sets: x.sets ?? "", reps: x.reps ?? "" }));
+      fields.name = createFormField({ id: "cat-name", fieldName: "name", label: "Template name", rule: "short_text", value: row?.name || "", required: true, disabled: !canEdit });
+      fields.body_region = createFormField({ id: "cat-region", fieldName: "body_region", label: "Body region", rule: "short_text", value: row?.body_region || "", disabled: !canEdit });
+      fields.note_text = createFormField({ id: "cat-note", fieldName: "note_text", label: "Session note text", type: "textarea", rule: "long_text", value: row?.note_text || "", required: true, disabled: !canEdit });
+      fields.modalities = createFormField({ id: "cat-mod", fieldName: "modalities", label: "Modalities", rule: "short_text", value: row?.modalities || "", disabled: !canEdit, help: "For example: Ice, TENS, Ultrasound." });
+      formNodes.push(...Object.values(fields));
+      tplWrap = el("div", { class: "stack-gap" });
+      const drawTpl = () => {
+        clear(tplWrap);
+        tplWrap.appendChild(el("div", { class: "section-heading", text: "Exercises in this template" }));
+        if (!tplExercises.length) tplWrap.appendChild(el("div", { class: "muted", text: "No exercises added yet." }));
+        tplExercises.forEach((line, idx) => {
+          const used = new Set(tplExercises.map((l, i) => (i === idx ? null : String(l.exercise_id))));
+          const choices = exerciseChoices.filter((x) => !used.has(String(x.id)));
+          const sel = el("select", { class: "form-control", disabled: !canEdit, onChange: (e) => {
+            line.exercise_id = Number(e.target.value);
+            const ex = exerciseChoices.find((x) => x.id === line.exercise_id);
+            if (ex) { line.sets = ex.default_sets ?? ""; line.reps = ex.default_reps ?? ""; }
+            drawTpl();
+          } }, [el("option", { value: "", text: "Choose an exercise", selected: !line.exercise_id })].concat(
+            choices.map((x) => el("option", { value: String(x.id), text: x.name, selected: x.id === line.exercise_id }))));
+          const sets = createInput({ fieldName: `exercises.${idx}.sets`, rule: "default_sets", placeholder: "Sets", value: String(line.sets ?? ""), disabled: !canEdit, onInput: (e) => { line.sets = e.target.value; } });
+          const reps = createInput({ fieldName: `exercises.${idx}.reps`, rule: "default_reps", placeholder: "Reps", value: String(line.reps ?? ""), disabled: !canEdit, onInput: (e) => { line.reps = e.target.value; } });
+          const rem = canEdit ? el("button", { type: "button", class: "btn btn-sm btn-danger", text: "Remove", onClick: () => { tplExercises.splice(idx, 1); drawTpl(); } }) : null;
+          tplWrap.appendChild(el("div", { class: "soft-panel stack-gap" }, [el("div", { class: "form-grid" }, [el("div", { class: "form-field" }, [sel]), el("div", { class: "form-field" }, [sets]), el("div", { class: "form-field" }, [reps])]), rem]));
+        });
+        if (canEdit) tplWrap.appendChild(el("button", { type: "button", class: "btn btn-sm", text: "Add exercise", onClick: () => { tplExercises.push({ exercise_id: 0, sets: "", reps: "" }); drawTpl(); } }));
+      };
+      drawTpl();
+      formNodes.push(tplWrap);
     } else if (activeCatId === "vital_ranges") {
       fields.vital_key = createFormField({ id: "cat-vkey", fieldName: "vital_key", label: "Vital sign", type: "select", value: row?.vital_key || "bp_sys", options: enumOptions.vital_keys, disabled: !canEdit });
       fields.low = createFormField({ id: "cat-low", fieldName: "low", label: "Low threshold", rule: "clinical_decimal", value: row?.low || "", required: true, disabled: !canEdit });
@@ -333,6 +442,7 @@ export function renderAdminCataloguesTab(container, ctx) {
       noValidate: true,
       onSubmit: async (ev) => {
         ev.preventDefault();
+        if (saveBtn && saveBtn.disabled) return;
         if (!validateForm(form, errorBox)) return;
         const val = (id) => {
           const input = form.querySelector(`#${id}`);
@@ -366,6 +476,8 @@ export function renderAdminCataloguesTab(container, ctx) {
             name: val("cat-name"),
             body_region: val("cat-region") || null,
             instructions: val("cat-inst") || null,
+            default_sets: val("cat-dsets") ? Number(val("cat-dsets")) : null,
+            default_reps: val("cat-dreps") ? Number(val("cat-dreps")) : null,
           };
         } else if (activeCatId === "inventory") {
           body = {
@@ -377,6 +489,10 @@ export function renderAdminCataloguesTab(container, ctx) {
             tax_enabled: val("cat-tax-on"),
             tax_basis_points: Number(val("cat-tax-bp") || 0),
             requires_prescription: val("cat-rx"),
+            serial_number: val("cat-kind") === "equipment" ? (val("cat-serial") || null) : null,
+            last_service_date: val("cat-kind") === "equipment" ? (val("cat-lastsvc") || null) : null,
+            next_service_due: val("cat-kind") === "equipment" ? (val("cat-nextsvc") || null) : null,
+            equipment_status: val("cat-kind") === "equipment" ? val("cat-eqstatus") : null,
           };
         } else if (activeCatId === "suppliers") {
           body = {
@@ -389,6 +505,9 @@ export function renderAdminCataloguesTab(container, ctx) {
           body = {
             name: val("cat-name"),
             group_name: val("cat-group") || null,
+            sample_type: val("cat-sample") || null,
+            fasting_required: val("cat-fasting"),
+            turnaround_hours: val("cat-tat") ? Number(val("cat-tat")) : null,
             price_rupees: val("cat-price"),
             tax_enabled: val("cat-tax-on"),
             tax_basis_points: Number(val("cat-tax-bp") || 0),
@@ -419,7 +538,27 @@ export function renderAdminCataloguesTab(container, ctx) {
             scale_min: val("cat-min") || null,
             scale_max: val("cat-max") || null,
             unit: val("cat-unit") || null,
+            version: val("cat-ver") || "1",
+            uses_region: val("cat-uregion"),
+            uses_side: val("cat-uside"),
+            uses_movement: val("cat-umove"),
+            keywords: val("cat-kw") || null,
             diagnosis_ids: diagIds,
+          };
+        } else if (activeCatId === "diagnostic_centres") {
+          body = { name: val("cat-name"), contact_person: val("cat-contact") || null, phone: val("cat-phone") || null, email: val("cat-email") || null, address: val("cat-addr") || null };
+        } else if (activeCatId === "therapy_templates") {
+          if (tplExercises.some((l) => !l.exercise_id)) {
+            errorBox.textContent = "Choose an exercise for every row, or remove the empty rows.";
+            errorBox.classList.remove("hidden");
+            return;
+          }
+          body = {
+            name: val("cat-name"),
+            body_region: val("cat-region") || null,
+            note_text: val("cat-note"),
+            modalities: val("cat-mod") || null,
+            exercises: tplExercises.map((l) => ({ exercise_id: l.exercise_id, sets: l.sets === "" ? null : Number(l.sets), reps: l.reps === "" ? null : Number(l.reps) })),
           };
         } else if (activeCatId === "vital_ranges") {
           body = {
@@ -569,7 +708,7 @@ export function renderAdminCataloguesTab(container, ctx) {
       );
     }
     filterSlot.appendChild(group);
-    if (canEdit) {
+    if (canEdit && !cat.readOnly) {
       filterSlot.appendChild(
         el("button", {
           type: "button",
@@ -594,14 +733,18 @@ export function renderAdminCataloguesTab(container, ctx) {
         optionsLoaded = true;
         renderFilterBar();
       }
-      rows = await apiRequest(`${cat.endpoint}${qs}`);
+      const loaded = await apiRequest(`${cat.endpoint}${qs}`);
+      rows = Array.isArray(loaded) ? loaded : loaded.items;
       clear(tableSlot);
+      if (cat.id === "equipment_due") {
+        tableSlot.appendChild(el("div", { class: "muted", text: `Equipment overdue or due within ${loaded.window_days} days (as of ${loaded.today}). Set service dates on the Inventory items page.` }));
+      }
       tableSlot.appendChild(
         createTable({
           columns: getColumns(activeCatId),
           rows,
-          onRowClick: openEditDrawer,
-          emptyText: `No entries in ${cat.label}. Use Add to create one.`,
+          onRowClick: cat.readOnly ? undefined : openEditDrawer,
+          emptyText: cat.readOnly ? "No equipment is due for service." : `No entries in ${cat.label}. Use Add to create one.`,
         })
       );
     } catch (err) {

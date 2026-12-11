@@ -397,22 +397,22 @@ def test_r19_pay_components_replace_totals_audit(api_env) -> None:
     staff_id = _post(client, "/api/staff", {"full_name": "Sita Rao", "username": "sita.r"}).json()["staff"]["id"]
     url = f"/api/staff/{staff_id}/pay-components"
     res = _put(client, url, {"components": [
-        {"kind": "allowance", "name": "House rent", "amount_paise": 500000},
-        {"kind": "allowance", "name": "Travel", "amount_paise": 150000},
-        {"kind": "deduction", "name": "Provident fund", "amount_paise": 120000},
+        {"kind": "allowance", "name": "House rent", "amount_rupees": "5000"},
+        {"kind": "allowance", "name": "Travel", "amount_rupees": "1500"},
+        {"kind": "deduction", "name": "Provident fund", "amount_rupees": "1200.00"},
     ]})
     assert res.status_code == 200, res.text
     b = res.json()
     assert (b["total_allowance_paise"], b["total_deduction_paise"]) == (650000, 120000)
     with engine.connect() as c:  # same number everywhere
         assert c.execute(text("SELECT COALESCE(SUM(amount_paise),0) FROM staff_pay_component WHERE staff_id=:s AND kind='allowance' AND is_active=1"), {"s": staff_id}).scalar_one() == 650000
-    dup = _put(client, url, {"components": [{"kind": "allowance", "name": "Travel", "amount_paise": 1}, {"kind": "allowance", "name": "travel", "amount_paise": 2}]})
+    dup = _put(client, url, {"components": [{"kind": "allowance", "name": "Travel", "amount_rupees": "1"}, {"kind": "allowance", "name": "travel", "amount_rupees": "2"}]})
     assert dup.status_code == 422
-    assert _put(client, url, {"components": [{"kind": "bonus", "name": "x", "amount_paise": 1}]}).status_code == 422
-    assert _put(client, url, {"components": [{"kind": "allowance", "name": "x", "amount_paise": 0}]}).status_code == 422
-    left = _put(client, url, {"components": [{"kind": "allowance", "name": "Travel", "amount_paise": 175000}]}).json()
+    assert _put(client, url, {"components": [{"kind": "bonus", "name": "x", "amount_rupees": "1"}]}).status_code == 422
+    assert _put(client, url, {"components": [{"kind": "allowance", "name": "x", "amount_rupees": "0"}]}).status_code == 422
+    left = _put(client, url, {"components": [{"kind": "allowance", "name": "Travel", "amount_rupees": "1750"}]}).json()
     assert [c["name"] for c in left["components"]] == ["Travel"] and left["total_allowance_paise"] == 175000 and left["total_deduction_paise"] == 0
-    back = _put(client, url, {"components": [{"kind": "deduction", "name": "Provident fund", "amount_paise": 130000}]}).json()
+    back = _put(client, url, {"components": [{"kind": "deduction", "name": "Provident fund", "amount_rupees": "1300"}]}).json()
     assert back["total_deduction_paise"] == 130000
     assert client.get(url).json() == back
     assert "staff.pay_components" in _actions(engine)

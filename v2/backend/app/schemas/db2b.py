@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
@@ -9,7 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.core.validation import (
     StrictRequestModel,
     validate_email,
-    validate_money_paise,
+    validate_money_rupees,
     validate_person_name,
     validate_phone_org,
     validate_whole_int,
@@ -206,17 +207,21 @@ class EquipmentDueListOut(BaseModel):
 class PayComponentIn(StrictRequestModel):
     kind: PayComponentKind
     name: str
-    amount_paise: int
+    amount_rupees: Decimal | int | str
 
     @field_validator("name")
     @classmethod
     def _v_name(cls, v: str) -> str:
         return _req_short_text(v, "Component name", 100)
 
-    @field_validator("amount_paise", mode="before")
+    @field_validator("amount_rupees")
     @classmethod
-    def _v_amt(cls, v: Any) -> int:
-        return validate_money_paise(v, allow_zero=False, field_label="Amount")
+    def _v_amt(cls, v: Any) -> Any:
+        validate_money_rupees(v, allow_zero=False, field_label="Amount")
+        return v
+
+    def paise(self) -> int:
+        return validate_money_rupees(self.amount_rupees, allow_zero=False, field_label="Amount")
 
 
 class PayComponentsReplaceRequest(StrictRequestModel):
@@ -228,6 +233,7 @@ class PayComponentOut(BaseModel):
     kind: str
     name: str
     amount_paise: int
+    amount_rupees: str
     is_active: bool
 
 

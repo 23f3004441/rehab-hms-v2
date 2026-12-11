@@ -37,6 +37,7 @@ from app.models.enums import (
 from app.models.foundation import Department, Staff
 from app.models.staff_ops import StaffPayComponent
 from app.services.measure_rules import suggest_measures
+from app.schemas.admin import paise_to_rupees_str
 from app.schemas.db2b import (
     DiagnosticCentreCreateRequest,
     DiagnosticCentreOut,
@@ -448,7 +449,7 @@ def _components_out(db: Session, staff_id: int) -> PayComponentsOut:
     ).all()
     return PayComponentsOut(
         staff_id=staff_id,
-        components=[PayComponentOut(id=r.id, kind=r.kind, name=r.name, amount_paise=r.amount_paise, is_active=r.is_active) for r in rows],
+        components=[PayComponentOut(id=r.id, kind=r.kind, name=r.name, amount_paise=r.amount_paise, amount_rupees=paise_to_rupees_str(r.amount_paise), is_active=r.is_active) for r in rows],
         total_allowance_paise=sum(r.amount_paise for r in rows if r.kind == PayComponentKind.ALLOWANCE.value),
         total_deduction_paise=sum(r.amount_paise for r in rows if r.kind == PayComponentKind.DEDUCTION.value),
     )
@@ -502,7 +503,7 @@ def replace_pay_components(
                     staff_id=staff_id,
                     kind=c.kind.value,
                     name=c.name.strip(),
-                    amount_paise=c.amount_paise,
+                    amount_paise=c.paise(),
                     is_active=True,
                     created_by_staff_id=ctx.staff_id,
                     updated_by_staff_id=ctx.staff_id,
@@ -510,7 +511,7 @@ def replace_pay_components(
             )
         else:
             row.name = c.name.strip()
-            row.amount_paise = c.amount_paise
+            row.amount_paise = c.paise()
             row.is_active = True
             row.updated_by_staff_id = ctx.staff_id
     for key, row in existing.items():

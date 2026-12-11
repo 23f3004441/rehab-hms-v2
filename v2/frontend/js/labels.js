@@ -212,3 +212,82 @@ export const DASHBOARD_RANGE_LABELS = {
   last_month: "Last month",
   custom: "Custom dates",
 };
+
+export const BLOOD_GROUP_LABELS = {
+  "A+": "A+", "A-": "A-", "B+": "B+", "B-": "B-", "AB+": "AB+", "AB-": "AB-", "O+": "O+", "O-": "O-", unknown: "Unknown",
+};
+
+export const MARITAL_STATUS_LABELS = {
+  single: "Single",
+  married: "Married",
+  divorced: "Divorced",
+  widowed: "Widowed",
+  separated: "Separated",
+};
+
+export const PATIENT_PRIORITY_LABELS = {
+  normal: "Normal",
+  high: "High",
+  urgent: "Urgent",
+};
+
+export const EQUIPMENT_STATUS_LABELS = {
+  in_service: "In service",
+  under_maintenance: "Under maintenance",
+  out_of_service: "Out of service",
+  retired: "Retired",
+};
+
+export const EQUIPMENT_DUE_STATE_LABELS = {
+  overdue: "Overdue",
+  due_soon: "Due soon",
+};
+
+export const SAMPLE_TYPE_LABELS = {
+  blood: "Blood",
+  serum: "Serum",
+  urine: "Urine",
+  stool: "Stool",
+  swab: "Swab",
+  sputum: "Sputum",
+  fluid: "Body fluid",
+  tissue: "Tissue",
+  other: "Other",
+};
+
+export const EMPLOYMENT_TYPE_LABELS = {
+  full_time: "Full time",
+  part_time: "Part time",
+  contract: "Contract",
+  consultant: "Consultant",
+  visiting: "Visiting",
+  intern: "Intern",
+};
+
+export const WEEKDAY_LABELS = {
+  mon: "Monday",
+  tue: "Tuesday",
+  wed: "Wednesday",
+  thu: "Thursday",
+  fri: "Friday",
+  sat: "Saturday",
+  sun: "Sunday",
+};
+
+export const PAY_COMPONENT_KIND_LABELS = {
+  allowance: "Allowance",
+  deduction: "Deduction",
+};
+
+export const OBSERVATION_STATUS_LABELS = {
+  recorded: "Recorded",
+  not_recorded: "Not recorded",
+  not_applicable: "Not applicable",
+  unable_to_assess: "Unable to assess",
+  declined: "Declined",
+};
+
+export function optionsFromLabels(map, { blank = null } = {}) {
+  const opts = Object.entries(map).map(([value, label]) => ({ value, label }));
+  return blank === null ? opts : [{ value: "", label: blank }].concat(opts);
+}
