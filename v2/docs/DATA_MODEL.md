@@ -4555,3 +4555,13 @@ Service rules built in B-3
 - Rate resolution (S13) now starts with a contracted corporate rate: corporate, then therapist, department, branch, then the standard price. Among valid contracts the latest start date wins.
 - A visit covered by a package (used, or waiting for completion with a session reserved) is never billed as a single session (S15).
 - Ageing buckets are computed in `receivable_service` from days past the due date (S18).
+
+## 3M. Billing B-4 use of existing tables (no migration)
+
+B-4 adds no table and no column. It uses the DB-2A tables as follows.
+
+- `expense_category`: reference data per branch (name, kind). Deactivate instead of delete.
+- `expense`: status stored as `draft`, `approved` or `cancelled`. "Paid" and "partly paid" are derived from `v_expense_balance`, never stored. `approved_by_staff_id` and `approved_at` record the approver. `payee_name` holds the vendor, `bill_reference` the bill number, `document_id` stays empty until the attachments task (D-1).
+- `expense_payment`: one row per payment, `business_date` decides the day close it belongs to.
+- `day_close`: one row per branch and date. `expected_cash_paise`, `counted_cash_paise` and `variance_paise` are the cash figures. `snapshot_json` holds the per-mode table (collected, refunds, expense payments, expected, counted, difference), warnings at close and the close and reopen history. `status` is `closed` or `reopened`. A reopened day is closed again by updating the same row.
+- Service rules S3 (closed day blocks payments) now also covers refund payout (`process_refund`) and expense payments. S16 is implemented in `dayclose_service.figures`.

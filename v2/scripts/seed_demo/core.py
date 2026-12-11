@@ -74,6 +74,8 @@ class Ctx:
     open_invoices: list = field(default_factory=list)
     advances: list = field(default_factory=list)
     options: dict = field(default_factory=dict)
+    exp_categories: list = field(default_factory=list)
+    exp_due: list = field(default_factory=list)
 
     def bump(self, key: str, n: int = 1) -> None:
         self.stats[key] = self.stats.get(key, 0) + n

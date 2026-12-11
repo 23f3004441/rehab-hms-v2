@@ -161,3 +161,14 @@
   2. `patient.pincode`: `pincode IS NULL OR (length(pincode) = 6 AND substr(pincode, 1, 1) BETWEEN '1' AND '9' ...)`.
   3. `staff.phone` and `supplier.phone`: ASCII digits only, length `8..12`.
   4. `service_item`, `package`, `lab_test`: `tax_basis_points BETWEEN 0 AND 10000` and `price_paise BETWEEN 0 AND 999999999`.
+
+## Billing B-4 assumptions
+
+- No migration. Paid and partly paid are derived from the payable view. Per-mode day close detail is kept in `day_close.snapshot_json`.
+- Expense approval uses the existing `approve.expense` key. A user holding the key approves their own entry. Otherwise an approver with the key confirms with their own username and password (same lockout rules as other approvals).
+- Cancelling an expense needs a reason and approval, and is refused once any payment exists (payment reversal for expenses is a later task).
+- Only cash reduces the expected amount of a day: cash refunds and cash expense payments. Non-cash refunds and expense payments are listed for information.
+- Opening cash for a day defaults to the cash counted at the last closed day. If cash paid out exceeds the cash available the close is refused until the opening cash is corrected.
+- The Finance Manager role holds billing.expenses, billing.reconcile, billing.view and approve.expense, but not approve.reopen_day. Reopening a closed day therefore needs an approver login (admin) for a Finance Manager.
+- Exports have no row limit and read the same service queries as the screens. CSV is UTF-8 with a byte order mark. Excel files are written without external libraries.
+- Attachments for bills are a placeholder until D-1.

@@ -176,3 +176,26 @@ All state-changing routes (`POST`, `PUT`, `PATCH`, `DELETE`) require header `X-R
 | `GET` | `/api/leave` | `admin` (`view`) | No | Lists leave records filtered by `staff_id`, `from`, `to`, `status` |
 | `POST` | `/api/leave` | `admin` (`edit`) | Yes | Records `approved` staff leave (`leave_type` ref item, mandatory `reason`); returns `clashing_appointments` without cancelling |
 | `POST` | `/api/leave/{leave_id}/cancel` | `admin` (`edit`) | Yes | Cancels leave with mandatory `reason` |
+
+## Billing B-4 endpoints
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| `GET` | `/api/expense-categories` | `billing.expenses` (view) | `include_inactive` |
+| `POST` | `/api/expense-categories`, `/{id}/deactivate`, `/{id}/activate` | `billing.expenses` (edit) | audited |
+| `GET` | `/api/expenses` | `billing.expenses` (view) | filters `status` (draft, approved, partly_paid, paid, cancelled), `category_id`, `q`, `date_from`, `date_to`, `page`; returns `totals` |
+| `POST` / `PUT` | `/api/expenses`, `/api/expenses/{id}` | `billing.expenses` (edit) | PUT only while draft (`409 EXPENSE_LOCKED`) |
+| `GET` | `/api/expenses/{id}` | `billing.expenses` (view) | includes payments |
+| `POST` | `/api/expenses/{id}/approve` | `billing.expenses` (edit) + approval | `409 EXPENSE_APPROVAL_REQUIRED`, `403 APPROVER_INVALID`, `429 APPROVER_LOCKED` |
+| `POST` | `/api/expenses/{id}/cancel` | `billing.expenses` (edit) + approval | reason of 10 or more characters, `409 EXPENSE_HAS_PAYMENTS` |
+| `POST` | `/api/expenses/{id}/payments` | `billing.expenses` (edit) | `409 EXPENSE_OVERPAID`, `409 BUSINESS_DATE_CLOSED` |
+| `GET` | `/api/payables` | `billing.expenses` (view) | filters `category_id`, `q`, `status`, `bucket`, `date_from`, `date_to`; buckets not_due, 0-30, 31-60, 61-90, 90+ |
+| `GET` | `/api/day-close/preview` | `billing.reconcile` (view) | `business_date`, optional `opening_cash_rupees` |
+| `POST` | `/api/day-close/check` | `billing.reconcile` (view) | differences for typed counts, saves nothing |
+| `POST` | `/api/day-close` | `billing.reconcile` (edit) | `409 DAY_ALREADY_CLOSED`, `422` future date or missing reason, `409 EXPECTED_CASH_NEGATIVE` |
+| `POST` | `/api/day-close/{id}/reopen` | `billing.reconcile` (edit) + `approve.reopen_day` | reason required, `409 DAY_REOPEN_APPROVAL_REQUIRED` |
+| `GET` | `/api/day-close`, `/api/day-close/{id}` | `billing.reconcile` (view) | history and printable report data |
+| `GET` | `/api/billing/dashboard` | `billing.view` (view) | `range` today, week, month, last_month, custom (`date_from`, `date_to`) |
+| `GET` | `/api/exports/{report}` | per report | `format=csv\|xlsx`; reports invoices, payments, refunds, receivables, payables, expenses, day_close, collections_by_mode; same filters as the screen; audited as `export.downloaded` |
+
+`POST /api/refunds/{id}/process` now also returns `409 BUSINESS_DATE_CLOSED` when today is closed.

@@ -169,3 +169,46 @@ export const CONSOLIDATED_STATUS_LABELS = {
   issued: "Issued",
   void: "Void",
 };
+
+export const EXPENSE_STATUS_LABELS = {
+  draft: "Draft",
+  approved: "Approved",
+  partly_paid: "Partly paid",
+  paid: "Paid",
+  cancelled: "Cancelled",
+};
+
+export const PAYABLE_BUCKET_LABELS = {
+  not_due: "Not due",
+  "0-30": "0 to 30 days past due",
+  "31-60": "31 to 60 days past due",
+  "61-90": "61 to 90 days past due",
+  "90+": "Over 90 days past due",
+};
+
+export const EXPENSE_KIND_LABELS = {
+  salary: "Salary",
+  consultant: "Consultant fees",
+  rent: "Rent",
+  utilities: "Utilities",
+  equipment: "Equipment",
+  consumables: "Consumables",
+  administrative: "Administrative",
+  software: "Software",
+  marketing: "Marketing",
+  reimbursement: "Reimbursement",
+  other: "Other",
+};
+
+export const DAY_CLOSE_STATUS_LABELS = {
+  closed: "Closed",
+  reopened: "Reopened",
+};
+
+export const DASHBOARD_RANGE_LABELS = {
+  today: "Today",
+  week: "This week",
+  month: "This month",
+  last_month: "Last month",
+  custom: "Custom dates",
+};

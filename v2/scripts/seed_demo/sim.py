@@ -5,6 +5,7 @@ import math
 from datetime import datetime, timedelta, timezone
 
 from . import billing_flow as bf
+from . import finance_flow as ff
 from . import patients as pt
 from . import schedule as sch
 from .core import IST, Ctx, call, try_call
@@ -49,6 +50,8 @@ def run(ctx: Ctx, size: str) -> None:
     cfg = SIZES[size]
     rng = ctx.rng
     ctx.options = call(ctx.client("admin"), "GET", "/api/patients/options")
+    ff.setup_categories(ctx)
+    diff_done = False
     main_days = cfg["weeks"] * 7
     light_days = 0 if size == "small" else 90 - main_days
     start = ctx.today - timedelta(days=main_days + light_days)
@@ -119,6 +122,12 @@ def run(ctx: Ctx, size: str) -> None:
         for idx, event in [m for m in marks if m[0] <= i and m not in fired]:
             fired.add((idx, event))
             _event(ctx, event, desk, fin, day, start)
+        ff.expense_day(ctx, fin, day, light)
+        ff.pay_due_expenses(ctx, fin, day)
+        if not light and not is_today and day < ctx.today - timedelta(days=1) and i % 2 == 0:
+            want_diff = (not diff_done) and i >= int(total_days * 0.6)
+            if ff.close_day_end(ctx, fin, day, small_difference=want_diff) and want_diff and ctx.stats.get("days_closed_with_difference", 0) > 0:
+                diff_done = True
     # final touches on the last day (the clock is real now)
     ctx.clock.set_real()
     ctx.login_all(DAILY)

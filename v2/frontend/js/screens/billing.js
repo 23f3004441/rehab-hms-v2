@@ -6,6 +6,9 @@ import { renderPaymentsTab, renderRefundsTab } from "../billing_payments.js";
 import { renderPackagesTab } from "../billing_packages.js";
 import { renderReceivablesTab } from "../billing_receivables.js";
 import { renderCorporateTab } from "../billing_corporate.js";
+import { renderDashboardTab } from "../billing_dashboard.js";
+import { renderExpensesTab, renderPayablesTab } from "../billing_expenses.js";
+import { renderDayCloseTab } from "../billing_dayclose.js";
 import { BILL_SOURCE_LABELS, REGISTRATION_FEE_LABELS, INVOICE_STATUS_LABELS, RATE_SCOPE_LABELS, labelFor } from "../labels.js";
 import {
   clear,
@@ -39,7 +42,10 @@ export function render(container, ctx) {
   const canCatalogue = hasPermission(ctx, "billing.catalogue", "view") || hasPermission(ctx, "admin", "view");
 
   const tabs = [];
+  if (hasPermission(ctx, "billing.view", "view")) tabs.push("Dashboard");
   if (canView) tabs.push("Invoices", "Payments", "Refunds", "Packages", "Receivables", "Corporate");
+  if (hasPermission(ctx, "billing.expenses", "view")) tabs.push("Expenses", "Payables");
+  if (hasPermission(ctx, "billing.reconcile", "view")) tabs.push("Day close");
   if (canCollect) tabs.push("Patient billing");
   if (canCatalogue) tabs.push("Services and rates");
   let activeTab = ctx.billingTab && tabs.includes(ctx.billingTab) ? ctx.billingTab : tabs[0];
@@ -75,7 +81,11 @@ export function render(container, ctx) {
 
   function drawBody() {
     clear(bodyHost);
-    if (activeTab === "Invoices") renderInvoicesTab(bodyHost, ctx);
+    if (activeTab === "Dashboard") renderDashboardTab(bodyHost, ctx, (name) => { if (tabs.includes(name)) { activeTab = name; ctx.billingTab = name; drawTabs(); drawBody(); } });
+    else if (activeTab === "Expenses") renderExpensesTab(bodyHost, ctx);
+    else if (activeTab === "Payables") renderPayablesTab(bodyHost, ctx);
+    else if (activeTab === "Day close") renderDayCloseTab(bodyHost, ctx);
+    else if (activeTab === "Invoices") renderInvoicesTab(bodyHost, ctx);
     else if (activeTab === "Payments") renderPaymentsTab(bodyHost, ctx);
     else if (activeTab === "Refunds") renderRefundsTab(bodyHost, ctx);
     else if (activeTab === "Packages") renderPackagesTab(bodyHost, ctx);

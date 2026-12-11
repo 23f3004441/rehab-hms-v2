@@ -1333,3 +1333,27 @@ textarea {
     max-width: none;
   }
 }
+
+/* ---- Billing dashboard charts (hand built SVG, B-4) ---- */
+.chart-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.chart-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px; }
+.chart-card h3 { margin: 0 0 8px; font-size: 1rem; }
+.chart-svg { width: 100%; height: auto; display: block; }
+.chart-bar { fill: var(--primary); }
+.chart-bar-teal { fill: var(--accent); }
+.chart-bar-warn { fill: #E0883A; }
+.chart-axis { stroke: var(--border); stroke-width: 1; }
+.chart-label { fill: var(--muted); font-size: 11px; font-family: var(--font-sans); }
+.chart-value { fill: var(--text); font-size: 11px; font-family: var(--font-sans); }
+.chart-slice-0 { fill: var(--primary); }
+.chart-slice-1 { fill: var(--accent); }
+.chart-slice-2 { fill: var(--chart-2); }
+.chart-slice-3 { fill: #E0883A; }
+.chart-slice-4 { fill: #7A8CA0; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; font-size: 0.85rem; color: var(--muted); }
+.chart-legend span.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+.range-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
+.range-bar .btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+.kpi-link { background: none; border: 0; padding: 0; color: var(--primary); cursor: pointer; font-size: 0.8rem; text-decoration: underline; }
+.diff-neg { color: var(--danger-text); font-weight: 600; }
+.diff-pos { color: #A0600F; font-weight: 600; }

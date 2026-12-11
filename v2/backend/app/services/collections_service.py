@@ -109,7 +109,7 @@ def _needs_reference(method_value: str) -> bool:
     return method_value.strip().lower() != "cash"
 
 
-def _assert_open_date(db: Session, ctx: CurrentUser, business_date: date) -> None:
+def _assert_open_date(db: Session, ctx: CurrentUser, business_date: date, what: str = "Payments") -> None:
     closed = db.scalar(
         select(DayClose.id).where(
             DayClose.branch_id == ctx.branch_id, DayClose.business_date == business_date, DayClose.status == "closed"
@@ -119,7 +119,7 @@ def _assert_open_date(db: Session, ctx: CurrentUser, business_date: date) -> Non
         raise _err(
             status.HTTP_409_CONFLICT,
             "BUSINESS_DATE_CLOSED",
-            f"The business day {business_date.isoformat()} is already closed. Payments cannot be recorded for it.",
+            f"The business day {business_date.isoformat()} is already closed. {what} cannot be recorded for it.",
         )
 
 
@@ -642,6 +642,7 @@ def process_refund(db: Session, ctx: CurrentUser, request_id: int, payload: Refu
     if rq.status != "approved":
         raise _err(status.HTTP_409_CONFLICT, "REFUND_NOT_APPROVED", "Only an approved refund can be processed.")
     _method_ok(db, payload.method_value)
+    _assert_open_date(db, ctx, _today(ctx), what="Refunds")
     if _needs_reference(payload.method_value) and not payload.reference:
         raise FieldValidationError({"reference": "Enter the transaction or cheque reference."})
     limit = _current_limit(db, ctx, rq)

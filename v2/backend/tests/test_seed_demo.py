@@ -32,7 +32,7 @@ def test_small_run_passes_every_audit_line(seeded) -> None:
     _db, res = seeded
     assert res.returncode == 0, res.stdout[-2000:] + res.stderr[-2000:]
     audit = res.stdout.split("AUDIT", 1)[1].split("COUNTS", 1)[0]
-    assert audit.count("PASS") == 8 and "FAIL" not in audit
+    assert audit.count("PASS") == 11 and "FAIL" not in audit
 
 
 def test_small_run_counts_are_above_zero(seeded) -> None:
@@ -125,6 +125,20 @@ def test_item9_followups_with_promises(seeded) -> None:
     assert q(db, "SELECT COUNT(*) FROM receivable_followup WHERE status = 'promised' AND promised_on IS NOT NULL")[0][0] > 0
 
 
-def test_item10_no_business_day_is_closed(seeded) -> None:
+def test_item10_today_is_never_closed(seeded) -> None:
     db, _ = seeded
-    assert q(db, "SELECT COUNT(*) FROM day_close")[0][0] == 0
+    assert q(db, "SELECT COUNT(*) FROM day_close WHERE business_date >= date('now', 'localtime')")[0][0] == 0
+
+
+def test_b4_expenses_cover_every_state_and_payables_have_a_balance(seeded) -> None:
+    db, _ = seeded
+    states = {r[0] for r in q(db, "SELECT CASE WHEN e.status = 'approved' THEN CASE WHEN v.outstanding_paise = 0 THEN 'paid' WHEN v.paid_paise > 0 THEN 'partly' ELSE 'unpaid' END ELSE e.status END FROM expense e JOIN v_expense_balance v ON v.expense_id = e.id")}
+    assert {"draft", "cancelled", "paid", "partly", "unpaid"} <= states
+    assert q(db, "SELECT COALESCE(SUM(v.outstanding_paise), 0) FROM v_expense_balance v JOIN expense e ON e.id = v.expense_id WHERE e.status = 'approved'")[0][0] > 0
+
+
+def test_b4_past_days_are_closed_once_with_one_small_difference_and_today_is_open(seeded) -> None:
+    db, _ = seeded
+    assert q(db, "SELECT COUNT(*) FROM day_close WHERE status = 'closed'")[0][0] >= 3
+    assert q(db, "SELECT COUNT(*) FROM day_close WHERE variance_paise != 0")[0][0] == 1
+    assert q(db, "SELECT COUNT(*) FROM day_close WHERE business_date >= date('now', 'localtime')")[0][0] == 0

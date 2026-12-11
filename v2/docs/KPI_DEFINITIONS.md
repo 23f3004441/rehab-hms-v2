@@ -38,3 +38,32 @@ Every KPI states its numerator, denominator, exclusions, status rules, date basi
 - **Date basis**: payment `business_date` for the numerator; invoice `due_date` for the denominator. Not the invoice date.
 - **Segments**: patient billed and corporate billed are reported separately because credit periods differ.
 - **Source**: `v_invoice_balance`, `payment`, `payment_allocation`, `credit_application`, `refund`. Service: reports module (M-2) over the same views.
+
+## Billing dashboard (B-4)
+
+All dashboard figures are read by `dashboard_service` from the views and base tables. The screen does not add anything up. The period (today, this week from Monday, this month, last month, custom up to one year) changes the period figures. Point-in-time figures are always as of today.
+
+- **Collections (period)**: sum of `payment.amount_paise` where `status = 'valid'` and `business_date` is in the period. Includes advance deposits and corporate payments, excludes reversed payments.
+- **Collected today**: the same measure for today, whatever period is chosen.
+- **Outstanding dues (point in time)**: sum of `v_invoice_balance.balance_paise` for issued invoices with a balance above zero, patients and corporate accounts together. It equals the receivables total and `/api/billing/summary`.
+- **Advance held (point in time)**: sum of `v_patient_balance.advance_held_paise`.
+- **Refunds (period)**: sum of `refund.amount_paise` whose `refunded_at` falls on a branch-local date in the period.
+- **Waivers (period)**: sum of `invoice_waiver.amount_paise` whose `waived_at` falls in the period.
+- **Expenses (period)**: sum of `v_expense_balance.total_paise` for approved expenses whose `expense_date` is in the period. Draft and cancelled expenses are excluded.
+- **Payables outstanding (point in time)**: sum of `v_expense_balance.outstanding_paise` for approved expenses.
+- **Net cash (period)**: collections minus refunds minus expense payments (`expense_payment.amount_paise`, valid, `business_date` in the period), all payment modes.
+- **Top services**: sum of `invoice_line.line_total_paise` by line description for issued invoices issued in the period, five highest.
+- **Ageing chart**: the receivables buckets, as of today. **Receivables vs payables**: outstanding dues against payables outstanding.
+
+## Payables ageing (B-4)
+
+- **Population**: approved expenses with `v_expense_balance.outstanding_paise > 0`. Draft and cancelled expenses are excluded.
+- **Days past due**: today minus the due date, or minus the expense date when there is no due date.
+- **Buckets**: not due (0 or fewer days past due), 0 to 30, 31 to 60, 61 to 90, over 90 days past due. Bucket totals are the sum of the view outstanding amounts.
+- **Payment state** (not stored): approved with nothing paid, partly paid, paid. Derived from `v_expense_balance`.
+
+## Daily cash close (B-4)
+
+- **Expected by mode**: for each payment mode, valid payments on the business date. For cash only, expected also subtracts cash refunds paid out and cash expense payments that day. Refunds and expense payments made by UPI, card, cheque or bank come out of the bank, so they are listed but do not reduce that mode's expected amount.
+- **Expected cash in hand**: opening cash (default: cash counted at the last closed day) plus cash collected, minus cash refunds, minus cash expense payments.
+- **Difference**: counted minus expected, per mode. The total difference is the sum over modes. `day_close.variance_paise` holds the cash difference; per-mode detail is in `snapshot_json`.

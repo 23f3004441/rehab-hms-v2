@@ -57,6 +57,28 @@ def run_audit(engine) -> tuple[list[tuple[str, bool, str]], dict]:
         corp_open = _scalar(c, "SELECT COUNT(*) FROM invoice WHERE corporate_account_id IS NOT NULL AND status = 'issued'")
         bad += 0 if corp_open > 0 else 1
         check("h. corporate invoices are not in patient dues", bad, f"{bad} problems (or no corporate invoices at all)")
+        # j. expense balances recomputed from base rows, no overpayment, cancelled expenses carry no payments
+        bad = _scalar(c, """SELECT COUNT(*) FROM v_expense_balance v JOIN expense e ON e.id = v.expense_id WHERE v.outstanding_paise != (e.amount_paise + e.tax_paise)
+                            - COALESCE((SELECT SUM(ep.amount_paise) FROM expense_payment ep WHERE ep.expense_id = e.id AND ep.status = 'valid'), 0)""")
+        bad += _scalar(c, "SELECT COUNT(*) FROM v_expense_balance WHERE outstanding_paise < 0")
+        bad += _scalar(c, "SELECT COUNT(*) FROM expense e WHERE e.status = 'cancelled' AND EXISTS (SELECT 1 FROM expense_payment ep WHERE ep.expense_id = e.id AND ep.status = 'valid')")
+        bad += _scalar(c, "SELECT COUNT(*) FROM expense e WHERE e.status != 'approved' AND EXISTS (SELECT 1 FROM expense_payment ep WHERE ep.expense_id = e.id)")
+        check("j. expense balance = total - payments, none overpaid, only approved expenses paid", bad, f"{bad} problems")
+        # k. approvals and audit trail for expenses and day closes
+        miss = _scalar(c, "SELECT COUNT(*) FROM expense e WHERE e.status = 'approved' AND e.approved_by_staff_id IS NULL")
+        miss += _scalar(c, "SELECT COUNT(*) FROM expense_payment p WHERE NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.entity_type = 'expense_payment' AND a.entity_id = p.id)")
+        miss += _scalar(c, "SELECT COUNT(*) FROM expense e WHERE e.status != 'draft' AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.entity_type = 'expense' AND a.entity_id = e.id AND a.action IN ('expense.approved', 'expense.cancelled'))")
+        miss += _scalar(c, "SELECT COUNT(*) FROM day_close d WHERE NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.entity_type = 'day_close' AND a.entity_id = d.id)")
+        check("k. every expense approval, expense payment and day close has an audit entry", miss, f"{miss} without audit")
+        # l. day close arithmetic recomputed from base rows; no future or open-today close
+        bad = _scalar(c, """SELECT COUNT(*) FROM day_close d WHERE d.expected_cash_paise != d.opening_cash_paise
+              + COALESCE((SELECT SUM(p.amount_paise) FROM payment p WHERE p.business_date = d.business_date AND p.status = 'valid' AND lower(p.method_value) = 'cash'), 0)
+              - COALESCE((SELECT SUM(r.amount_paise) FROM refund r WHERE date(r.refunded_at) = d.business_date AND lower(r.method_value) = 'cash'), 0)
+              - COALESCE((SELECT SUM(ep.amount_paise) FROM expense_payment ep WHERE ep.business_date = d.business_date AND ep.status = 'valid' AND lower(ep.method_value) = 'cash'), 0)""")
+        bad += _scalar(c, "SELECT COUNT(*) FROM day_close WHERE variance_paise != counted_cash_paise - expected_cash_paise")
+        bad += _scalar(c, "SELECT COUNT(*) FROM day_close WHERE variance_paise != 0 AND (variance_reason IS NULL OR variance_reason = '') AND (snapshot_json IS NULL)")
+        bad += _scalar(c, "SELECT COUNT(*) FROM day_close WHERE business_date >= date('now', 'localtime', '-0 day') AND status = 'closed'")
+        check("l. day close cash = opening + cash in - cash refunds - cash expenses; today is not closed", bad, f"{bad} problems")
         # i. counts
         for label, sql in (
             ("patients", "SELECT COUNT(*) FROM patient"), ("invoices", "SELECT COUNT(*) FROM invoice"), ("payments", "SELECT COUNT(*) FROM payment"),
@@ -67,6 +89,13 @@ def run_audit(engine) -> tuple[list[tuple[str, bool, str]], dict]:
             counts[label] = _scalar(c, sql)
         for st, n in c.execute(text("SELECT status, COUNT(*) FROM appointment GROUP BY status")):
             counts[f"appointments {st}"] = n
+        for st, n in c.execute(text("SELECT CASE WHEN status = 'approved' THEN CASE WHEN outstanding = 0 THEN 'paid' WHEN paid > 0 THEN 'partly paid' ELSE 'approved, unpaid' END ELSE status END, COUNT(*) FROM "
+                                    "(SELECT e.status, v.outstanding_paise outstanding, v.paid_paise paid FROM expense e JOIN v_expense_balance v ON v.expense_id = e.id) GROUP BY 1")):
+            counts[f"expenses {st}"] = n
+        counts["expense payments"] = _scalar(c, "SELECT COUNT(*) FROM expense_payment")
+        counts["payables outstanding (paise)"] = _scalar(c, "SELECT SUM(v.outstanding_paise) FROM v_expense_balance v JOIN expense e ON e.id = v.expense_id WHERE e.status = 'approved'")
+        counts["days closed"] = _scalar(c, "SELECT COUNT(*) FROM day_close WHERE status = 'closed'")
+        counts["days closed with a difference"] = _scalar(c, "SELECT COUNT(*) FROM day_close WHERE variance_paise != 0")
         counts["appointments total"] = _scalar(c, "SELECT COUNT(*) FROM appointment")
     return results, counts
 

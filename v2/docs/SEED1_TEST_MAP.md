@@ -15,14 +15,14 @@ Tests live in `v2/backend/tests/test_seed_demo.py`. They run the generator in a 
 | 7 | Packages sold and sessions consumed by completed visits | `test_item7_packages_sold_and_sessions_consumed`, audit lines d and e |
 | 8 | Corporate accounts, rates, patients, corporate invoices, consolidated invoice | `test_item8_corporate_accounts_rates_patients_and_consolidated`, audit line h |
 | 9 | Receivable follow-ups with promised dates | `test_item9_followups_with_promises` |
-| 10 | No business day closed | `test_item10_no_business_day_is_closed` |
+| 10 | Today is never closed (older days are closed from B-4 on) | `test_item10_today_is_never_closed` |
 | Safety | Never uses `hospai_v2.db`; refuses a database that has patients | `test_real_database_is_never_a_target`, `test_second_run_refuses_a_database_with_patients` |
 
 ## Audit lines (printed by the generator, checked by the tests)
 
 | Line | Checked by |
 |---|---|
-| a. invoice balance = total - payments - waived - credit notes | `test_small_run_passes_every_audit_line` (8 PASS, no FAIL) |
+| a. invoice balance = total - payments - waived - credit notes | `test_small_run_passes_every_audit_line` (11 PASS, no FAIL) |
 | b. patient balances = open non corporate invoice balances | same |
 | c. no over allocated payment, non advance payments fully allocated | same |
 | d. package sold - used = remaining | same |

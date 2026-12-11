@@ -513,8 +513,39 @@ def test_consistency_discharge_clearance_placeholder() -> None:
     pytest.skip("needs Billing")
 
 
-def test_consistency_day_close_placeholder() -> None:
-    pytest.skip("needs Billing")
+def test_consistency_day_close_and_expenses_same_number_everywhere(api_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """B-4: one payment and one expense payment agree across the day close, dashboard, payments list, export and the views."""
+    import csv
+    import io
+
+    from sqlalchemy import text
+
+    from tests.test_billing_b2 import pay
+    from tests.test_billing_b4 import cash_counted, close_body, kpi, make_expense, pay_exp, preview
+
+    story = _b3_story(api_env, monkeypatch)
+    client = story.client
+    inv = story.issued()
+    assert pay(story, "700", inv["id"], method="Cash").status_code == 201
+    assert pay(story, "300", inv["id"], method="UPI", reference="UTR77").status_code == 201
+    exp = make_expense(story, "1200")
+    assert pay_exp(client, exp["id"], "200", "Cash").status_code == 201
+    pre = preview(story)
+    dash = client.get("/api/billing/dashboard?range=today").json()
+    payments = client.get("/api/payments").json()["items"]
+    exports = list(csv.reader(io.StringIO(client.get("/api/exports/payments?format=csv").content.decode("utf-8-sig"))))[6:]
+    with Session(story.engine) as s:
+        view_collected = s.execute(text("SELECT COALESCE(SUM(amount_paise),0) FROM payment WHERE status='valid'")).scalar()
+        view_payable = s.execute(text("SELECT COALESCE(SUM(outstanding_paise),0) FROM v_expense_balance")).scalar()
+    assert pre["total_collected_paise"] == kpi(dash, "collections") == sum(p["amount_paise"] for p in payments) == view_collected == 100000
+    assert sum(round(float(r[8]) * 100) for r in exports) == 100000
+    assert pre["expected_cash_paise"] == 50000 and kpi(dash, "net_cash") == 100000 - 20000
+    assert kpi(dash, "payables") == view_payable == client.get("/api/payables").json()["total_outstanding_paise"] == 100000
+    closed = client.post("/api/day-close", json=close_body(story, cash_counted(pre)), headers={"X-Requested-With": "hospai", "Origin": "http://testserver"}).json()
+    assert closed["expected_cash_paise"] == closed["counted_cash_paise"] == 50000
+    assert client.get("/api/day-close").json()["items"][0]["total_expected_paise"] == 80000
+
+
 
 
 def test_consistency_reports_revenue_placeholder() -> None:
