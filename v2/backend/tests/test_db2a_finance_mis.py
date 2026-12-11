@@ -496,7 +496,8 @@ def test_s7_receivable_followup_enums(w: World) -> None:
         return ReceivableFollowup(**base)
 
     w.accepts(fu)
-    w.accepts(lambda: fu(status="promised", next_followup_on=TODAY + timedelta(days=3)))
+    w.accepts(lambda: fu(status="promised", next_followup_on=TODAY + timedelta(days=3), promised_on=TODAY + timedelta(days=3), promised_paise=100))
+    w.rejects(lambda: fu(status="promised", next_followup_on=TODAY + timedelta(days=3)))
     w.rejects(lambda: fu(channel="pigeon"))
     w.rejects(lambda: fu(status="lost"))
 
