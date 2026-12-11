@@ -22,6 +22,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base, CreatedAuditMixin, FullAuditMixin, utc_now
 from app.models.enums import (
     AllergySeverity,
+    BloodGroup,
+    MaritalStatus,
+    PatientPriority,
     ComplaintStatus,
     EnquiryStatus,
     NoIdBasis,
@@ -65,6 +68,15 @@ class Patient(FullAuditMixin, Base):
     dedupe_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     referral_source_value: Mapped[str | None] = mapped_column(Text, nullable=True)
     referred_by: Mapped[str | None] = mapped_column(Text, nullable=True)
+    email: Mapped[str | None] = mapped_column(Text, nullable=True)
+    blood_group: Mapped[str | None] = mapped_column(Text, nullable=True)
+    marital_status: Mapped[str | None] = mapped_column(Text, nullable=True)
+    priority: Mapped[str] = mapped_column(
+        Text, nullable=False, default=PatientPriority.NORMAL.value, server_default=PatientPriority.NORMAL.value
+    )
+    referring_doctor: Mapped[str | None] = mapped_column(Text, nullable=True)
+    referral_centre: Mapped[str | None] = mapped_column(Text, nullable=True)
+    known_conditions: Mapped[str | None] = mapped_column(Text, nullable=True)
     corporate_account_id: Mapped[int | None] = mapped_column(
         Integer,
         ForeignKey(
@@ -90,6 +102,9 @@ class Patient(FullAuditMixin, Base):
         enum_check("sex", Sex),
         enum_check("no_id_basis", NoIdBasis, nullable=True),
         enum_check("status", PatientStatus),
+        enum_check("blood_group", BloodGroup, nullable=True),
+        enum_check("marital_status", MaritalStatus, nullable=True),
+        enum_check("priority", PatientPriority),
         CheckConstraint(
             "id_number_norm IS NOT NULL OR (no_id_basis IS NOT NULL AND dedupe_key IS NOT NULL)",
             name="identity_or_guardian_dedupe_required",

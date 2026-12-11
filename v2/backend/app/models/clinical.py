@@ -36,6 +36,7 @@ from app.models.enums import (
     EpisodeStatus,
     GoalStatus,
     MeasureReadingSource,
+    ObservationStatus,
     ReferralStatus,
     enum_check,
 )
@@ -347,7 +348,7 @@ class MeasureReading(CreatedAuditMixin, Base):
     episode_measure_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("episode_measure.id", ondelete="RESTRICT"), nullable=False, index=True
     )
-    value: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    value: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
     taken_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now, server_default=func.now()
     )
@@ -356,8 +357,31 @@ class MeasureReading(CreatedAuditMixin, Base):
     by_staff_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("staff.id", ondelete="RESTRICT"), nullable=True, index=True
     )
+    observation_status: Mapped[str] = mapped_column(
+        Text, nullable=False, default=ObservationStatus.RECORDED.value, server_default=ObservationStatus.RECORDED.value
+    )
+    status_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    body_region: Mapped[str | None] = mapped_column(Text, nullable=True)
+    side: Mapped[str | None] = mapped_column(Text, nullable=True)
+    movement: Mapped[str | None] = mapped_column(Text, nullable=True)
+    method: Mapped[str | None] = mapped_column(Text, nullable=True)
+    measure_version: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    __table_args__ = (enum_check("source", MeasureReadingSource),)
+    __table_args__ = (
+        enum_check("source", MeasureReadingSource),
+        enum_check("observation_status", ObservationStatus),
+        enum_check("side", BodySide, nullable=True),
+        CheckConstraint(
+            "(observation_status = 'recorded' AND value IS NOT NULL) "
+            "OR (observation_status <> 'recorded' AND value IS NULL)",
+            name="value_matches_observation_status",
+        ),
+        CheckConstraint(
+            "observation_status NOT IN ('unable_to_assess', 'declined') "
+            "OR (status_reason IS NOT NULL AND length(trim(status_reason)) >= 10)",
+            name="status_reason_required",
+        ),
+    )
 
 
 class MeasureSuggestionDismissal(CreatedAuditMixin, Base):

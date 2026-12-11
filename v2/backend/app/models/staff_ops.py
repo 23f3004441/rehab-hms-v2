@@ -8,6 +8,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Boolean,
     Integer,
     Text,
     Time,
@@ -19,6 +20,7 @@ from app.db.base import Base, CreatedAuditMixin, FullAuditMixin, non_negative_pa
 from app.models.enums import (
     AttendanceStatus,
     LeaveRequestStatus,
+    PayComponentKind,
     PayrollRunStatus,
     PayslipLineKind,
     PayslipStatus,
@@ -217,3 +219,25 @@ class TrainingAttendee(CreatedAuditMixin, Base):
     )
 
     __table_args__ = (UniqueConstraint("training_id", "staff_id", name="uq_training_attendee_pair"),)
+
+
+class StaffPayComponent(FullAuditMixin, Base):
+    """Default allowance or deduction on a staff member (read by payroll in the HR phase)."""
+
+    __tablename__ = "staff_pay_component"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    staff_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("staff.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    amount_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    __table_args__ = (
+        enum_check("kind", PayComponentKind),
+        non_negative_paise_check("amount_paise"),
+        CheckConstraint("length(trim(name)) > 0", name="name_non_empty"),
+        UniqueConstraint("staff_id", "kind", "name", name="uq_staff_pay_component_name"),
+    )

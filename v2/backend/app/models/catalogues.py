@@ -20,7 +20,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, CreatedAuditMixin, FullAuditMixin, non_negative_paise_check
 from app.models.enums import (
+    EquipmentStatus,
     InventoryKind,
+    SampleType,
     OutcomeDirection,
     PackageKind,
     PackagePeriod,
@@ -179,7 +181,14 @@ class Exercise(FullAuditMixin, Base):
     media_document_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("document.id", ondelete="RESTRICT"), nullable=True, index=True
     )
+    default_sets: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    default_reps: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    __table_args__ = (
+        CheckConstraint("default_sets IS NULL OR (default_sets BETWEEN 1 AND 50)", name="default_sets_range"),
+        CheckConstraint("default_reps IS NULL OR (default_reps BETWEEN 1 AND 500)", name="default_reps_range"),
+    )
 
 
 class InventoryItem(FullAuditMixin, Base):
@@ -198,10 +207,24 @@ class InventoryItem(FullAuditMixin, Base):
     tax_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     tax_basis_points: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     requires_prescription: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    serial_number: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_service_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    next_service_due: Mapped[date | None] = mapped_column(Date, nullable=True)
+    equipment_status: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     __table_args__ = (
         enum_check("kind", InventoryKind),
+        enum_check("equipment_status", EquipmentStatus, nullable=True),
+        CheckConstraint(
+            "kind = 'equipment' OR (serial_number IS NULL AND last_service_date IS NULL "
+            "AND next_service_due IS NULL AND equipment_status IS NULL)",
+            name="equipment_fields_only_for_equipment",
+        ),
+        CheckConstraint(
+            "next_service_due IS NULL OR last_service_date IS NULL OR next_service_due >= last_service_date",
+            name="next_service_after_last",
+        ),
         CheckConstraint("reorder_level >= 0", name="reorder_level_non_negative"),
         non_negative_paise_check("mrp_paise"),
         CheckConstraint("tax_basis_points >= 0", name="tax_basis_points_non_negative"),
@@ -235,11 +258,16 @@ class LabTest(FullAuditMixin, Base):
     price_paise: Mapped[int] = mapped_column(Integer, nullable=False)
     tax_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     tax_basis_points: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    sample_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    fasting_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("0"))
+    turnaround_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     __table_args__ = (
         non_negative_paise_check("price_paise"),
         CheckConstraint("tax_basis_points >= 0", name="tax_basis_points_non_negative"),
+        enum_check("sample_type", SampleType, nullable=True),
+        CheckConstraint("turnaround_hours IS NULL OR (turnaround_hours BETWEEN 1 AND 2160)", name="turnaround_hours_range"),
     )
 
 
@@ -277,6 +305,11 @@ class OutcomeMeasure(FullAuditMixin, Base):
     scale_max: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
     direction: Mapped[str] = mapped_column(Text, nullable=False)
     unit: Mapped[str | None] = mapped_column(Text, nullable=True)
+    version: Mapped[str] = mapped_column(Text, nullable=False, default="1", server_default="1")
+    uses_region: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("0"))
+    uses_side: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("0"))
+    uses_movement: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("0"))
+    keywords: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     __table_args__ = (
@@ -330,3 +363,61 @@ class PackageService(CreatedAuditMixin, Base):
     )
 
     __table_args__ = (UniqueConstraint("package_id", "service_item_id", name="uq_package_service_package_id_service_item_id"),)
+
+
+class DiagnosticCentre(FullAuditMixin, Base):
+    """External diagnostic centre catalogue (used by lab referrals in the Lab phase)."""
+
+    __tablename__ = "diagnostic_centre"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    branch_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("branch.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    contact_person: Mapped[str | None] = mapped_column(Text, nullable=True)
+    phone: Mapped[str | None] = mapped_column(Text, nullable=True)
+    email: Mapped[str | None] = mapped_column(Text, nullable=True)
+    address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class TherapyTemplate(FullAuditMixin, Base):
+    """Saved session note template (used when recording sessions)."""
+
+    __tablename__ = "therapy_template"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    branch_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("branch.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    body_region: Mapped[str | None] = mapped_column(Text, nullable=True)
+    note_text: Mapped[str] = mapped_column(Text, nullable=False)
+    modalities: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    __table_args__ = (CheckConstraint("length(trim(note_text)) > 0", name="note_text_non_empty"),)
+
+
+class TherapyTemplateExercise(CreatedAuditMixin, Base):
+    __tablename__ = "therapy_template_exercise"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    template_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("therapy_template.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    exercise_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("exercise.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    sets: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reps: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    __table_args__ = (
+        UniqueConstraint("template_id", "exercise_id", name="uq_therapy_template_exercise_pair"),
+        CheckConstraint("sets IS NULL OR (sets BETWEEN 1 AND 50)", name="sets_range"),
+        CheckConstraint("reps IS NULL OR (reps BETWEEN 1 AND 500)", name="reps_range"),
+    )

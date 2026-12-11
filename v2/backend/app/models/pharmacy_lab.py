@@ -276,6 +276,9 @@ class ExternalReferral(FullAuditMixin, Base):
         Integer, ForeignKey("lab_request_test.id", ondelete="RESTRICT"), nullable=False, index=True
     )
     external_lab_name: Mapped[str] = mapped_column(Text, nullable=False)
+    diagnostic_centre_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("diagnostic_centre.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
     sent_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now, server_default=func.now()
     )

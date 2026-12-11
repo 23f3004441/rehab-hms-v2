@@ -517,6 +517,83 @@ class ComplaintStatus(StrEnum):
     CLOSED = "closed"
 
 
+class BloodGroup(StrEnum):
+    A_POS = "A+"
+    A_NEG = "A-"
+    B_POS = "B+"
+    B_NEG = "B-"
+    AB_POS = "AB+"
+    AB_NEG = "AB-"
+    O_POS = "O+"
+    O_NEG = "O-"
+    UNKNOWN = "unknown"
+
+
+class MaritalStatus(StrEnum):
+    SINGLE = "single"
+    MARRIED = "married"
+    DIVORCED = "divorced"
+    WIDOWED = "widowed"
+    SEPARATED = "separated"
+
+
+class PatientPriority(StrEnum):
+    NORMAL = "normal"
+    HIGH = "high"
+    URGENT = "urgent"
+
+
+class ObservationStatus(StrEnum):
+    RECORDED = "recorded"
+    NOT_RECORDED = "not_recorded"
+    NOT_APPLICABLE = "not_applicable"
+    UNABLE_TO_ASSESS = "unable_to_assess"
+    DECLINED = "declined"
+
+
+# Statuses that must carry a written reason.
+OBSERVATION_REASON_REQUIRED: tuple[str, ...] = (
+    ObservationStatus.UNABLE_TO_ASSESS.value,
+    ObservationStatus.DECLINED.value,
+)
+
+
+class EquipmentStatus(StrEnum):
+    IN_SERVICE = "in_service"
+    UNDER_MAINTENANCE = "under_maintenance"
+    OUT_OF_SERVICE = "out_of_service"
+    RETIRED = "retired"
+
+
+class SampleType(StrEnum):
+    BLOOD = "blood"
+    SERUM = "serum"
+    URINE = "urine"
+    STOOL = "stool"
+    SWAB = "swab"
+    SPUTUM = "sputum"
+    FLUID = "fluid"
+    TISSUE = "tissue"
+    OTHER = "other"
+
+
+class EmploymentType(StrEnum):
+    FULL_TIME = "full_time"
+    PART_TIME = "part_time"
+    CONTRACT = "contract"
+    CONSULTANT = "consultant"
+    VISITING = "visiting"
+    INTERN = "intern"
+
+
+class PayComponentKind(StrEnum):
+    ALLOWANCE = "allowance"
+    DEDUCTION = "deduction"
+
+
+WEEKDAY_KEYS: tuple[str, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
 def enum_values(enum_cls: type[StrEnum]) -> tuple[str, ...]:
     """Return tuple of string values for an enum."""
     return tuple(member.value for member in enum_cls)

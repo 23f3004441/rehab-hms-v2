@@ -22,6 +22,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base, CreatedAuditMixin, FullAuditMixin, utc_now
 from app.models.enums import (
     DocumentKind,
+    EmploymentType,
     PermissionKind,
     PermissionLevel,
     RefListKey,
@@ -52,12 +53,15 @@ class Staff(FullAuditMixin, Base):
         nullable=True,
         index=True,
     )
+    employment_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    weekly_off: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(Text, nullable=False, default=StaffStatus.ACTIVE.value)
     deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deactivated_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
         enum_check("status", StaffStatus),
+        enum_check("employment_type", EmploymentType, nullable=True),
         Index("ix_staff_lower_full_name", func.lower(full_name)),
         Index("ix_staff_status", "status"),
     )

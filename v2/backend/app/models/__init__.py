@@ -44,6 +44,7 @@ from app.models.care_plan import (  # noqa: F401
 from app.models.catalogues import (  # noqa: F401
     Diagnosis,
     DiagnosisMeasure,
+    DiagnosticCentre,
     Exercise,
     InventoryItem,
     LabTest,
@@ -54,6 +55,8 @@ from app.models.catalogues import (  # noqa: F401
     ServiceItem,
     ServiceRate,
     Supplier,
+    TherapyTemplate,
+    TherapyTemplateExercise,
     VitalRange,
 )
 from app.models.clinical import (  # noqa: F401
@@ -134,6 +137,7 @@ from app.models.staff_ops import (  # noqa: F401
     PayslipLine,
     PerformanceReview,
     SalaryStructure,
+    StaffPayComponent,
     Training,
     TrainingAttendee,
     WorkingHours,
